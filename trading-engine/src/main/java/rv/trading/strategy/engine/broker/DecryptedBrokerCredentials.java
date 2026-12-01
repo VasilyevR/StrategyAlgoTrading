@@ -8,6 +8,7 @@ public record DecryptedBrokerCredentials(
         String apiKey,
         String apiSecret,
         boolean paper,
+        String externalAccountId,
         String marketCategory
 ) {
 }

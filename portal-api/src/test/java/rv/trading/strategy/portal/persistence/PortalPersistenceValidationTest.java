@@ -1,0 +1,58 @@
+package rv.trading.strategy.portal.persistence;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import rv.trading.strategy.portal.PortalApiApplication;
+
+import jakarta.persistence.EntityManager;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest(classes = PortalApiApplication.class, properties = {
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.flyway.enabled=true",
+        "spring.flyway.locations=classpath:db/migration",
+        "security.crypto.master-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+})
+class PortalPersistenceValidationTest {
+    @Container
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Test
+    void mapsOnlyPortalOwnedTablesAgainstFlywaySchema() {
+        assertThat(entityManager.getMetamodel().getEntities())
+                .extracting(entity -> entity.getJavaType().getSimpleName())
+                .containsExactlyInAnyOrder(
+                        "UserEntity",
+                        "BrokerEntity",
+                        "BrokerClientEntity",
+                        "InstrumentEntity",
+                        "InstrumentPairEntity",
+                        "TimeframeEntity",
+                        "IndicatorEntity",
+                        "IndicatorParameterEntity",
+                        "StrategyEntity",
+                        "StrategyIndicatorEntity",
+                        "StrategyShareEntity",
+                        "AlgotradingEntity"
+                )
+                .doesNotContain("CandleEntity", "OrderEntity", "PositionEntity", "SignalEntity");
+    }
+}

@@ -51,7 +51,7 @@ public class CorePortsFallbackConfig {
             apiSecret = AesGcmCipher.decrypt(apiSecret, key);
         }
         return new DecryptedBrokerCredentials(entry.brokerClientId(), entry.brokerCode(), apiKey,
-                apiSecret, entry.paper(), entry.marketCategory());
+                apiSecret, entry.paper(), null, entry.marketCategory());
     }
 
     @Bean

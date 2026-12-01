@@ -1,0 +1,267 @@
+package rv.trading.strategy.portal.service;
+
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
+import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.BotControlCommand;
+import rv.trading.strategy.contracts.enums.BrokerCode;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
+import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
+import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
+import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
+import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
+import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
+import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
+import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
+import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
+import rv.trading.strategy.portal.dto.view.AlgotradingView;
+import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
+import rv.trading.strategy.portal.mapper.PortalViewMapper;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+@Transactional
+public class AlgotradingService {
+    private static final String NOT_FOUND = "Algotrading not found";
+
+    private final AlgotradingRepository algotradingRepository;
+
+    private final BrokerClientRepository brokerClientRepository;
+
+    private final BrokerRepository brokerRepository;
+
+    private final InstrumentPairRepository instrumentPairRepository;
+
+    private final TimeframeRepository timeframeRepository;
+
+    private final StrategyIndicatorRepository strategyIndicatorRepository;
+
+    private final IndicatorRepository indicatorRepository;
+
+    private final StrategyService strategyService;
+
+    private final ApplicationEventPublisher eventPublisher;
+
+    private final PortalViewMapper mapper;
+
+    public AlgotradingService(AlgotradingRepository algotradingRepository,
+                              BrokerClientRepository brokerClientRepository,
+                              BrokerRepository brokerRepository,
+                              InstrumentPairRepository instrumentPairRepository,
+                              TimeframeRepository timeframeRepository,
+                              StrategyIndicatorRepository strategyIndicatorRepository,
+                              IndicatorRepository indicatorRepository,
+                              StrategyService strategyService,
+                              ApplicationEventPublisher eventPublisher,
+                              PortalViewMapper mapper) {
+        this.algotradingRepository = algotradingRepository;
+        this.brokerClientRepository = brokerClientRepository;
+        this.brokerRepository = brokerRepository;
+        this.instrumentPairRepository = instrumentPairRepository;
+        this.timeframeRepository = timeframeRepository;
+        this.strategyIndicatorRepository = strategyIndicatorRepository;
+        this.indicatorRepository = indicatorRepository;
+        this.strategyService = strategyService;
+        this.eventPublisher = eventPublisher;
+        this.mapper = mapper;
+    }
+
+    public AlgotradingView create(long userId, AlgotradingRequest request) {
+        ensureOwnedBrokerClient(userId, request.brokerClientId());
+        ensureExecutableStrategy(userId, request.strategyId());
+        requireInstrumentPair(request.instrumentPairId());
+        requireTimeframe(request.timeframeId());
+        AlgotradingEntity entity = new AlgotradingEntity();
+        apply(entity, request);
+        entity.setStatus(AlgotradingStatus.STOPPED);
+        entity.setCreatedAt(Instant.now());
+        entity.setUpdatedAt(entity.getCreatedAt());
+        return mapper.toAlgotradingView(algotradingRepository.save(entity));
+    }
+
+    public AlgotradingView update(long userId, long id, AlgotradingRequest request) {
+        AlgotradingEntity entity = findOwned(userId, id);
+        ensureOwnedBrokerClient(userId, request.brokerClientId());
+        ensureExecutableStrategy(userId, request.strategyId());
+        requireInstrumentPair(request.instrumentPairId());
+        requireTimeframe(request.timeframeId());
+        apply(entity, request);
+        entity.setUpdatedAt(Instant.now());
+        return mapper.toAlgotradingView(algotradingRepository.save(entity));
+    }
+
+    public void delete(long userId, long id) {
+        AlgotradingEntity entity = findOwned(userId, id);
+        if (entity.getStatus() == AlgotradingStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stop the bot before deleting it");
+        }
+        algotradingRepository.delete(entity);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AlgotradingView> list(long userId) {
+        List<Long> clientIds = brokerClientRepository.findByUserId(userId).stream()
+                .map(client -> client.getId()).toList();
+        return clientIds.isEmpty() ? List.of() : algotradingRepository.findByBrokerClientIdIn(clientIds).stream()
+                .map(mapper::toAlgotradingView).toList();
+    }
+
+    public void start(long userId, long id) {
+        AlgotradingEntity entity = findOwned(userId, id);
+        ensureExecutableStrategy(userId, entity.getStrategyId());
+        entity.setStatus(AlgotradingStatus.ACTIVE);
+        entity.setErrorMessage(null);
+        publish(entity, BotControlCommand.START);
+    }
+
+    public void stop(long userId, long id) {
+        AlgotradingEntity entity = findOwned(userId, id);
+        entity.setStatus(AlgotradingStatus.STOPPED);
+        publish(entity, BotControlCommand.STOP);
+    }
+
+    public void reloadParameters(long userId, long id) {
+        AlgotradingEntity entity = findOwned(userId, id);
+        ensureExecutableStrategy(userId, entity.getStrategyId());
+        publish(entity, BotControlCommand.RELOAD_PARAMS);
+    }
+
+    public void updateWorkerStatus(long id, AlgotradingStatus status, String errorMessage) {
+        if (status == AlgotradingStatus.PAUSED) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paused status is not supported by storage");
+        }
+        AlgotradingEntity entity = algotradingRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        entity.setStatus(status);
+        entity.setErrorMessage(errorMessage);
+        entity.setUpdatedAt(Instant.now());
+        algotradingRepository.save(entity);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AlgotradingRuntimeConfig> activeRuntimeConfigs() {
+        return algotradingRepository.findByStatus(AlgotradingStatus.ACTIVE).stream().map(this::runtimeConfig).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AlgotradingRuntimeConfig runtimeConfig(long id) {
+        return runtimeConfig(algotradingRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND)));
+    }
+
+    @Transactional(readOnly = true)
+    public List<MarketSubscription> activeSubscriptions() {
+        Map<Long, SubscriptionBuilder> grouped = new LinkedHashMap<>();
+        for (AlgotradingEntity bot : algotradingRepository.findByStatus(AlgotradingStatus.ACTIVE)) {
+            InstrumentPairEntity pair = requireInstrumentPair(bot.getInstrumentPairId());
+            BrokerEntity broker = brokerRepository.findById(pair.getBrokerId())
+                    .orElseThrow(() -> new IllegalStateException("Instrument pair references an unknown broker"));
+            TimeframeEntity timeframe = requireTimeframe(bot.getTimeframeId());
+            SubscriptionBuilder builder = grouped.computeIfAbsent(pair.getId(), ignored -> new SubscriptionBuilder(
+                    pair.getId(), broker.getCode(), pair.getSymbol(), pair.getMarketType().marketCategory()));
+            builder.timeframes.add(timeframe.getCode());
+        }
+        return grouped.values().stream().map(SubscriptionBuilder::toSubscription).toList();
+    }
+
+    private AlgotradingRuntimeConfig runtimeConfig(AlgotradingEntity entity) {
+        InstrumentPairEntity pair = requireInstrumentPair(entity.getInstrumentPairId());
+        TimeframeEntity timeframe = requireTimeframe(entity.getTimeframeId());
+        StrategyEntity strategy = strategyService.findVisibleByIdForRuntime(entity.getStrategyId());
+        List<StrategyIndicatorConfig> configs = strategyIndicatorRepository.findByStrategyId(strategy.getId()).stream()
+                .map(this::indicatorConfig).toList();
+        return mapper.toRuntimeConfig(entity, pair, timeframe, strategy, configs);
+    }
+
+    private StrategyIndicatorConfig indicatorConfig(StrategyIndicatorEntity entity) {
+        IndicatorEntity indicator = indicatorRepository.findById(entity.getIndicatorId())
+                .orElseThrow(() -> new IllegalStateException("Strategy indicator references an unknown indicator"));
+        return mapper.toStrategyIndicatorConfig(entity, indicator);
+    }
+
+    private void apply(AlgotradingEntity entity, AlgotradingRequest request) {
+        entity.setBrokerClientId(request.brokerClientId());
+        entity.setStrategyId(request.strategyId());
+        entity.setInstrumentPairId(request.instrumentPairId());
+        entity.setTimeframeId(request.timeframeId());
+        entity.setDirectionMode(request.directionMode());
+        entity.setSizingMode(request.sizingMode());
+        entity.setOrderVolume(request.orderVolume());
+    }
+
+    private AlgotradingEntity findOwned(long userId, long id) {
+        AlgotradingEntity entity = algotradingRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        ensureOwnedBrokerClient(userId, entity.getBrokerClientId());
+        return entity;
+    }
+
+    private void ensureOwnedBrokerClient(long userId, long brokerClientId) {
+        brokerClientRepository.findByIdAndUserId(brokerClientId, userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Broker account is not owned"));
+    }
+
+    private void ensureExecutableStrategy(long userId, long strategyId) {
+        if (!strategyService.canExecute(userId, strategyId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Strategy execution is not allowed");
+        }
+    }
+
+    private InstrumentPairEntity requireInstrumentPair(long id) {
+        return instrumentPairRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Instrument pair not found"));
+    }
+
+    private TimeframeEntity requireTimeframe(long id) {
+        return timeframeRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Timeframe not found"));
+    }
+
+    private void publish(AlgotradingEntity entity, BotControlCommand command) {
+        entity.setUpdatedAt(Instant.now());
+        algotradingRepository.save(entity);
+        eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(entity.getId(), command));
+    }
+
+    private static final class SubscriptionBuilder {
+        private final long instrumentPairId;
+
+        private final BrokerCode brokerCode;
+
+        private final String symbol;
+
+        private final String marketCategory;
+
+        private final List<TimeframeCode> timeframes = new ArrayList<>();
+
+        private SubscriptionBuilder(long instrumentPairId, BrokerCode brokerCode, String symbol, String marketCategory) {
+            this.instrumentPairId = instrumentPairId;
+            this.brokerCode = brokerCode;
+            this.symbol = symbol;
+            this.marketCategory = marketCategory;
+        }
+
+        private MarketSubscription toSubscription() {
+            return new MarketSubscription(instrumentPairId, brokerCode, symbol, marketCategory,
+                    timeframes.stream().distinct().toList());
+        }
+    }
+}

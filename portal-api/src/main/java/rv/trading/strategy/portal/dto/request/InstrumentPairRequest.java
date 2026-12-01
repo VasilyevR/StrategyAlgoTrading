@@ -1,0 +1,19 @@
+package rv.trading.strategy.portal.dto.request;
+
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import rv.trading.strategy.contracts.enums.InstrumentMarketType;
+
+import java.math.BigDecimal;
+
+public record InstrumentPairRequest(@Positive long brokerId, @Positive long baseInstrumentId,
+                                    @Positive long quoteInstrumentId,
+                                    @NotNull @Size(max = 64) String symbol,
+                                    @NotNull InstrumentMarketType marketType,
+                                    @Size(max = 64) String externalContractId,
+                                    @Size(max = 32) String primaryExchange,
+                                    @NotNull @Positive BigDecimal tickSize,
+                                    @NotNull @Positive BigDecimal stepSize,
+                                    boolean active) {
+}
