@@ -1,6 +1,8 @@
 package rv.trading.strategy.portal.service;
 
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.service.annotation.DeleteExchange;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
 import rv.trading.strategy.contracts.InternalApiPaths;
@@ -14,6 +16,10 @@ import java.util.List;
 
 @HttpExchange
 public interface TradingEngineClient {
+
+    @DeleteExchange(InternalApiPaths.ALGOTRADING_EXECUTION_HISTORY)
+    void deleteExecutionHistory(@PathVariable(InternalApiPaths.ID_PATH_PARAM) long algotradingId);
+
     @GetExchange(InternalApiPaths.POSITIONS)
     List<PositionView> positions(@RequestParam(InternalApiPaths.BROKER_CLIENT_IDS_PARAM) List<Long> brokerClientIds,
                                  @RequestParam(value = InternalApiPaths.STATUS_PARAM, required = false)

@@ -4,6 +4,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
@@ -42,6 +43,9 @@ import java.util.Map;
 public class AlgotradingService {
     private static final String NOT_FOUND = "Algotrading not found";
 
+    private static final String EXECUTION_HISTORY_CLEANUP_UNAVAILABLE =
+            "Trading history could not be cleaned up because the trading engine is unavailable. Try again later.";
+
     private final AlgotradingRepository algotradingRepository;
 
     private final BrokerClientRepository brokerClientRepository;
@@ -62,6 +66,8 @@ public class AlgotradingService {
 
     private final PortalViewMapper mapper;
 
+    private final TradingEngineClient tradingEngineClient;
+
     public AlgotradingService(AlgotradingRepository algotradingRepository,
                               BrokerClientRepository brokerClientRepository,
                               BrokerRepository brokerRepository,
@@ -71,7 +77,8 @@ public class AlgotradingService {
                               IndicatorRepository indicatorRepository,
                               StrategyService strategyService,
                               ApplicationEventPublisher eventPublisher,
-                              PortalViewMapper mapper) {
+                              PortalViewMapper mapper,
+                              TradingEngineClient tradingEngineClient) {
         this.algotradingRepository = algotradingRepository;
         this.brokerClientRepository = brokerClientRepository;
         this.brokerRepository = brokerRepository;
@@ -82,6 +89,7 @@ public class AlgotradingService {
         this.strategyService = strategyService;
         this.eventPublisher = eventPublisher;
         this.mapper = mapper;
+        this.tradingEngineClient = tradingEngineClient;
     }
 
     public AlgotradingView create(long userId, AlgotradingRequest request) {
@@ -112,6 +120,15 @@ public class AlgotradingService {
         AlgotradingEntity entity = findOwned(userId, id);
         if (entity.getStatus() == AlgotradingStatus.ACTIVE) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Stop the bot before deleting it");
+        }
+        try {
+            tradingEngineClient.deleteExecutionHistory(id);
+        } catch (RestClientException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    EXECUTION_HISTORY_CLEANUP_UNAVAILABLE,
+                    exception
+            );
         }
         algotradingRepository.delete(entity);
     }
