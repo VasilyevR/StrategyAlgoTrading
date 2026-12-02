@@ -163,7 +163,8 @@ class SignalBitMaskEvaluatorTest {
 
     private static AlgotradingRuntimeConfig config(List<StrategyIndicatorConfig> indicators, ExitMode exitMode) {
         return new AlgotradingRuntimeConfig(1, 2, 3, SYMBOL, TimeframeCode.M1, DirectionMode.BOTH, exitMode,
-                SizingMode.FIXED_VOLUME, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, indicators);
+                SizingMode.FIXED_VOLUME, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
+                null, null, null, indicators);
     }
 
     private static final class StubIndicatorEvaluator implements IndicatorEvaluator {

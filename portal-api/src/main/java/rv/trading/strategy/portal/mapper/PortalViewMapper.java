@@ -143,6 +143,9 @@ public abstract class PortalViewMapper {
     @Mapping(target = "symbol", source = "pair.symbol")
     @Mapping(target = "timeframeCode", source = "timeframe.code")
     @Mapping(target = "indicators", source = "indicators")
+    @Mapping(target = "minOrderQty", source = "pair.minOrderQty")
+    @Mapping(target = "maxOrderQty", source = "pair.maxOrderQty")
+    @Mapping(target = "minNotionalValue", source = "pair.minNotionalValue")
     public abstract AlgotradingRuntimeConfig toRuntimeConfig(AlgotradingEntity entity, InstrumentPairEntity pair,
                                                              TimeframeEntity timeframe, StrategyEntity strategy,
                                                              List<StrategyIndicatorConfig> indicators);

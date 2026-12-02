@@ -46,6 +46,15 @@ public class InstrumentPairEntity extends BaseEntity {
     @Column(name = "step_size", nullable = false, precision = 20, scale = 8)
     private BigDecimal stepSize;
 
+    @Column(name = "min_order_qty", precision = 20, scale = 8)
+    private BigDecimal minOrderQty;
+
+    @Column(name = "max_order_qty", precision = 20, scale = 8)
+    private BigDecimal maxOrderQty;
+
+    @Column(name = "min_notional_value", precision = 20, scale = 8)
+    private BigDecimal minNotionalValue;
+
     @Column(name = "active", nullable = false)
     private boolean active;
 }

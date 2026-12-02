@@ -164,7 +164,8 @@ class StrategyConfigValidatorTest {
                                                           BigDecimal stepSize,
                                                           List<StrategyIndicatorConfig> indicators) {
         return new AlgotradingRuntimeConfig(algotradingId, brokerClientId, instrumentPairId, symbol, timeframeCode,
-                directionMode, exitMode, sizingMode, orderVolume, tickSize, stepSize, indicators);
+                directionMode, exitMode, sizingMode, orderVolume, tickSize, stepSize,
+                null, null, null, indicators);
     }
 
     private static class TestIndicatorEvaluator implements IndicatorEvaluator {

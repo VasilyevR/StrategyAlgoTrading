@@ -15,5 +15,8 @@ public record InstrumentPairRequest(@Positive long brokerId, @Positive long base
                                     @Size(max = 32) String primaryExchange,
                                     @NotNull @Positive BigDecimal tickSize,
                                     @NotNull @Positive BigDecimal stepSize,
+                                    @Positive BigDecimal minOrderQty,
+                                    @Positive BigDecimal maxOrderQty,
+                                    @Positive BigDecimal minNotionalValue,
                                     boolean active) {
 }

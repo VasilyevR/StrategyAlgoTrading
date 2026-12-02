@@ -55,12 +55,21 @@
                 name="primaryExchange"></label>
             <label>Tick size<input name="tickSize" type="number" min="0" step="any" required></label><label>Step
             size<input name="stepSize" type="number" min="0" step="any" required></label>
+            <label>Min order qty<input name="minOrderQty" type="number" min="0.00000001" step="0.00000001"></label>
+            <label>Max order qty<input name="maxOrderQty" type="number" min="0.00000001" step="0.00000001"></label>
+            <label>Min notional value<input name="minNotionalValue" type="number" min="0.00000001" step="0.00000001"></label>
             <label class="check-field"><input name="active" type="checkbox" value="true" checked> Active</label>
             <button class="button button-primary">Add pair</button>
         </form>
         <div class="reference-list">
             <div class="reference-row" th:each="item : ${instrumentPairs}"><span
                     th:text="${item.symbol + ' · ' + item.marketType}"></span>
+                <span th:if="${item.minOrderQty != null}"
+                      th:text="${' · Min order qty: ' + item.minOrderQty}"></span>
+                <span th:if="${item.maxOrderQty != null}"
+                      th:text="${' · Max order qty: ' + item.maxOrderQty}"></span>
+                <span th:if="${item.minNotionalValue != null}"
+                      th:text="${' · Min notional value: ' + item.minNotionalValue}"></span>
                 <form th:action="@{/admin/instrument-pairs/{id}/delete(id=${item.id})}" method="post">
                     <button class="button button-small button-danger">Delete</button>
                 </form>

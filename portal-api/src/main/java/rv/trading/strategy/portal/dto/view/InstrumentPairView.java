@@ -6,5 +6,7 @@ import java.math.BigDecimal;
 
 public record InstrumentPairView(long id, long brokerId, long baseInstrumentId, long quoteInstrumentId,
                                  String symbol, InstrumentMarketType marketType, String externalContractId,
-                                 String primaryExchange, BigDecimal tickSize, BigDecimal stepSize, boolean active) {
+                                 String primaryExchange, BigDecimal tickSize, BigDecimal stepSize,
+                                 BigDecimal minOrderQty, BigDecimal maxOrderQty, BigDecimal minNotionalValue,
+                                 boolean active) {
 }

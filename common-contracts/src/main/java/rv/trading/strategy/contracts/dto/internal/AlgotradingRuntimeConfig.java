@@ -28,6 +28,9 @@ public record AlgotradingRuntimeConfig(
         @NotNull @Positive BigDecimal orderVolume,
         @NotNull @Positive BigDecimal tickSize,
         @NotNull @Positive BigDecimal stepSize,
+        BigDecimal minOrderQty,
+        BigDecimal maxOrderQty,
+        BigDecimal minNotionalValue,
         @NotNull @Valid List<StrategyIndicatorConfig> indicators
 ) {
 }

@@ -18,6 +18,9 @@ import java.math.RoundingMode;
 public class PositionSizer {
     public static final String ZERO_QUANTITY_MESSAGE = "Calculated quantity must be greater than zero";
     public static final String INVALID_STOP_MESSAGE = "Trailing stop-loss distance is invalid";
+    public static final String BELOW_MIN_ORDER_QTY_MESSAGE = "Calculated quantity is below the minimum order quantity";
+    public static final String ABOVE_MAX_ORDER_QTY_MESSAGE = "Calculated quantity exceeds the maximum order quantity";
+    public static final String BELOW_MIN_NOTIONAL_MESSAGE = "Calculated order value is below the minimum notional value";
 
     private final BrokerExecutionPort brokerExecutionPort;
     private final IndicatorRegistry indicatorRegistry;
@@ -66,7 +69,22 @@ public class PositionSizer {
         if (quantity.signum() <= 0) {
             throw new OrderSizingException(ZERO_QUANTITY_MESSAGE);
         }
+        validateConfiguredLimits(config, quantity, entryPrice);
         return quantity;
+    }
+
+    private static void validateConfiguredLimits(AlgotradingRuntimeConfig config, BigDecimal quantity,
+                                                  BigDecimal entryPrice) {
+        if (config.minOrderQty() != null && quantity.compareTo(config.minOrderQty()) < 0) {
+            throw new OrderSizingException(BELOW_MIN_ORDER_QTY_MESSAGE);
+        }
+        if (config.maxOrderQty() != null && quantity.compareTo(config.maxOrderQty()) > 0) {
+            throw new OrderSizingException(ABOVE_MAX_ORDER_QTY_MESSAGE);
+        }
+        if (config.minNotionalValue() != null && entryPrice != null
+                && quantity.multiply(entryPrice).compareTo(config.minNotionalValue()) < 0) {
+            throw new OrderSizingException(BELOW_MIN_NOTIONAL_MESSAGE);
+        }
     }
 
     private static BigDecimal floorToStep(BigDecimal value, BigDecimal stepSize) {

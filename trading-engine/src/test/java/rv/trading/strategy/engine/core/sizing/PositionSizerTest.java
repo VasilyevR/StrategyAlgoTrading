@@ -64,6 +64,36 @@ class PositionSizerTest {
     }
 
     @Test
+    void fixedVolumeRejectsQuantityBelowMinimumOrderQty() {
+        assertThatThrownBy(() -> sizer.calculateQuantity(
+                config(SizingMode.FIXED_VOLUME, new BigDecimal("10.77"), new BigDecimal("0.25"), List.of(),
+                        new BigDecimal("10.76"), null, null),
+                series, PositionSide.LONG, new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage(PositionSizer.BELOW_MIN_ORDER_QTY_MESSAGE);
+    }
+
+    @Test
+    void fixedVolumeRejectsQuantityAboveMaximumOrderQty() {
+        assertThatThrownBy(() -> sizer.calculateQuantity(
+                config(SizingMode.FIXED_VOLUME, new BigDecimal("10.77"), new BigDecimal("0.25"), List.of(),
+                        null, new BigDecimal("10.5"), null),
+                series, PositionSide.LONG, new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage(PositionSizer.ABOVE_MAX_ORDER_QTY_MESSAGE);
+    }
+
+    @Test
+    void fixedVolumeRejectsNotionalBelowMinimumValue() {
+        assertThatThrownBy(() -> sizer.calculateQuantity(
+                config(SizingMode.FIXED_VOLUME, new BigDecimal("10.77"), new BigDecimal("0.25"), List.of(),
+                        null, null, new BigDecimal("1075.01")),
+                series, PositionSide.LONG, new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage(PositionSizer.BELOW_MIN_NOTIONAL_MESSAGE);
+    }
+
+    @Test
     void riskPercentUsesLongStopDistanceAndFloorsToStep() {
         when(broker.getAvailableBalance(12L, 24L)).thenReturn(new BigDecimal("1000"));
         when(trailingStop.calculateStopLoss(series, PositionSide.LONG, Map.of()))
@@ -89,6 +119,32 @@ class PositionSizerTest {
 
         assertThat(quantity).isEqualByComparingTo("2");
         verify(broker).getAvailableBalance(12L, 24L);
+    }
+
+    @Test
+    void riskPercentAppliesOrderQuantityAndNotionalLimitsAfterRounding() {
+        when(broker.getAvailableBalance(12L, 24L)).thenReturn(new BigDecimal("1000"));
+        when(trailingStop.calculateStopLoss(series, PositionSide.LONG, Map.of()))
+                .thenReturn(Optional.of(new BigDecimal("95")));
+
+        assertThatThrownBy(() -> sizer.calculateQuantity(
+                config(SizingMode.RISK_PERCENT, BigDecimal.ONE, new BigDecimal("0.25"), List.of(stopIndicator()),
+                        new BigDecimal("2.01"), null, null),
+                series, PositionSide.LONG, new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage(PositionSizer.BELOW_MIN_ORDER_QTY_MESSAGE);
+        assertThatThrownBy(() -> sizer.calculateQuantity(
+                config(SizingMode.RISK_PERCENT, BigDecimal.ONE, new BigDecimal("0.25"), List.of(stopIndicator()),
+                        null, new BigDecimal("1.99"), null),
+                series, PositionSide.LONG, new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage(PositionSizer.ABOVE_MAX_ORDER_QTY_MESSAGE);
+        assertThatThrownBy(() -> sizer.calculateQuantity(
+                config(SizingMode.RISK_PERCENT, BigDecimal.ONE, new BigDecimal("0.25"), List.of(stopIndicator()),
+                        null, null, new BigDecimal("200.01")),
+                series, PositionSide.LONG, new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage(PositionSizer.BELOW_MIN_NOTIONAL_MESSAGE);
     }
 
     @Test
@@ -151,6 +207,14 @@ class PositionSizerTest {
     private static AlgotradingRuntimeConfig config(SizingMode sizingMode, BigDecimal orderVolume,
                                                    BigDecimal stepSize,
                                                    List<StrategyIndicatorConfig> indicators) {
+        return config(sizingMode, orderVolume, stepSize, indicators, null, null, null);
+    }
+
+    private static AlgotradingRuntimeConfig config(SizingMode sizingMode, BigDecimal orderVolume,
+                                                   BigDecimal stepSize,
+                                                   List<StrategyIndicatorConfig> indicators,
+                                                   BigDecimal minOrderQty, BigDecimal maxOrderQty,
+                                                   BigDecimal minNotionalValue) {
         return Instancio.of(AlgotradingRuntimeConfig.class)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "algotradingId"), 6L)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "brokerClientId"), 12L)
@@ -163,6 +227,9 @@ class PositionSizerTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "orderVolume"), orderVolume)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "tickSize"), new BigDecimal("0.01"))
                 .set(Select.field(AlgotradingRuntimeConfig.class, "stepSize"), stepSize)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "minOrderQty"), minOrderQty)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "maxOrderQty"), maxOrderQty)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "minNotionalValue"), minNotionalValue)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), indicators)
                 .create();
     }
