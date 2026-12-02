@@ -6,11 +6,11 @@ import org.springframework.util.MultiValueMap;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
+import org.mapstruct.Named;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.ExitMode;
-import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
@@ -39,20 +39,27 @@ import rv.trading.strategy.portal.dto.view.InstrumentView;
 import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.service.IndicatorParameterService;
+import rv.trading.strategy.portal.validator.IndicatorParameterValidator;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static rv.trading.strategy.portal.mapper.PortalFormConstants.ALLOWED_VALUES_DELIMITER;
+import static rv.trading.strategy.portal.mapper.PortalFormConstants.PARAMETER_PREFIX;
+import static rv.trading.strategy.portal.mapper.PortalFormConstants.PARAMETER_ROW_DELIMITER;
+
 @Mapper
 public abstract class PortalViewMapper {
-    private static final String PARAMETER_PREFIX = "params.";
-
     @Autowired
     @Lazy
     protected IndicatorParameterService parameterService;
+
+    @Autowired
+    protected IndicatorParameterValidator parameterValidator;
 
     public abstract BrokerView toBrokerView(BrokerEntity entity);
 
@@ -97,11 +104,25 @@ public abstract class PortalViewMapper {
     public abstract IndicatorParameterView toIndicatorParameterView(IndicatorParameterEntity entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "allowedValues", source = "allowedValues", qualifiedByName = "parseAllowedValues")
     public abstract IndicatorParameterEntity toIndicatorParameterEntity(IndicatorParameterRequest request);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "allowedValues", source = "allowedValues", qualifiedByName = "parseAllowedValues")
     public abstract void updateIndicatorParameter(IndicatorParameterRequest request,
                                                   @MappingTarget IndicatorParameterEntity entity);
+
+    @Named("parseAllowedValues")
+    protected List<String> parseAllowedValues(String allowedValues) {
+        if (allowedValues == null) {
+            return null;
+        }
+        List<String> values = Arrays.stream(allowedValues.split(ALLOWED_VALUES_DELIMITER))
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .toList();
+        return values.isEmpty() ? null : values;
+    }
 
     @Mapping(target = "brokerCode", source = "brokerCode")
     @Mapping(target = "apiKeySuffix", source = "keySuffix")
@@ -157,27 +178,28 @@ public abstract class PortalViewMapper {
     }
 
     private Map<String, Object> parameters(int row, long indicatorId, MultiValueMap<String, String> form) {
-        Map<String, IndicatorParameterDataType> types = new LinkedHashMap<>();
+        Map<String, IndicatorParameterView> parameters = new LinkedHashMap<>();
         for (IndicatorParameterView parameter : parameterService.listForIndicator(indicatorId)) {
-            types.put(parameter.paramKey(), parameter.dataType());
+            parameters.put(parameter.paramKey(), parameter);
         }
         Map<String, Object> values = new LinkedHashMap<>();
-        String prefix = PARAMETER_PREFIX + row + ".";
+        String prefix = PARAMETER_PREFIX + row + PARAMETER_ROW_DELIMITER;
         form.forEach((key, entries) -> {
             if (key.startsWith(prefix) && !entries.isEmpty()) {
                 String parameterName = key.substring(prefix.length());
-                IndicatorParameterDataType type = types.get(parameterName);
-                if (type == null) {
+                IndicatorParameterView parameter = parameters.get(parameterName);
+                if (parameter == null) {
                     throw new IllegalArgumentException("Unknown indicator parameter");
                 }
-                values.put(parameterName, parseValue(type, entries.getFirst()));
+                values.put(parameterName, parseValue(parameter, entries.getFirst()));
             }
         });
         return values;
     }
 
-    private Object parseValue(IndicatorParameterDataType type, String value) {
-        return switch (type) {
+    private Object parseValue(IndicatorParameterView parameter, String value) {
+        parameterValidator.validateAllowedValue(parameter, value);
+        return switch (parameter.dataType()) {
             case INT -> Integer.valueOf(value);
             case DECIMAL -> new BigDecimal(value);
             case BOOLEAN -> Boolean.valueOf(value);

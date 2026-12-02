@@ -9,5 +9,6 @@ public record IndicatorParameterRequest(@Positive long indicatorId,
                                         @NotNull @Size(max = 64) String paramKey,
                                         @NotNull IndicatorParameterDataType dataType,
                                         @NotNull @Size(max = 64) String defaultValue,
+                                        String allowedValues,
                                         @Size(max = 255) String description) {
 }

@@ -106,12 +106,15 @@
                 name="dataType">
             <option th:each="type : ${parameterTypes}" th:value="${type}" th:text="${type}"></option>
         </select></label><label>Default value<input name="defaultValue" required></label><label>Description<input
-                name="description"></label>
+                name="description"></label><label>Allowed values (comma-separated)<input name="allowedValues"
+                                                                                         placeholder="CROSS, THRESHOLD"></label>
             <button class="button button-primary">Add parameter</button>
         </form>
         <div class="reference-list">
             <div class="reference-row" th:each="item : ${indicatorParameters}"><span
                     th:text="${item.paramKey + ' · ' + item.dataType + ' · ' + item.defaultValue}"></span>
+                <span th:if="${!#lists.isEmpty(item.allowedValues)}"
+                      th:text="${' · Allowed: ' + #strings.listJoin(item.allowedValues, ', ')}"></span>
                 <form th:action="@{/admin/indicator-parameters/{id}/delete(id=${item.id})}" method="post">
                     <button class="button button-small button-danger">Delete</button>
                 </form>

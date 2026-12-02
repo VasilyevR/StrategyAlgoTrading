@@ -11,12 +11,16 @@ import org.springframework.web.bind.annotation.RequestParam;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
+import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.IndicatorParameterService;
 import rv.trading.strategy.portal.service.IndicatorService;
 import rv.trading.strategy.portal.service.StrategyService;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Controller
 public class StrategyController {
@@ -108,11 +112,20 @@ public class StrategyController {
     }
 
     private void populate(long userId, Model model) {
+        List<IndicatorView> indicators = indicatorService.list();
+        List<IndicatorParameterView> initialParameters = indicators.isEmpty()
+                ? List.of()
+                : parameterService.listForIndicator(indicators.getFirst().id());
+        List<IndicatorParameterView> parameterDefaults = parameterService.list();
+        Map<Long, List<IndicatorParameterView>> parametersByIndicatorId = parameterDefaults.stream()
+                .collect(Collectors.groupingBy(IndicatorParameterView::indicatorId));
         model.addAttribute("strategies", strategyService.list(userId));
-        model.addAttribute("indicators", indicatorService.list());
+        model.addAttribute("indicators", indicators);
         model.addAttribute("exitModes", ExitMode.values());
         model.addAttribute("indicatorRoles", IndicatorRole.values());
-        model.addAttribute("parameterDefaults", parameterService.list());
+        model.addAttribute("parameterDefaults", parameterDefaults);
+        model.addAttribute("initialParameters", initialParameters);
+        model.addAttribute("parametersByIndicatorId", parametersByIndicatorId);
     }
 
 }

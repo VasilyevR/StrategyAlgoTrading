@@ -25,7 +25,19 @@
                         <option th:each="role : ${indicatorRoles}" th:value="${role}" th:text="${role}"></option>
                     </select></label>
                     <label>Condition group<input name="conditionGroup" type="number" min="1" value="1" required></label>
-                    <div class="parameter-fields"></div>
+                    <div class="parameter-fields">
+                        <label th:each="parameter : ${initialParameters}"><span
+                                th:text="${parameter.paramKey}"></span>
+                            <select th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                    th:name="${'params.0.' + parameter.paramKey}" required>
+                                <option th:each="option : ${parameter.allowedValues}" th:value="${option}"
+                                        th:selected="${option == parameter.defaultValue}" th:text="${option}"></option>
+                            </select>
+                            <input th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                   th:name="${'params.0.' + parameter.paramKey}"
+                                   th:value="${parameter.defaultValue}" required>
+                        </label>
+                    </div>
                 </div>
             </div>
             <div class="form-actions">
@@ -67,10 +79,20 @@
                                 </select></label>
                                 <label>Condition group<input name="conditionGroup" type="number" min="1"
                                                              th:value="${indicator.conditionGroup}" required></label>
-                                <div class="parameter-fields"><label th:each="entry : ${indicator.params}"><span
-                                        th:text="${entry.key}"></span>
-                                    <input th:name="${'params.' + state.index + '.' + entry.key}"
-                                           th:value="${entry.value}"></label></div>
+                                <div class="parameter-fields">
+                                    <label th:each="parameter : ${parametersByIndicatorId[indicator.indicatorId]}"
+                                           th:with="currentValue=${indicator.params[parameter.paramKey] ?: parameter.defaultValue}">
+                                        <span th:text="${parameter.paramKey}"></span>
+                                        <select th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                                th:name="${'params.' + state.index + '.' + parameter.paramKey}" required>
+                                            <option th:each="option : ${parameter.allowedValues}" th:value="${option}"
+                                                    th:selected="${option == currentValue}" th:text="${option}"></option>
+                                        </select>
+                                        <input th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                               th:name="${'params.' + state.index + '.' + parameter.paramKey}"
+                                               th:value="${currentValue}" required>
+                                    </label>
+                                </div>
                             </div>
                             <button class="button button-primary" type="submit">Update strategy</button>
                         </form>
@@ -101,7 +123,14 @@
 </main>
 <div xmlns:th="http://www.thymeleaf.org" th:fragment="indicatorParameters" class="parameter-fields">
     <label th:each="parameter : ${parameters}"><span th:text="${parameter.paramKey}"></span>
-        <input th:name="${'params.' + row + '.' + parameter.paramKey}" th:value="${parameter.defaultValue}"
-               required></label>
+        <select th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                th:name="${'params.' + row + '.' + parameter.paramKey}" required>
+            <option th:each="option : ${parameter.allowedValues}" th:value="${option}"
+                    th:selected="${option == parameter.defaultValue}" th:text="${option}"></option>
+        </select>
+        <input th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+               th:name="${'params.' + row + '.' + parameter.paramKey}"
+               th:value="${parameter.defaultValue}" required>
+    </label>
 </div>
 </html>

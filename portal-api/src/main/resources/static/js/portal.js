@@ -22,16 +22,25 @@ document.addEventListener('click', function (event) {
     const rowIndex = rows.querySelectorAll('.indicator-row').length;
     const clone = source.cloneNode(true);
     clone.dataset.row = rowIndex;
-    clone.querySelectorAll('input').forEach(function (input) {
-        if (input.name.startsWith('params.')) {
-            input.name = input.name.replace(/^params\.\d+\./, 'params.' + rowIndex + '.');
-        } else {
-            input.value = '';
+    clone.querySelectorAll('input, select').forEach(function (field) {
+        if (field.name.startsWith('params.')) {
+            field.name = field.name.replace(/^params\.\d+\./, 'params.' + rowIndex + '.');
         }
     });
-    clone.querySelector('input[name="conditionGroup"]').value = '1';
+    clone.querySelectorAll('input').forEach(function (input) {
+        input.value = input.defaultValue;
+    });
+    clone.querySelectorAll('select').forEach(function (select) {
+        let hasDefaultSelectedOption = false;
+        select.querySelectorAll('option').forEach(function (option) {
+            option.selected = option.defaultSelected;
+            hasDefaultSelectedOption ||= option.defaultSelected;
+        });
+        if (!hasDefaultSelectedOption) {
+            select.selectedIndex = 0;
+        }
+    });
     clone.querySelector('select.indicator-select').setAttribute('hx-vals', JSON.stringify({row: rowIndex}));
-    clone.querySelector('.parameter-fields').replaceChildren();
     rows.appendChild(clone);
     htmx.process(clone);
 });
