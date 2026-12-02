@@ -6,6 +6,9 @@
             <h1>Dashboard</h1></div>
         <a class="button button-primary" th:href="@{/bots}">Manage bots</a>
     </div>
+    <div class="notice notice-warning" role="status" th:if="${engineOffline}">
+        Trading engine is currently unavailable. Dashboard data may be incomplete.
+    </div>
     <section class="panel">
         <div class="section-heading">
             <div><p class="eyebrow">Positions</p>

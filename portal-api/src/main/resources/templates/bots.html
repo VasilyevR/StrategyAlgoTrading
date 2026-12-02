@@ -28,7 +28,7 @@
             <label>Sizing<select name="sizingMode">
                 <option th:each="mode : ${sizingModes}" th:value="${mode}" th:text="${mode}"></option>
             </select></label>
-            <label>Order volume<input name="orderVolume" type="number" min="0" step="any" required></label>
+            <label>Order volume<input name="orderVolume" type="text" inputmode="decimal" placeholder="0.01" required></label>
             <div class="form-actions">
                 <button class="button button-primary" type="submit">Create bot</button>
             </div>

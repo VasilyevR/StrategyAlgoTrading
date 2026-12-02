@@ -40,7 +40,10 @@ document.addEventListener('click', function (event) {
             select.selectedIndex = 0;
         }
     });
-    clone.querySelector('select.indicator-select').setAttribute('hx-vals', JSON.stringify({row: rowIndex}));
+    const clonedSelect = clone.querySelector('select.indicator-select');
+    clonedSelect.selectedIndex = 0;
+    clonedSelect.setAttribute('hx-vals', JSON.stringify({row: rowIndex}));
     rows.appendChild(clone);
     htmx.process(clone);
+    htmx.trigger(clonedSelect, 'change');
 });

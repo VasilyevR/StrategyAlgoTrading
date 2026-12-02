@@ -43,12 +43,15 @@ public class DashboardController {
                             @RequestParam(required = false) Long botId,
                             Model model) {
         long userId = principal.id();
-        model.addAttribute("openPositions", dashboardService.positions(userId, PositionStatus.OPEN));
-        model.addAttribute("closedPositions", dashboardService.positions(userId, PositionStatus.CLOSED));
-        model.addAttribute("orders", dashboardService.orders(userId, page, PAGE_SIZE));
+        TradingEngineDashboardService.DashboardData dashboard =
+                dashboardService.dashboard(userId, botId, page, PAGE_SIZE);
+        model.addAttribute("openPositions", dashboard.openPositions());
+        model.addAttribute("closedPositions", dashboard.closedPositions());
+        model.addAttribute("orders", dashboard.orders());
         model.addAttribute("bots", algotradingService.list(userId));
         model.addAttribute("selectedBotId", botId);
-        model.addAttribute("signals", signals(userId, botId, page));
+        model.addAttribute("signals", dashboard.signals());
+        model.addAttribute("engineOffline", dashboard.engineOffline());
         model.addAttribute("page", page);
         return "dashboard";
     }
@@ -81,10 +84,6 @@ public class DashboardController {
         model.addAttribute("signals", signals(principal.id(), botId, page, size));
         model.addAttribute("page", page);
         return "dashboard :: signalsTable";
-    }
-
-    private PageResponse<SignalView> signals(long userId, Long botId, int page) {
-        return signals(userId, botId, page, PAGE_SIZE);
     }
 
     private PageResponse<SignalView> signals(long userId, Long botId, int page, int size) {

@@ -3,6 +3,7 @@ package rv.trading.strategy.portal.web.advice;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -12,6 +13,7 @@ import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.server.ResponseStatusException;
@@ -34,7 +36,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({BindException.class, MethodArgumentNotValidException.class,
             ConstraintViolationException.class, IllegalArgumentException.class,
-            DataIntegrityViolationException.class, ResponseStatusException.class})
+            DataIntegrityViolationException.class, ResponseStatusException.class,
+            MethodArgumentTypeMismatchException.class, TypeMismatchException.class})
     public Object handleException(Exception exception,
                                   HttpServletRequest request,
                                   HttpServletResponse response,
@@ -76,6 +79,9 @@ public class GlobalExceptionHandler {
     private String message(Exception exception) {
         if (exception instanceof DataIntegrityViolationException) {
             return "This resource is still referenced by another record";
+        }
+        if (exception instanceof TypeMismatchException) {
+            return "Please enter a valid number";
         }
         if (exception instanceof BindException bindException) {
             return bindException.getBindingResult().getFieldErrors().stream()

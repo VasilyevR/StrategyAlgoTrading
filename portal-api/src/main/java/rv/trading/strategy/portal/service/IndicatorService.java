@@ -26,7 +26,7 @@ public class IndicatorService {
     }
 
     public List<IndicatorView> list() {
-        return repository.findAll().stream().map(mapper::toIndicatorView).toList();
+        return repository.findAllByOrderByIdAsc().stream().map(mapper::toIndicatorView).toList();
     }
 
     public IndicatorView get(long id) {
