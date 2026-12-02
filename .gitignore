@@ -18,3 +18,9 @@ target/
 
 # Compiled class file
 *.class
+
+# Prompt instructions
+*.prompt.md
+
+# Local properties
+application-local.properties
