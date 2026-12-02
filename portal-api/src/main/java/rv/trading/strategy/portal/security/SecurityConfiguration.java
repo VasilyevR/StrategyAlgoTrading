@@ -3,8 +3,9 @@ package rv.trading.strategy.portal.security;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.config.Customizer;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -15,10 +16,20 @@ import rv.trading.strategy.contracts.InternalApiPaths;
 
 @Configuration
 @EnableMethodSecurity
+@EnableWebSecurity
 public class SecurityConfiguration {
     @Bean
     InternalTokenAuthFilter internalTokenAuthFilter(@Value("${services.internal-token}") String token) {
         return new InternalTokenAuthFilter(token);
+    }
+
+    @Bean
+    FilterRegistrationBean<InternalTokenAuthFilter> internalTokenFilterRegistration(
+            InternalTokenAuthFilter internalTokenAuthFilter) {
+        FilterRegistrationBean<InternalTokenAuthFilter> registration = new FilterRegistrationBean<>();
+        registration.setFilter(internalTokenAuthFilter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean
@@ -27,13 +38,16 @@ public class SecurityConfiguration {
         return http
                 .csrf(csrf -> csrf.ignoringRequestMatchers(InternalApiPaths.INTERNAL + "/**"))
                 .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers("/login", "/css/**", "/js/**").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(InternalApiPaths.INTERNAL + "/**")
                         .hasAuthority(PortalSecurityAuthorities.ROLE_INTERNAL)
                         .requestMatchers("/admin/**").hasAuthority(PortalSecurityAuthorities.ROLE_ADMIN)
                         .anyRequest().authenticated())
-                .formLogin(Customizer.withDefaults())
-                .logout(Customizer.withDefaults())
+                .formLogin(form -> form.loginPage("/login")
+                        .defaultSuccessUrl("/dashboard", true)
+                        .permitAll())
+                .logout(logout -> logout.logoutSuccessUrl("/login?logout").permitAll())
                 .addFilterBefore(internalTokenAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

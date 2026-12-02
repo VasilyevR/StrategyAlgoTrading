@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{fragments/layout :: shell('Admin', ~{::main})}">
+<main th:fragment="main">
+    <div class="page-heading">
+        <div><p class="eyebrow">Administration</p>
+            <h1>Reference dictionaries</h1></div>
+    </div>
+    <section class="panel"><h2>Brokers</h2>
+        <form class="form-grid" th:action="@{/admin/brokers}" method="post"><label>Code<select name="code">
+            <option th:each="code : ${brokerCodes}" th:value="${code}" th:text="${code}"></option>
+        </select></label><label>Name<input name="name" required></label>
+            <button class="button button-primary" type="submit">Add broker</button>
+        </form>
+        <div class="reference-list">
+            <div class="reference-row" th:each="item : ${brokers}"><span
+                    th:text="${item.code + ' · ' + item.name}"></span>
+                <form th:action="@{/admin/brokers/{id}/delete(id=${item.id})}" method="post">
+                    <button class="button button-small button-danger">Delete</button>
+                </form>
+            </div>
+        </div>
+    </section>
+    <section class="panel"><h2>Instruments</h2>
+        <form class="form-grid" th:action="@{/admin/instruments}" method="post"><label>Symbol<input name="symbol"
+                                                                                                    required></label><label>Name<input
+                name="name" required></label><label>Asset type<select name="assetType">
+            <option th:each="type : ${assetTypes}" th:value="${type}" th:text="${type}"></option>
+        </select></label>
+            <button class="button button-primary">Add instrument</button>
+        </form>
+        <div class="reference-list">
+            <div class="reference-row" th:each="item : ${instruments}"><span
+                    th:text="${item.symbol + ' · ' + item.name + ' · ' + item.assetType}"></span>
+                <form th:action="@{/admin/instruments/{id}/delete(id=${item.id})}" method="post">
+                    <button class="button button-small button-danger">Delete</button>
+                </form>
+            </div>
+        </div>
+    </section>
+    <section class="panel"><h2>Instrument pairs</h2>
+        <form class="form-grid" th:action="@{/admin/instrument-pairs}" method="post">
+            <label>Broker<select name="brokerId">
+                <option th:each="item : ${brokers}" th:value="${item.id}" th:text="${item.code}"></option>
+            </select></label>
+            <label>Base instrument<select name="baseInstrumentId">
+                <option th:each="item : ${instruments}" th:value="${item.id}" th:text="${item.symbol}"></option>
+            </select></label>
+            <label>Quote instrument<select name="quoteInstrumentId">
+                <option th:each="item : ${instruments}" th:value="${item.id}" th:text="${item.symbol}"></option>
+            </select></label>
+            <label>Symbol<input name="symbol" required></label><label>Market type<select name="marketType">
+            <option th:each="type : ${marketTypes}" th:value="${type}" th:text="${type}"></option>
+        </select></label>
+            <label>Contract ID<input name="externalContractId"></label><label>Primary exchange<input
+                name="primaryExchange"></label>
+            <label>Tick size<input name="tickSize" type="number" min="0" step="any" required></label><label>Step
+            size<input name="stepSize" type="number" min="0" step="any" required></label>
+            <label class="check-field"><input name="active" type="checkbox" value="true" checked> Active</label>
+            <button class="button button-primary">Add pair</button>
+        </form>
+        <div class="reference-list">
+            <div class="reference-row" th:each="item : ${instrumentPairs}"><span
+                    th:text="${item.symbol + ' · ' + item.marketType}"></span>
+                <form th:action="@{/admin/instrument-pairs/{id}/delete(id=${item.id})}" method="post">
+                    <button class="button button-small button-danger">Delete</button>
+                </form>
+            </div>
+        </div>
+    </section>
+    <section class="panel"><h2>Timeframes</h2>
+        <form class="form-grid" th:action="@{/admin/timeframes}" method="post"><label>Code<select name="code">
+            <option th:each="code : ${timeframeCodes}" th:value="${code}" th:text="${code}"></option>
+        </select></label><label>Duration (seconds)<input name="durationSeconds" type="number" min="1" required></label>
+            <button class="button button-primary">Add timeframe</button>
+        </form>
+        <div class="reference-list">
+            <div class="reference-row" th:each="item : ${timeframes}"><span
+                    th:text="${item.code + ' · ' + item.durationSeconds + ' seconds'}"></span>
+                <form th:action="@{/admin/timeframes/{id}/delete(id=${item.id})}" method="post">
+                    <button class="button button-small button-danger">Delete</button>
+                </form>
+            </div>
+        </div>
+    </section>
+    <section class="panel"><h2>Indicators</h2>
+        <form class="form-grid" th:action="@{/admin/indicators}" method="post"><label>Code<select name="code">
+            <option th:each="code : ${indicatorCodes}" th:value="${code}" th:text="${code}"></option>
+        </select></label><label>Name<input name="name" required></label><label>Description<input
+                name="description"></label>
+            <button class="button button-primary">Add indicator</button>
+        </form>
+        <div class="reference-list">
+            <div class="reference-row" th:each="item : ${indicators}"><span
+                    th:text="${item.code + ' · ' + item.name}"></span>
+                <form th:action="@{/admin/indicators/{id}/delete(id=${item.id})}" method="post">
+                    <button class="button button-small button-danger">Delete</button>
+                </form>
+            </div>
+        </div>
+    </section>
+    <section class="panel"><h2>Indicator parameters</h2>
+        <form class="form-grid" th:action="@{/admin/indicator-parameters}" method="post"><label>Indicator<select
+                name="indicatorId">
+            <option th:each="item : ${indicators}" th:value="${item.id}" th:text="${item.name}"></option>
+        </select></label><label>Parameter key<input name="paramKey" required></label><label>Data type<select
+                name="dataType">
+            <option th:each="type : ${parameterTypes}" th:value="${type}" th:text="${type}"></option>
+        </select></label><label>Default value<input name="defaultValue" required></label><label>Description<input
+                name="description"></label>
+            <button class="button button-primary">Add parameter</button>
+        </form>
+        <div class="reference-list">
+            <div class="reference-row" th:each="item : ${indicatorParameters}"><span
+                    th:text="${item.paramKey + ' · ' + item.dataType + ' · ' + item.defaultValue}"></span>
+                <form th:action="@{/admin/indicator-parameters/{id}/delete(id=${item.id})}" method="post">
+                    <button class="button button-small button-danger">Delete</button>
+                </form>
+            </div>
+        </div>
+    </section>
+</main>
+</html>

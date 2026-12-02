@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{fragments/layout :: shell('Dashboard', ~{::main})}">
+<main th:fragment="main">
+    <div class="page-heading">
+        <div><p class="eyebrow">Overview</p>
+            <h1>Dashboard</h1></div>
+        <a class="button button-primary" th:href="@{/bots}">Manage bots</a>
+    </div>
+    <section class="panel">
+        <div class="section-heading">
+            <div><p class="eyebrow">Positions</p>
+                <h2>Open positions</h2></div>
+        </div>
+        <div id="openPositions" th:replace="~{::positionsTable(${openPositions}, 'OPEN')}"></div>
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <div><p class="eyebrow">History</p>
+                <h2>Closed positions</h2></div>
+        </div>
+        <div id="closedPositions" th:replace="~{::positionsTable(${closedPositions}, 'CLOSED')}"></div>
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <div><p class="eyebrow">Execution</p>
+                <h2>Order history</h2></div>
+        </div>
+        <div id="ordersTable" th:replace="~{::ordersTable}"></div>
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <div><p class="eyebrow">Monitoring</p>
+                <h2>Signal log</h2></div>
+            <label class="inline-field">Bot
+                <select name="botId" th:hx-get="@{/dashboard/signals}" hx-trigger="change" hx-target="#signalsTable"
+                        hx-include="this">
+                    <option value="">Select a bot</option>
+                    <option th:each="bot : ${bots}" th:value="${bot.id}" th:selected="${selectedBotId == bot.id}"
+                            th:text="${'Bot #' + bot.id}"></option>
+                </select>
+            </label>
+        </div>
+        <div id="signalsTable" th:replace="~{::signalsTable}"></div>
+    </section>
+</main>
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="positionsTable(positions, positionStatus)" class="table-wrap">
+    <table>
+        <thead>
+        <tr>
+            <th>Pair</th>
+            <th>Side</th>
+            <th>Quantity</th>
+            <th>Entry</th>
+            <th>P&amp;L</th>
+            <th>Opened</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="position : ${positions}">
+            <td th:text="${position.instrumentPairId}"></td>
+            <td th:text="${position.side}"></td>
+            <td th:text="${position.quantity}"></td>
+            <td th:text="${position.avgEntryPrice}"></td>
+            <td th:text="${position.realizedPnl}"></td>
+            <td th:text="${position.openedAt}"></td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(positions)}">
+            <td colspan="6" class="empty">No positions to display.</td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="ordersTable" class="table-wrap">
+    <table>
+        <thead>
+        <tr>
+            <th>Created</th>
+            <th>Pair</th>
+            <th>Side</th>
+            <th>Type</th>
+            <th>Quantity</th>
+            <th>Status</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="order : ${orders.content}">
+            <td th:text="${order.createdAt}"></td>
+            <td th:text="${order.instrumentPairId}"></td>
+            <td th:text="${order.side}"></td>
+            <td th:text="${order.orderType}"></td>
+            <td th:text="${order.quantity}"></td>
+            <td th:text="${order.status}"></td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(orders.content)}">
+            <td colspan="6" class="empty">No orders yet.</td>
+        </tr>
+        </tbody>
+    </table>
+    <div class="pagination">
+        <button class="button button-quiet" th:if="${page > 0}" th:hx-get="@{/dashboard/orders(page=${page - 1})}"
+                hx-target="#ordersTable">Previous
+        </button>
+        <span th:text="${'Page ' + (page + 1) + ' of ' + T(java.lang.Math).max(orders.totalPages, 1)}"></span>
+        <button class="button button-quiet" th:if="${page + 1 < orders.totalPages}"
+                th:hx-get="@{/dashboard/orders(page=${page + 1})}" hx-target="#ordersTable">Next
+        </button>
+    </div>
+</div>
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="signalsTable" class="table-wrap">
+    <table>
+        <thead>
+        <tr>
+            <th>Time</th>
+            <th>Signal</th>
+            <th>Status</th>
+            <th>Trigger price</th>
+            <th>Details</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="signal : ${signals.content}">
+            <td th:text="${signal.createdAt}"></td>
+            <td th:text="${signal.signalType}"></td>
+            <td th:text="${signal.status}"></td>
+            <td th:text="${signal.triggerPrice}"></td>
+            <td th:text="${signal.errorMessage}"></td>
+        </tr>
+        <tr th:if="${#lists.isEmpty(signals.content)}">
+            <td colspan="5" class="empty">Select a bot to view its signal log.</td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+</html>

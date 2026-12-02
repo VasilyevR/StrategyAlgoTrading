@@ -29,7 +29,9 @@ public class InternalTokenAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getServletPath().startsWith(InternalApiPaths.INTERNAL + "/");
+        String requestPath = request.getRequestURI().substring(request.getContextPath().length());
+        return !requestPath.equals(InternalApiPaths.INTERNAL)
+                && !requestPath.startsWith(InternalApiPaths.INTERNAL + "/");
     }
 
     @Override

@@ -1,0 +1,221 @@
+package rv.trading.strategy.portal.service;
+
+import org.instancio.Instancio;
+import org.instancio.Select;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import rv.trading.strategy.contracts.enums.ExitMode;
+import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.portal.dto.request.StrategyRequest;
+import rv.trading.strategy.portal.dto.view.StrategyView;
+import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyShareEntity;
+import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
+import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
+import rv.trading.strategy.portal.persistence.repository.StrategyRepository;
+import rv.trading.strategy.portal.persistence.repository.StrategyShareRepository;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class StrategyServiceTest {
+    private static final long OWNER_ID = 17L;
+
+    private static final long STRATEGY_ID = 29L;
+
+    @Mock
+    private StrategyRepository strategyRepository;
+
+    @Mock
+    private StrategyIndicatorRepository strategyIndicatorRepository;
+
+    @Mock
+    private StrategyShareRepository strategyShareRepository;
+
+    @Mock
+    private IndicatorRepository indicatorRepository;
+
+    @Mock
+    private PortalViewMapper mapper;
+
+    private StrategyService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new StrategyService(strategyRepository, strategyIndicatorRepository, strategyShareRepository,
+                indicatorRepository, mapper);
+        lenient().when(strategyRepository.save(any(StrategyEntity.class))).thenAnswer(invocation -> {
+            StrategyEntity entity = invocation.getArgument(0);
+            if (entity.getId() == null) {
+                entity.setId(STRATEGY_ID);
+            }
+            return entity;
+        });
+        lenient().when(mapper.toStrategyView(any(StrategyEntity.class), eq(true), eq(true)))
+                .thenAnswer(invocation -> view(invocation.getArgument(0), true, true));
+    }
+
+    @Test
+    void createsOwnedStrategyAndPersistsIndicatorComposition() {
+        StrategyRequest request = request(List.of(indicator(5L, "entry")));
+        when(indicatorRepository.existsById(5L)).thenReturn(true);
+        when(strategyIndicatorRepository.findByStrategyId(STRATEGY_ID)).thenReturn(List.of());
+
+        StrategyView result = service.create(OWNER_ID, request);
+
+        ArgumentCaptor<StrategyEntity> strategyCaptor = ArgumentCaptor.forClass(StrategyEntity.class);
+        verify(strategyRepository).save(strategyCaptor.capture());
+        assertThat(strategyCaptor.getValue().getUserId()).isEqualTo(OWNER_ID);
+        assertThat(result.editable()).isTrue();
+        ArgumentCaptor<StrategyIndicatorEntity> indicatorCaptor = ArgumentCaptor.forClass(StrategyIndicatorEntity.class);
+        verify(strategyIndicatorRepository).save(indicatorCaptor.capture());
+        assertThat(indicatorCaptor.getValue().getAlias()).isEqualTo("entry");
+        assertThat(indicatorCaptor.getValue().getParams()).containsEntry("period", 9);
+    }
+
+    @Test
+    void replacesIndicatorsAfterFlushAndAllowsRepeatedAliases() {
+        StrategyEntity owned = ownedStrategy();
+        StrategyIndicatorEntity prior = new StrategyIndicatorEntity();
+        prior.setAlias("prior");
+        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyIndicatorRepository.findByStrategyId(STRATEGY_ID)).thenReturn(List.of(prior), List.of());
+        when(indicatorRepository.existsById(5L)).thenReturn(true);
+        when(indicatorRepository.existsById(6L)).thenReturn(true);
+        StrategyRequest request = request(List.of(indicator(5L, "shared-alias"), indicator(6L, "shared-alias")));
+
+        service.update(OWNER_ID, STRATEGY_ID, request);
+
+        verify(strategyIndicatorRepository).deleteAll(List.of(prior));
+        verify(strategyIndicatorRepository).flush();
+        ArgumentCaptor<StrategyIndicatorEntity> captor = ArgumentCaptor.forClass(StrategyIndicatorEntity.class);
+        verify(strategyIndicatorRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+        assertThat(captor.getAllValues()).extracting(StrategyIndicatorEntity::getAlias)
+                .containsExactly("shared-alias", "shared-alias");
+    }
+
+    @Test
+    void deletesOwnedStrategy() {
+        StrategyEntity owned = ownedStrategy();
+        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+
+        service.delete(OWNER_ID, STRATEGY_ID);
+
+        verify(strategyRepository).delete(owned);
+    }
+
+    @Test
+    void rejectsMutationOfSystemAndForeignStrategies() {
+        StrategyEntity foreign = Instancio.create(StrategyEntity.class);
+        foreign.setId(STRATEGY_ID);
+        foreign.setUserId(OWNER_ID + 1);
+        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(foreign));
+
+        assertThatThrownBy(() -> service.delete(OWNER_ID, STRATEGY_ID))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        verify(strategyRepository, never()).delete(any(StrategyEntity.class));
+
+        foreign.setUserId(null);
+        assertThatThrownBy(() -> service.update(OWNER_ID, STRATEGY_ID, request(List.of(indicator(5L, "entry")))))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void clonesSharedTemplatesOnlyWhenCopyPermissionIsGranted() {
+        StrategyEntity template = Instancio.create(StrategyEntity.class);
+        template.setId(STRATEGY_ID);
+        template.setUserId(OWNER_ID + 1);
+        StrategyShareEntity share = new StrategyShareEntity();
+        share.setAllowCopy(true);
+        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(template));
+        when(strategyShareRepository.findByStrategyIdAndUserId(STRATEGY_ID, OWNER_ID))
+                .thenReturn(Optional.of(share));
+        when(strategyIndicatorRepository.findByStrategyId(STRATEGY_ID)).thenReturn(List.of());
+
+        StrategyView clone = service.clone(OWNER_ID, STRATEGY_ID, "My clone");
+
+        assertThat(clone.editable()).isTrue();
+        ArgumentCaptor<StrategyEntity> captor = ArgumentCaptor.forClass(StrategyEntity.class);
+        verify(strategyRepository).save(captor.capture());
+        assertThat(captor.getValue().getUserId()).isEqualTo(OWNER_ID);
+        assertThat(captor.getValue().getName()).isEqualTo("My clone");
+
+        share.setAllowCopy(false);
+        assertThatThrownBy(() -> service.clone(OWNER_ID, STRATEGY_ID, "Denied clone"))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void sharesAndUnsharesOwnedStrategy() {
+        StrategyEntity owned = ownedStrategy();
+        StrategyShareEntity share = Instancio.create(StrategyShareEntity.class);
+        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyShareRepository.findByStrategyIdAndUserId(STRATEGY_ID, OWNER_ID + 1))
+                .thenReturn(Optional.empty(), Optional.of(share));
+
+        service.share(OWNER_ID, STRATEGY_ID, OWNER_ID + 1, true);
+        service.unshare(OWNER_ID, STRATEGY_ID, OWNER_ID + 1);
+
+        ArgumentCaptor<StrategyShareEntity> captor = ArgumentCaptor.forClass(StrategyShareEntity.class);
+        verify(strategyShareRepository).save(captor.capture());
+        assertThat(captor.getValue().isAllowCopy()).isTrue();
+        assertThat(captor.getValue().getGrantedBy()).isEqualTo(OWNER_ID);
+        verify(strategyShareRepository).delete(share);
+    }
+
+    private static StrategyEntity ownedStrategy() {
+        StrategyEntity entity = Instancio.create(StrategyEntity.class);
+        entity.setId(STRATEGY_ID);
+        entity.setUserId(OWNER_ID);
+        return entity;
+    }
+
+    private static StrategyRequest request(List<StrategyRequest.IndicatorRequest> indicators) {
+        return Instancio.of(StrategyRequest.class)
+                .set(Select.field(StrategyRequest.class, "name"), "Test strategy")
+                .set(Select.field(StrategyRequest.class, "exitMode"), ExitMode.SIGNAL_MARKET)
+                .set(Select.field(StrategyRequest.class, "indicators"), indicators)
+                .create();
+    }
+
+    private static StrategyRequest.IndicatorRequest indicator(long indicatorId, String alias) {
+        return Instancio.of(StrategyRequest.IndicatorRequest.class)
+                .set(Select.field(StrategyRequest.IndicatorRequest.class, "indicatorId"), indicatorId)
+                .set(Select.field(StrategyRequest.IndicatorRequest.class, "alias"), alias)
+                .set(Select.field(StrategyRequest.IndicatorRequest.class, "role"), IndicatorRole.TRIGGER)
+                .set(Select.field(StrategyRequest.IndicatorRequest.class, "conditionGroup"), 1)
+                .set(Select.field(StrategyRequest.IndicatorRequest.class, "params"), Map.of("period", 9))
+                .create();
+    }
+
+    private static StrategyView view(StrategyEntity entity, boolean editable, boolean copyAllowed) {
+        return new StrategyView(entity.getId(), entity.getUserId(), entity.getName(), entity.getDescription(),
+                entity.getExitMode(), Instant.now(), Instant.now(), editable, copyAllowed, List.of());
+    }
+}

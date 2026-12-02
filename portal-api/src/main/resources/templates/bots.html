@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{fragments/layout :: shell('Bots', ~{::main})}">
+<main th:fragment="main">
+    <div class="page-heading">
+        <div><p class="eyebrow">Automation</p>
+            <h1>Bots</h1></div>
+    </div>
+    <section class="panel"><h2>Create a bot</h2>
+        <form class="form-grid" th:action="@{/bots}" method="post" hx-post="/bots" hx-target="#botRows"
+              hx-swap="outerHTML">
+            <label>Broker account<select name="brokerClientId" required>
+                <option th:each="account : ${accounts}" th:value="${account.id}" th:text="${account.label}"></option>
+            </select></label>
+            <label>Strategy<select name="strategyId" required>
+                <option th:each="strategy : ${strategies}" th:value="${strategy.id}"
+                        th:text="${strategy.name}"></option>
+            </select></label>
+            <label>Instrument pair<select name="instrumentPairId" required>
+                <option th:each="pair : ${instrumentPairs}" th:value="${pair.id}" th:text="${pair.symbol}"></option>
+            </select></label>
+            <label>Timeframe<select name="timeframeId" required>
+                <option th:each="timeframe : ${timeframes}" th:value="${timeframe.id}"
+                        th:text="${timeframe.code}"></option>
+            </select></label>
+            <label>Direction<select name="directionMode">
+                <option th:each="mode : ${directionModes}" th:value="${mode}" th:text="${mode}"></option>
+            </select></label>
+            <label>Sizing<select name="sizingMode">
+                <option th:each="mode : ${sizingModes}" th:value="${mode}" th:text="${mode}"></option>
+            </select></label>
+            <label>Order volume<input name="orderVolume" type="number" min="0" step="any" required></label>
+            <div class="form-actions">
+                <button class="button button-primary" type="submit">Create bot</button>
+            </div>
+        </form>
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <div><p class="eyebrow">Your automation</p>
+                <h2>Bot instances</h2></div>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Account</th>
+                    <th>Strategy</th>
+                    <th>Pair</th>
+                    <th>Timeframe</th>
+                    <th>Direction</th>
+                    <th>Sizing</th>
+                    <th>Volume</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="botRows" th:fragment="botRows">
+                <tr th:each="bot : ${bots}">
+                    <td th:text="${bot.id}"></td>
+                    <td th:text="${bot.brokerClientId}"></td>
+                    <td th:text="${bot.strategyId}"></td>
+                    <td th:text="${bot.instrumentPairId}"></td>
+                    <td th:text="${bot.timeframeId}"></td>
+                    <td th:text="${bot.directionMode}"></td>
+                    <td th:text="${bot.sizingMode}"></td>
+                    <td th:text="${bot.orderVolume}"></td>
+                    <td><span class="status" th:text="${bot.status}"></span><span class="error-text"
+                                                                                  th:if="${bot.errorMessage}"
+                                                                                  th:text="${bot.errorMessage}"></span>
+                    </td>
+                    <td class="actions">
+                        <button class="button button-small" th:hx-post="@{/bots/{id}/start(id=${bot.id})}"
+                                hx-target="#botRows" hx-swap="outerHTML">Start
+                        </button>
+                        <button class="button button-small" th:hx-post="@{/bots/{id}/stop(id=${bot.id})}"
+                                hx-target="#botRows" hx-swap="outerHTML">Stop
+                        </button>
+                        <button class="button button-small" th:hx-post="@{/bots/{id}/reload-params(id=${bot.id})}"
+                                hx-target="#botRows" hx-swap="outerHTML">Reload params
+                        </button>
+                        <button class="button button-small button-danger"
+                                th:hx-post="@{/bots/{id}/delete(id=${bot.id})}" hx-target="#botRows"
+                                hx-swap="outerHTML">Delete
+                        </button>
+                    </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(bots)}">
+                    <td colspan="10" class="empty">No bots configured.</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</html>

@@ -105,6 +105,6 @@ public class BrokerClientService {
     }
 
     private static String suffix(String value) {
-        return value.length() <= 4 ? "****" : value.substring(value.length() - 4);
+        return value.length() <= 4 ? "****" : "****" + value.substring(value.length() - 4);
     }
 }

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:fragment="shell(title, content)">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <title th:text="${title} + ' · Strategy Trading'">Strategy Trading</title>
+    <link rel="stylesheet" th:href="@{/css/portal.css}">
+    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+</head>
+<body>
+<header class="topbar">
+    <a class="brand" th:href="@{/dashboard}">Strategy Trading</a>
+    <nav aria-label="Main navigation">
+        <a th:href="@{/dashboard}">Dashboard</a>
+        <a th:href="@{/bots}">Bots</a>
+        <a th:href="@{/strategies}">Strategies</a>
+        <a th:href="@{/accounts}">Accounts</a>
+        <a sec:authorize="hasAuthority('ROLE_ADMIN')" th:href="@{/admin}">Admin</a>
+    </nav>
+    <form th:action="@{/logout}" method="post">
+        <button class="button button-quiet" type="submit">Sign out</button>
+    </form>
+</header>
+<div id="global-error" th:fragment="errorAlert" class="notice notice-error" role="alert"
+     th:text="${errorMessage ?: ''}"></div>
+<main class="page" th:replace="${content}"></main>
+<script th:src="@{/js/portal.js}"></script>
+</body>
+</html>
