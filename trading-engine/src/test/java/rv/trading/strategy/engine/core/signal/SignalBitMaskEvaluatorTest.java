@@ -19,6 +19,7 @@ import rv.trading.strategy.engine.core.indicator.IndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
 import rv.trading.strategy.engine.core.indicator.IndicatorSnapshotKeys;
 import rv.trading.strategy.engine.core.indicator.IndicatorTestSeries;
+import rv.trading.strategy.engine.core.indicator.evaluator.MacdIndicatorEvaluator;
 
 import java.math.BigDecimal;
 import java.util.BitSet;
@@ -74,6 +75,21 @@ class SignalBitMaskEvaluatorTest {
 
         assertThat(conflicting.resolvedDirectionMask()).isEqualTo(DirectionBitMask.empty());
         assertThat(conflicting.actions()).isEmpty();
+    }
+
+    @Test
+    void filterWithInsufficientHistoryCannotTriggerAnEntry() {
+        SignalBitMaskEvaluator evaluatorWithMacdFilter = new SignalBitMaskEvaluator(new IndicatorRegistry(
+                List.of(upEvaluator, new MacdIndicatorEvaluator())));
+        AlgotradingRuntimeConfig config = config(List.of(
+                indicator(IndicatorCode.SMA_CROSS, ALIAS_TREND, IndicatorRole.TRIGGER, 1),
+                indicator(IndicatorCode.MACD, ALIAS_CONFIRMATION, IndicatorRole.FILTER, 1)
+        ), ExitMode.SIGNAL_MARKET);
+
+        SignalEvaluationResult result = evaluatorWithMacdFilter.evaluate(series, config, flatContext());
+
+        assertThat(result.resolvedDirectionMask()).isEqualTo(DirectionBitMask.empty());
+        assertThat(result.actions()).isEmpty();
     }
 
     @Test

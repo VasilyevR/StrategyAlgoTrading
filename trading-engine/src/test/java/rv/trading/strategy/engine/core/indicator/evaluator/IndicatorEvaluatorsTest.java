@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.ta4j.core.BarSeries;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.IndicatorConditionType;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.engine.core.indicator.DirectionBitMask;
@@ -197,6 +198,33 @@ class IndicatorEvaluatorsTest {
     }
 
     @Test
+    void cciCrossBreaksOutOfExtremesWhileThresholdReboundsFromThem() {
+        CciIndicatorEvaluator evaluator = new CciIndicatorEvaluator();
+        Map<String, Object> crossParams = Map.of(IndicatorParamKeys.PERIOD, 4,
+                IndicatorParamKeys.CONDITION_TYPE, IndicatorConditionType.CROSS);
+        Map<String, Object> thresholdParams = Map.of(IndicatorParamKeys.PERIOD, 4,
+                IndicatorParamKeys.CONDITION_TYPE, IndicatorConditionType.THRESHOLD);
+        BarSeries reboundUpSeries = cciSeries(100, 100, 100, 100, 100, 100, 0, 100);
+        BarSeries reboundDownSeries = cciSeries(100, 100, 100, 100, 100, 100, 500, 100);
+
+        IndicatorEvaluation breakoutUp = evaluator.evaluate(
+                cciSeries(100, 100, 100, 100, 500), IndicatorRole.TRIGGER, crossParams);
+        IndicatorEvaluation breakoutDown = evaluator.evaluate(
+                cciSeries(100, 100, 100, 100, 0), IndicatorRole.TRIGGER, crossParams);
+        IndicatorEvaluation reboundUp = evaluator.evaluate(reboundUpSeries, IndicatorRole.TRIGGER, thresholdParams);
+        IndicatorEvaluation reboundDown = evaluator.evaluate(reboundDownSeries, IndicatorRole.TRIGGER, thresholdParams);
+        IndicatorEvaluation reboundUpCross = evaluator.evaluate(reboundUpSeries, IndicatorRole.TRIGGER, crossParams);
+        IndicatorEvaluation reboundDownCross = evaluator.evaluate(reboundDownSeries, IndicatorRole.TRIGGER, crossParams);
+
+        assertDirection(breakoutUp, true, false);
+        assertDirection(breakoutDown, false, true);
+        assertDirection(reboundUp, true, false);
+        assertDirection(reboundDown, false, true);
+        assertDirection(reboundUpCross, false, false);
+        assertDirection(reboundDownCross, false, false);
+    }
+
+    @Test
     void cmfCrossesZeroAsBuyingOrSellingPressureChanges() {
         BarSeries buying = IndicatorTestSeries.of(4, index -> 100.0, index -> 110.0, index -> 90.0,
                 index -> index < 2 ? 90.0 : 110.0);
@@ -336,6 +364,12 @@ class IndicatorEvaluatorsTest {
     private static void assertDirection(IndicatorEvaluation result, boolean up, boolean down) {
         assertThat(DirectionBitMask.hasUp(result.directionMask())).isEqualTo(up);
         assertThat(DirectionBitMask.hasDown(result.directionMask())).isEqualTo(down);
+    }
+
+    private static BarSeries cciSeries(double... typicalPrices) {
+        return IndicatorTestSeries.of(typicalPrices.length,
+                index -> typicalPrices[index], index -> typicalPrices[index], index -> typicalPrices[index],
+                index -> typicalPrices[index]);
     }
 
     private static void assertInvalid(IndicatorEvaluator evaluator, IndicatorCode code, Map<String, Object> params) {

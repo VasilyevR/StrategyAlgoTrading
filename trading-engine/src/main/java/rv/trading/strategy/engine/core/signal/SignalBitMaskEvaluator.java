@@ -46,7 +46,11 @@ public final class SignalBitMaskEvaluator {
             for (StrategyIndicatorConfig indicator : group) {
                 IndicatorEvaluator evaluator = indicatorRegistry.getEvaluator(indicator.indicatorCode().name());
                 IndicatorEvaluation evaluation = evaluator.evaluate(series, indicator.role(), indicator.params());
-                groupMask.and(evaluation.directionMask());
+                if (indicator.role() == IndicatorRole.FILTER && evaluation.directionMask().isEmpty()) {
+                    groupMask.clear();
+                } else {
+                    groupMask.and(evaluation.directionMask());
+                }
                 evaluation.snapshot().forEach((key, value) ->
                         indicatorSnapshot.put(indicator.alias() + SNAPSHOT_KEY_SEPARATOR + key, value));
             }

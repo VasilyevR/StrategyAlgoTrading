@@ -66,7 +66,7 @@ public final class CciIndicatorEvaluator implements IndicatorEvaluator {
         if (role == IndicatorRole.FILTER) {
             up = current > 0.0;
             down = current < 0.0;
-        } else if (conditionType == IndicatorConditionType.CROSS) {
+        } else if (role == IndicatorRole.TRIGGER && conditionType == IndicatorConditionType.CROSS) {
             up = CrossUtils.crossedUp(previous, current, overbought, overbought);
             down = CrossUtils.crossedDown(previous, current, oversold, oversold);
         } else {
