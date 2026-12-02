@@ -66,6 +66,8 @@ public class AlgotradingWorker {
     private SignalBitMaskEvaluator signalEvaluator;
     private IndicatorRegistry indicatorRegistry;
     private Optional<OrderSide> lastSignalDirection = Optional.empty();
+    private boolean historyPending;
+    private boolean historyCatchUpAttempted;
     @Getter
     private boolean stopped;
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(AlgotradingWorker.class);
@@ -96,6 +98,8 @@ public class AlgotradingWorker {
         this.signalEvaluator = signalEvaluator;
         this.indicatorRegistry = indicatorRegistry;
         this.stopped = false;
+        this.historyPending = false;
+        this.historyCatchUpAttempted = false;
     }
 
     public void warmUp() {
@@ -105,6 +109,8 @@ public class AlgotradingWorker {
             List<CandleEvent> candles = marketHistoryPort.loadRecentCandles(
                     config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
             barSeriesBuffer.initialize(candles);
+            historyPending = candles.isEmpty();
+            historyCatchUpAttempted = false;
 
             LOGGER.debug("Worker warmed up: algotradingId={}, symbol={}, tf={}, loadedCandles={}, barsInSeries={}, lastDirection={}",
                     config.algotradingId(), config.symbol(), config.timeframeCode(),
@@ -126,6 +132,7 @@ public class AlgotradingWorker {
             if (stopped) {
                 return;
             }
+            catchUpHistoryIfPending();
             barSeriesBuffer.applyTick(tick, config.timeframeCode());
             Optional<PositionEntity> openPosition = persistenceService.loadOpenPosition(
                     config.brokerClientId(), config.instrumentPairId());
@@ -353,7 +360,7 @@ public class AlgotradingWorker {
                     persistenceService.savePosition(freshPosition);
                     return;
                 }
-                if (stopReceipt.status() == OrderStatus.CANCELED|| stopReceipt.status() == OrderStatus.REJECTED) {
+                if (stopReceipt.status() == OrderStatus.CANCELED || stopReceipt.status() == OrderStatus.REJECTED) {
                     activeStop.setStatus(OrderStatus.CANCELED);
                     persistenceService.saveOrder(activeStop);
                 } else {
@@ -560,6 +567,20 @@ public class AlgotradingWorker {
     private void stopWithError(String errorMessage) {
         stopped = true;
         runtimeConfigPort.reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ERROR, errorMessage);
+    }
+
+    private void catchUpHistoryIfPending() {
+        if (!historyPending || historyCatchUpAttempted) {
+            return;
+        }
+        historyCatchUpAttempted = true;
+        List<CandleEvent> candles = marketHistoryPort.loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+        if (candles.isEmpty()) {
+            return;
+        }
+        barSeriesBuffer.initialize(candles);
+        historyPending = false;
     }
 
     private static String uniqueClientOrderId(String prefix) {

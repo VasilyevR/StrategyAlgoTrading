@@ -43,6 +43,7 @@ public final class BybitConstants {
     public static final String WEBSOCKET_SHUTDOWN_REASON = "shutdown";
 
     public static final String OP_SUBSCRIBE = "subscribe";
+    public static final String OP_UNSUBSCRIBE = "unsubscribe";
     public static final String OP_PING = "ping";
 
     private BybitConstants() {

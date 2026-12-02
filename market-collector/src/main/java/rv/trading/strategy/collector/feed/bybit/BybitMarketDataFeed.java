@@ -6,7 +6,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import rv.trading.strategy.collector.config.MarketCollectorProperties;
 import rv.trading.strategy.collector.feed.ExchangeMarketDataFeed;
@@ -26,7 +25,13 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -34,6 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 @Component
 public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
@@ -50,6 +56,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
     private final ExecutorService executor;
     private final ConcurrentHashMap<String, WebSocket> sockets;
     private final ConcurrentHashMap<String, MarketSubscription> tickerSubscriptions;
+    private final Set<String> connectionCategories;
     private volatile boolean running;
     private volatile List<MarketSubscription> subscriptions;
 
@@ -69,6 +76,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
         this.sockets = new ConcurrentHashMap<>();
         this.tickerSubscriptions = new ConcurrentHashMap<>();
+        this.connectionCategories = ConcurrentHashMap.newKeySet();
     }
 
     @Override
@@ -78,30 +86,141 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
 
     @Override
     public void start(List<MarketSubscription> configuredSubscriptions) {
-        if (configuredSubscriptions == null) {
-            return;
-        }
-        subscriptions = List.copyOf(configuredSubscriptions);
+        updateSubscriptions(configuredSubscriptions);
+    }
+
+    @Override
+    public synchronized void updateSubscriptions(List<MarketSubscription> updatedSubscriptions) {
+        List<MarketSubscription> nextSubscriptions = updatedSubscriptions == null
+                ? List.of()
+                : List.copyOf(updatedSubscriptions);
+        List<MarketSubscription> previousSubscriptions = subscriptions == null ? List.of() : subscriptions;
+        Set<InstrumentTimeframe> previousPairs = instrumentTimeframes(previousSubscriptions);
+        List<MarketSubscription> additions = newlyAddedTimeframes(nextSubscriptions, previousPairs);
+        Map<String, Set<String>> previousTopics = topicsByCategory(previousSubscriptions);
+        Map<String, Set<String>> nextTopics = topicsByCategory(nextSubscriptions);
+
+        subscriptions = nextSubscriptions;
+        updateTickerSubscriptions(nextSubscriptions);
         running = true;
+        if (!additions.isEmpty()) {
+            executor.execute(() -> backfill(additions));
+        }
 
-        executor.execute(() -> backfill(subscriptions));
-
-        for (String category : subscriptions.stream()
-                .map(subscription -> categoryOrDefault(subscription.marketCategory()))
-                .distinct()
-                .toList()) {
-            executor.execute(() -> connectWithReconnect(category));
+        Set<String> categories = new HashSet<>(previousTopics.keySet());
+        categories.addAll(nextTopics.keySet());
+        for (String category : categories) {
+            Set<String> oldTopics = previousTopics.getOrDefault(category, Set.of());
+            Set<String> newTopics = nextTopics.getOrDefault(category, Set.of());
+            WebSocket socket = sockets.get(category);
+            if (socket != null && !socket.isOutputClosed()) {
+                sendSubscriptionUpdate(socket, BybitConstants.OP_SUBSCRIBE, difference(newTopics, oldTopics));
+                sendSubscriptionUpdate(socket, BybitConstants.OP_UNSUBSCRIBE, difference(oldTopics, newTopics));
+            }
+            if (!newTopics.isEmpty()) {
+                ensureConnected(category);
+            }
         }
     }
 
     @Override
-    public void stop() {
+    public synchronized void stop() {
         running = false;
         for (WebSocket socket : sockets.values()) {
             socket.sendClose(WebSocket.NORMAL_CLOSURE, BybitConstants.WEBSOCKET_SHUTDOWN_REASON);
         }
         sockets.clear();
+        connectionCategories.clear();
         executor.close();
+    }
+
+    private void updateTickerSubscriptions(List<MarketSubscription> updatedSubscriptions) {
+        tickerSubscriptions.clear();
+        for (MarketSubscription subscription : updatedSubscriptions) {
+            String category = categoryOrDefault(subscription.marketCategory());
+            tickerSubscriptions.put(subscriptionKey(category, subscription.symbol()), subscription);
+        }
+    }
+
+    private List<MarketSubscription> newlyAddedTimeframes(List<MarketSubscription> updatedSubscriptions,
+                                                          Set<InstrumentTimeframe> previousPairs) {
+        List<MarketSubscription> additions = new ArrayList<>();
+        Set<InstrumentTimeframe> scheduledPairs = new HashSet<>(previousPairs);
+        for (MarketSubscription subscription : updatedSubscriptions) {
+            if (subscription.timeframes() == null) {
+                continue;
+            }
+            List<TimeframeCode> newTimeframes = subscription.timeframes().stream()
+                    .filter(timeframe -> scheduledPairs.add(
+                            new InstrumentTimeframe(subscription.instrumentPairId(), timeframe)))
+                    .toList();
+            if (!newTimeframes.isEmpty()) {
+                additions.add(new MarketSubscription(subscription.instrumentPairId(), subscription.brokerCode(),
+                        subscription.symbol(), subscription.marketCategory(), newTimeframes));
+            }
+        }
+        return additions;
+    }
+
+    private Set<InstrumentTimeframe> instrumentTimeframes(List<MarketSubscription> configuredSubscriptions) {
+        return configuredSubscriptions.stream()
+                .filter(subscription -> subscription.timeframes() != null)
+                .flatMap(subscription -> subscription.timeframes().stream()
+                        .map(timeframe -> new InstrumentTimeframe(subscription.instrumentPairId(), timeframe)))
+                .collect(Collectors.toSet());
+    }
+
+    private Map<String, Set<String>> topicsByCategory(List<MarketSubscription> configuredSubscriptions) {
+        Map<String, Set<String>> topics = new HashMap<>();
+        for (MarketSubscription subscription : configuredSubscriptions) {
+            String category = categoryOrDefault(subscription.marketCategory());
+            Set<String> categoryTopics = topics.computeIfAbsent(category, ignored -> new LinkedHashSet<>());
+            categoryTopics.add(BybitConstants.TICKER_TOPIC_PREFIX + subscription.symbol());
+            if (subscription.timeframes() == null) {
+                continue;
+            }
+            for (TimeframeCode timeframeCode : subscription.timeframes()) {
+                categoryTopics.add(klineTopic(subscription.symbol(), timeframeCode));
+            }
+        }
+        return topics;
+    }
+
+    private Set<String> difference(Set<String> left, Set<String> right) {
+        Set<String> difference = new LinkedHashSet<>(left);
+        difference.removeAll(right);
+        return difference;
+    }
+
+    private void sendSubscriptionUpdate(WebSocket socket, String operation, Set<String> topics) {
+        if (topics.isEmpty()) {
+            return;
+        }
+        ObjectNode request = objectMapper.createObjectNode();
+        request.put(BybitConstants.OPERATION_KEY, operation);
+        request.set(BybitConstants.ARGS_KEY, objectMapper.valueToTree(topics));
+        socket.sendText(request.toString(), true);
+    }
+
+    private void ensureConnected(String category) {
+        if (!connectionCategories.add(category)) {
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                connectWithReconnect(category);
+            } finally {
+                connectionCategories.remove(category);
+            }
+        });
+    }
+
+    private String klineTopic(String symbol, TimeframeCode timeframeCode) {
+        return BybitConstants.KLINE_TOPIC_PREFIX + BybitTimeframeMapper.map(timeframeCode)
+                + BybitConstants.TOPIC_DELIMITER + symbol;
+    }
+
+    private record InstrumentTimeframe(long instrumentPairId, TimeframeCode timeframeCode) {
     }
 
     private void backfill(List<MarketSubscription> configuredSubscriptions) {
@@ -296,24 +415,8 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
         }
 
         private void subscribe(WebSocket webSocket) {
-            ArrayNode args = objectMapper.createArrayNode();
-            for (MarketSubscription subscription : subscriptions) {
-                if (!category.equals(categoryOrDefault(subscription.marketCategory()))) {
-                    continue;
-                }
-                tickerSubscriptions.put(subscriptionKey(category, subscription.symbol()), subscription);
-                args.add(BybitConstants.TICKER_TOPIC_PREFIX + subscription.symbol());
-                if (subscription.timeframes() != null) {
-                    for (TimeframeCode timeframeCode : subscription.timeframes()) {
-                        args.add(BybitConstants.KLINE_TOPIC_PREFIX + BybitTimeframeMapper.map(timeframeCode)
-                                + BybitConstants.TOPIC_DELIMITER + subscription.symbol());
-                    }
-                }
-            }
-            ObjectNode request = objectMapper.createObjectNode();
-            request.put(BybitConstants.OPERATION_KEY, BybitConstants.OP_SUBSCRIBE);
-            request.set(BybitConstants.ARGS_KEY, args);
-            webSocket.sendText(request.toString(), true);
+            sendSubscriptionUpdate(webSocket, BybitConstants.OP_SUBSCRIBE,
+                    topicsByCategory(subscriptions).getOrDefault(category, Set.of()));
         }
 
         private void processMessage(String text) {

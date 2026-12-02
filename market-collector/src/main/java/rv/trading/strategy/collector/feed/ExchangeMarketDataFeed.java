@@ -10,5 +10,9 @@ public interface ExchangeMarketDataFeed {
 
     void start(List<MarketSubscription> subscriptions);
 
+    default void updateSubscriptions(List<MarketSubscription> updatedSubscriptions) {
+        start(updatedSubscriptions);
+    }
+
     void stop();
 }

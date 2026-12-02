@@ -7,11 +7,11 @@ import org.springframework.stereotype.Component;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Component
 public class MarketFeedCoordinator implements SmartLifecycle {
@@ -20,7 +20,7 @@ public class MarketFeedCoordinator implements SmartLifecycle {
 
     private final MarketSubscriptionPort subscriptionPort;
     private final Map<BrokerCode, ExchangeMarketDataFeed> feeds;
-    private final ExecutorService executor;
+    private final ReentrantLock refreshLock = new ReentrantLock();
     private volatile boolean running;
 
     public MarketFeedCoordinator(MarketSubscriptionPort subscriptionPort,
@@ -30,36 +30,54 @@ public class MarketFeedCoordinator implements SmartLifecycle {
         for (ExchangeMarketDataFeed feed : marketDataFeeds) {
             feeds.put(feed.brokerCode(), feed);
         }
-        this.executor = Executors.newVirtualThreadPerTaskExecutor();
     }
 
     @Override
     public void start() {
-        running = true;
-        EnumMap<BrokerCode, java.util.ArrayList<MarketSubscription>> grouped =
-                new EnumMap<>(BrokerCode.class);
-        for (MarketSubscription subscription : subscriptionPort.loadSubscriptions()) {
-            grouped.computeIfAbsent(subscription.brokerCode(), brokerCode ->
-                    new java.util.ArrayList<>()).add(subscription);
+        refreshLock.lock();
+        try {
+            running = true;
+            refreshSubscriptions();
+        } finally {
+            refreshLock.unlock();
         }
-        for (Map.Entry<BrokerCode, java.util.ArrayList<MarketSubscription>> entry : grouped.entrySet()) {
-            ExchangeMarketDataFeed feed = feeds.get(entry.getKey());
-            if (feed == null) {
-                LOGGER.warn("Skipping market subscriptions for broker {} because no feed implementation is registered",
-                        entry.getKey());
-                continue;
+    }
+
+    public void refreshSubscriptions() {
+        refreshLock.lock();
+        try {
+            EnumMap<BrokerCode, List<MarketSubscription>> grouped = new EnumMap<>(BrokerCode.class);
+            for (BrokerCode brokerCode : feeds.keySet()) {
+                grouped.put(brokerCode, new ArrayList<>());
             }
-            executor.execute(() -> feed.start(List.copyOf(entry.getValue())));
+            for (MarketSubscription subscription : subscriptionPort.loadSubscriptions()) {
+                List<MarketSubscription> brokerSubscriptions = grouped.get(subscription.brokerCode());
+                if (brokerSubscriptions == null) {
+                    LOGGER.warn("Skipping market subscriptions for broker {} because no feed implementation is registered",
+                            subscription.brokerCode());
+                    continue;
+                }
+                brokerSubscriptions.add(subscription);
+            }
+            for (Map.Entry<BrokerCode, ExchangeMarketDataFeed> entry : feeds.entrySet()) {
+                entry.getValue().updateSubscriptions(List.copyOf(grouped.get(entry.getKey())));
+            }
+        } finally {
+            refreshLock.unlock();
         }
     }
 
     @Override
     public void stop() {
-        running = false;
-        for (ExchangeMarketDataFeed feed : feeds.values()) {
-            feed.stop();
+        refreshLock.lock();
+        try {
+            running = false;
+            for (ExchangeMarketDataFeed feed : feeds.values()) {
+                feed.stop();
+            }
+        } finally {
+            refreshLock.unlock();
         }
-        executor.close();
     }
 
     @Override

@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -44,6 +45,7 @@ class BybitMarketDataFeedTest {
 
     private static final long INSTRUMENT_PAIR_ID = 101L;
     private static final String SYMBOL = "BTCUSDT";
+    private static final String NEW_SYMBOL = "ETHUSDT";
     private static final long MESSAGE_TIMESTAMP_MILLIS = 1_764_000_000_000L;
 
     private final BybitKlineRestClient klineRestClient = mock(BybitKlineRestClient.class);
@@ -135,6 +137,40 @@ class BybitMarketDataFeedTest {
         verify(candleStorageService, times(2)).upsertCandle(any(CandleEvent.class));
     }
 
+    @Test
+    void updatesConnectedSocketTopicsAndBackfillsOnlyNewInstrumentTimeframes() throws Exception {
+        configureWebSocket();
+        feed = createFeed();
+        feed.start(List.of(subscription()));
+
+        assertThat(listenerCaptured.await(2, TimeUnit.SECONDS)).isTrue();
+        WebSocket.Listener listener = listenerReference.get();
+        listener.onOpen(webSocket);
+        verify(webSocket, timeout(TimeUnit.SECONDS.toMillis(2)))
+                .sendText(any(CharSequence.class), anyBoolean());
+        clearInvocations(webSocket);
+
+        MarketSubscription updatedSubscription = subscription(202L, NEW_SYMBOL, List.of(TimeframeCode.M5));
+        feed.updateSubscriptions(List.of(updatedSubscription));
+
+        org.mockito.ArgumentCaptor<CharSequence> requests =
+                org.mockito.ArgumentCaptor.forClass(CharSequence.class);
+        verify(webSocket, timeout(TimeUnit.SECONDS.toMillis(2)).times(2))
+                .sendText(requests.capture(), anyBoolean());
+        assertThat(requests.getAllValues().getFirst().toString())
+                .contains(BybitConstants.OP_SUBSCRIBE,
+                        BybitConstants.TICKER_TOPIC_PREFIX + NEW_SYMBOL,
+                        BybitConstants.KLINE_TOPIC_PREFIX + BybitTimeframeMapper.map(TimeframeCode.M5)
+                                + BybitConstants.TOPIC_DELIMITER + NEW_SYMBOL);
+        assertThat(requests.getAllValues().getLast().toString())
+                .contains(BybitConstants.OP_UNSUBSCRIBE,
+                        BybitConstants.TICKER_TOPIC_PREFIX + SYMBOL,
+                        BybitConstants.KLINE_TOPIC_PREFIX + BybitTimeframeMapper.map(TimeframeCode.M1)
+                                + BybitConstants.TOPIC_DELIMITER + SYMBOL);
+        verify(klineRestClient, timeout(TimeUnit.SECONDS.toMillis(2))).fetchHistoricalKlines(
+                202L, NEW_SYMBOL, BybitConstants.LINEAR_CATEGORY, TimeframeCode.M5, 5);
+    }
+
     private BybitMarketDataFeed createFeed() {
         properties.setBybitWebSocketBaseUrl("wss://example.test/v5/public/");
         properties.setBackfillLimit(5);
@@ -165,12 +201,18 @@ class BybitMarketDataFeedTest {
     }
 
     private static MarketSubscription subscription() {
+        return subscription(INSTRUMENT_PAIR_ID, SYMBOL, List.of(TimeframeCode.M1));
+    }
+
+    private static MarketSubscription subscription(long instrumentPairId,
+                                                   String symbol,
+                                                   List<TimeframeCode> timeframes) {
         return Instancio.of(MarketSubscription.class)
-                .set(Select.field(MarketSubscription.class, "instrumentPairId"), INSTRUMENT_PAIR_ID)
+                .set(Select.field(MarketSubscription.class, "instrumentPairId"), instrumentPairId)
                 .set(Select.field(MarketSubscription.class, "brokerCode"), BrokerCode.BYBIT)
-                .set(Select.field(MarketSubscription.class, "symbol"), SYMBOL)
+                .set(Select.field(MarketSubscription.class, "symbol"), symbol)
                 .set(Select.field(MarketSubscription.class, "marketCategory"), BybitConstants.LINEAR_CATEGORY)
-                .set(Select.field(MarketSubscription.class, "timeframes"), List.of(TimeframeCode.M1))
+                .set(Select.field(MarketSubscription.class, "timeframes"), timeframes)
                 .create();
     }
 

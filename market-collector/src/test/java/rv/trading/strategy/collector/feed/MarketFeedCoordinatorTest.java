@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -20,12 +20,15 @@ import static org.mockito.Mockito.when;
 class MarketFeedCoordinatorTest {
 
     @Test
-    void groupsSubscriptionsByBrokerAndSkipsMissingFeedImplementations() {
+    void refreshesSubscriptionsForRegisteredFeedsAndClearsEmptyBrokerSubscriptions() {
         MarketSubscription bybitSubscription = subscription(1L, BrokerCode.BYBIT);
         MarketSubscription ibkrSubscription = subscription(2L, BrokerCode.IBKR);
         MarketSubscriptionPort subscriptionPort = mock(MarketSubscriptionPort.class);
         ExchangeMarketDataFeed bybitFeed = mock(ExchangeMarketDataFeed.class);
-        when(subscriptionPort.loadSubscriptions()).thenReturn(List.of(bybitSubscription, ibkrSubscription));
+        doReturn(List.of(bybitSubscription, ibkrSubscription))
+                .doReturn(List.of())
+                .when(subscriptionPort)
+                .loadSubscriptions();
         when(bybitFeed.brokerCode()).thenReturn(BrokerCode.BYBIT);
         MarketFeedCoordinator coordinator = new MarketFeedCoordinator(subscriptionPort, List.of(bybitFeed));
 
@@ -33,9 +36,13 @@ class MarketFeedCoordinatorTest {
 
         assertThat(coordinator.isRunning()).isTrue();
         verify(bybitFeed, timeout(TimeUnit.SECONDS.toMillis(2)))
-                .start(List.of(bybitSubscription));
+                .updateSubscriptions(List.of(bybitSubscription));
         verify(subscriptionPort).loadSubscriptions();
-        verify(bybitFeed, never()).start(List.of(ibkrSubscription));
+
+        coordinator.refreshSubscriptions();
+
+        verify(bybitFeed).updateSubscriptions(List.of());
+        verify(subscriptionPort, org.mockito.Mockito.times(2)).loadSubscriptions();
 
         coordinator.stop();
 

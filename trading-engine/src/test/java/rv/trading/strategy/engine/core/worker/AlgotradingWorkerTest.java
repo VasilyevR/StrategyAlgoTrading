@@ -64,7 +64,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
 import org.junit.jupiter.params.provider.Arguments;
+
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 
@@ -176,6 +178,33 @@ class AlgotradingWorkerTest {
         ArgumentCaptor<SignalEvaluationContext> context = ArgumentCaptor.forClass(SignalEvaluationContext.class);
         verify(signalEvaluator).evaluate(any(BarSeries.class), eq(config), context.capture());
         assertThat(context.getValue().lastSignalDirection()).contains(OrderSide.SELL);
+    }
+
+    @Test
+    void firstTickCatchesUpHistoryWhenWarmUpInitiallyLoadsNoCandles() {
+        List<CandleEvent> history = List.of(candle(Instant.parse("2025-01-01T10:00:00Z"),
+                new BigDecimal("99"), new BigDecimal("101"), new BigDecimal("98"), ENTRY_PRICE));
+        doReturn(List.of())
+                .doReturn(history)
+                .when(marketHistoryPort)
+                .loadRecentCandles(
+                        config.instrumentPairId(), config.timeframeCode(),
+                        BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(), DirectionBitMask.empty()));
+
+        worker.warmUp();
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), new BigDecimal("102")));
+
+        verify(marketHistoryPort, times(2)).loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+        ArgumentCaptor<BarSeries> series = ArgumentCaptor.forClass(BarSeries.class);
+        verify(signalEvaluator).evaluate(series.capture(), eq(config), any(SignalEvaluationContext.class));
+        assertThat(series.getValue().getBarCount()).isEqualTo(2);
+        assertThat(series.getValue().getBar(0).getClosePrice().doubleValue()).isEqualTo(100.0);
+        assertThat(series.getValue().getLastBar().getClosePrice().doubleValue()).isEqualTo(102.0);
     }
 
     @Test
