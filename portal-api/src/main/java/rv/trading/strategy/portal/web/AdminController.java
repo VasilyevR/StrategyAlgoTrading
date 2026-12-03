@@ -9,6 +9,7 @@ import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
 import rv.trading.strategy.contracts.enums.InstrumentAssetType;
 import rv.trading.strategy.contracts.enums.InstrumentMarketType;
+import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.portal.service.BrokerService;
 import rv.trading.strategy.portal.service.IndicatorParameterService;
@@ -16,6 +17,7 @@ import rv.trading.strategy.portal.service.IndicatorService;
 import rv.trading.strategy.portal.service.InstrumentService;
 import rv.trading.strategy.portal.service.InstrumentPairService;
 import rv.trading.strategy.portal.service.TimeframeService;
+import rv.trading.strategy.portal.service.UserManagementService;
 
 @Controller
 @RequestMapping("/admin")
@@ -32,16 +34,20 @@ public class AdminController {
 
     private final IndicatorParameterService indicatorParameterService;
 
+    private final UserManagementService userManagementService;
+
     public AdminController(BrokerService brokerService, InstrumentService instrumentService,
                            InstrumentPairService instrumentPairService, TimeframeService timeframeService,
                            IndicatorService indicatorService,
-                           IndicatorParameterService indicatorParameterService) {
+                           IndicatorParameterService indicatorParameterService,
+                           UserManagementService userManagementService) {
         this.brokerService = brokerService;
         this.instrumentService = instrumentService;
         this.instrumentPairService = instrumentPairService;
         this.timeframeService = timeframeService;
         this.indicatorService = indicatorService;
         this.indicatorParameterService = indicatorParameterService;
+        this.userManagementService = userManagementService;
     }
 
     @GetMapping
@@ -58,6 +64,8 @@ public class AdminController {
         model.addAttribute("timeframeCodes", TimeframeCode.values());
         model.addAttribute("indicatorCodes", IndicatorCode.values());
         model.addAttribute("parameterTypes", IndicatorParameterDataType.values());
+        model.addAttribute("users", userManagementService.listUsers());
+        model.addAttribute("userRoles", PortalRole.values());
         return "admin";
     }
 

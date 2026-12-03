@@ -9,8 +9,8 @@ import org.springframework.context.annotation.Configuration;
 public class BootstrapAdminRunner {
     @Bean
     ApplicationRunner bootstrapAdmin(BootstrapAdminService bootstrapAdminService,
-                                     @Value("${portal.bootstrap-admin.email:}") String email,
+                                     @Value("${portal.bootstrap-admin.login:}") String login,
                                      @Value("${portal.bootstrap-admin.password:}") String password) {
-        return args -> bootstrapAdminService.createIfConfigured(email, password);
+        return args -> bootstrapAdminService.createIfConfigured(login, password);
     }
 }

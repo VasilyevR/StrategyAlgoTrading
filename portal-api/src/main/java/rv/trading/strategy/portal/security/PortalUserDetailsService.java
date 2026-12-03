@@ -19,8 +19,8 @@ public class PortalUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        return userRepository.findByEmailIgnoreCase(username)
-                .map(user -> new PortalUserPrincipal(user.getId(), user.getEmail(), user.getPasswordHash(),
+        return userRepository.findByNormalizedLogin(username.trim())
+                .map(user -> new PortalUserPrincipal(user.getId(), user.getLogin(), user.getPasswordHash(),
                         List.of(new SimpleGrantedAuthority(user.getRole().name())), user.isEnabled()))
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
     }

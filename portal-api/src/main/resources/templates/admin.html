@@ -5,6 +5,27 @@
         <div><p class="eyebrow">Administration</p>
             <h1>Reference dictionaries</h1></div>
     </div>
+    <section class="panel"><h2>Users</h2>
+        <form class="form-grid" th:action="@{/admin/users}" method="post">
+            <label>Login<input name="login" type="text" autocomplete="username" required></label>
+            <label>Password<input name="password" type="password" autocomplete="new-password" required></label>
+            <label>Role<select name="role">
+                <option th:each="role : ${userRoles}" th:value="${role}"
+                        th:text="${role}"></option>
+            </select></label>
+            <button class="button button-primary" type="submit">Create user</button>
+        </form>
+        <div class="reference-list">
+            <div class="reference-row" th:each="user : ${users}">
+                <span th:text="${user.login + ' · ' + user.role + ' · ' + (user.enabled ? 'Enabled' : 'Disabled')}"></span>
+                <form th:action="@{/admin/users/{id}/toggle-enabled(id=${user.id})}" method="post">
+                    <input type="hidden" name="enabled" th:value="${!user.enabled}">
+                    <button class="button button-small" type="submit"
+                            th:text="${user.enabled ? 'Disable' : 'Enable'}"></button>
+                </form>
+            </div>
+        </div>
+    </section>
     <section class="panel"><h2>Brokers</h2>
         <form class="form-grid" th:action="@{/admin/brokers}" method="post"><label>Code<select name="code">
             <option th:each="code : ${brokerCodes}" th:value="${code}" th:text="${code}"></option>

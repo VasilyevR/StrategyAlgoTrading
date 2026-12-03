@@ -20,12 +20,14 @@ public class BootstrapAdminService {
     }
 
     @Transactional
-    public void createIfConfigured(String email, String password) {
-        if (email.isBlank() || password.isBlank() || userRepository.findByEmailIgnoreCase(email).isPresent()) {
+    public void createIfConfigured(String login, String password) {
+        String normalizedLogin = login.trim();
+        if (normalizedLogin.isBlank() || password.isBlank()
+                || userRepository.findByNormalizedLogin(normalizedLogin).isPresent()) {
             return;
         }
         UserEntity admin = new UserEntity();
-        admin.setEmail(email);
+        admin.setLogin(normalizedLogin);
         admin.setPasswordHash(passwordEncoder.encode(password));
         admin.setRole(PortalRole.ROLE_ADMIN);
         admin.setEnabled(true);

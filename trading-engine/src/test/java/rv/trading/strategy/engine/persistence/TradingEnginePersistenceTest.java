@@ -87,8 +87,8 @@ class TradingEnginePersistenceTest {
     @BeforeEach
     void insertForeignKeyFixtures() {
         long userId = insertAndReturnId(
-                "INSERT INTO users (email, password_hash) VALUES (?, ?) RETURNING id",
-                UUID.randomUUID() + "@example.test",
+                "INSERT INTO users (login, password_hash) VALUES (?, ?) RETURNING id",
+                "user-" + UUID.randomUUID(),
                 "test-password-hash"
         );
         long brokerId = Objects.requireNonNull(
