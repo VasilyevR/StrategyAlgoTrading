@@ -1,6 +1,8 @@
 services:
   portal-api:
     image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-yourname}/portal-api:${IMAGE_TAG:-latest}
+    ports:
+      - "${PORTAL_API_PORT:-8080}:8080"
     restart: unless-stopped
     stop_grace_period: 40s
     environment:

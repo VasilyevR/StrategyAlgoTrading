@@ -83,4 +83,6 @@ Prerequisites: Docker Engine with the Compose v2 plugin, Git, and GHCR pull acce
    curl --fail http://localhost:8082/actuator/health/readiness
    ```
 
+The portal API is published on host port `8080` by default. Set `PORTAL_API_PORT` in `deploy/docker-compose/.env` to use a different host port, and use that port when checking portal readiness.
+
 Keep `deploy/docker-compose/.env` on the VPS and outside version control. The GitHub Actions workflow publishes the service images to GHCR and deploys commit-tagged images on `main`; the self-hosted runner needs Docker Compose, access to `trading-net`, and GHCR pull credentials.
