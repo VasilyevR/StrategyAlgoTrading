@@ -1,0 +1,83 @@
+name: Build and Deploy Trading Platform
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: trading-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and publish images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Java 25
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Run reactor tests
+        run: mvn --batch-mode --no-transfer-progress test
+
+      - name: Log in to GitHub Container Registry
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and push service images
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          IMAGE_REGISTRY: ghcr.io
+        run: |
+          image_namespace="${GITHUB_REPOSITORY_OWNER,,}"
+          for module in portal-api market-collector trading-engine; do
+            image="$IMAGE_REGISTRY/$image_namespace/$module"
+            docker build \
+              --build-arg "MODULE=$module" \
+              --tag "$image:$GITHUB_SHA" \
+              --tag "$image:latest" \
+              .
+            docker push "$image:$GITHUB_SHA"
+            docker push "$image:latest"
+          done
+
+  deploy:
+    name: Deploy application stack
+    runs-on: self-hosted
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+    env:
+      IMAGE_REGISTRY: ghcr.io
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Check out deployment configuration
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          clean: false
+
+      - name: Normalize GHCR namespace
+        run: echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Pull and recreate application services
+        run: |
+          docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.app.yml pull
+          docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.app.yml up -d --remove-orphans

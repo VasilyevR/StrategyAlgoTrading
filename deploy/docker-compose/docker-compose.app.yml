@@ -1,0 +1,96 @@
+services:
+  portal-api:
+    image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-yourname}/portal-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in deploy/docker-compose/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/docker-compose/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker-compose/.env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PORTAL_API_URL: http://portal-api:8080
+      MARKET_COLLECTOR_URL: http://market-collector:8081
+      TRADE_ENGINE_URL: http://trading-engine:8082
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in deploy/docker-compose/.env}
+      CRYPTO_MASTER_KEY: ${CRYPTO_MASTER_KEY:?Set CRYPTO_MASTER_KEY in deploy/docker-compose/.env}
+      PORTAL_BOOTSTRAP_ADMIN_LOGIN: ${PORTAL_BOOTSTRAP_ADMIN_LOGIN:?Set PORTAL_BOOTSTRAP_ADMIN_LOGIN in deploy/docker-compose/.env}
+      PORTAL_BOOTSTRAP_ADMIN_PASSWORD: ${PORTAL_BOOTSTRAP_ADMIN_PASSWORD:?Set PORTAL_BOOTSTRAP_ADMIN_PASSWORD in deploy/docker-compose/.env}
+    env_file:
+      - path: .env
+        required: false
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8080/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - trading-net
+
+  market-collector:
+    image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-yourname}/market-collector:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in deploy/docker-compose/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/docker-compose/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker-compose/.env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PORTAL_API_URL: http://portal-api:8080
+      MARKET_COLLECTOR_URL: http://market-collector:8081
+      TRADE_ENGINE_URL: http://trading-engine:8082
+      PORTAL_API_ENABLED: "true"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in deploy/docker-compose/.env}
+    env_file:
+      - path: .env
+        required: false
+    depends_on:
+      portal-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8081/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - trading-net
+
+  trading-engine:
+    image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-yourname}/trading-engine:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in deploy/docker-compose/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/docker-compose/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker-compose/.env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PORTAL_API_URL: http://portal-api:8080
+      MARKET_COLLECTOR_URL: http://market-collector:8081
+      TRADE_ENGINE_URL: http://trading-engine:8082
+      PORTAL_API_ENABLED: "true"
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in deploy/docker-compose/.env}
+      CRYPTO_MASTER_KEY: ${CRYPTO_MASTER_KEY:?Set CRYPTO_MASTER_KEY in deploy/docker-compose/.env}
+      MASTER_ENCRYPTION_KEY: ${CRYPTO_MASTER_KEY:-}
+    env_file:
+      - path: .env
+        required: false
+    depends_on:
+      portal-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8082/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    networks:
+      - trading-net
+
+networks:
+  trading-net:
+    external: true
+    name: trading-net

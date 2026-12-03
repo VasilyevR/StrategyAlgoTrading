@@ -24,3 +24,15 @@ target/
 
 # Local properties
 application-local.properties
+
+# Environment files
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Local deployment data
+deploy/**/data/
+deploy/**/pgdata/

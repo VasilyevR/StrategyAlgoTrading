@@ -43,3 +43,44 @@ Users compose custom trading strategies in a no-code **Strategy Builder** (combi
 
 - **Persistence & Mapping:** Anemic JPA entities validated via `hibernate.ddl-auto=validate` against Flyway migrations; all Entity-to-DTO mappings generated at compile time via MapStruct (`unmappedTargetPolicy = ERROR`).
 - **Monetary Precision:** Strict `BigDecimal` (`NUMERIC(20, 8)`) for prices, volumes, PnL, and fees; primitive `double` isolated inside `ta4j-core` math calculations.
+
+---
+
+## Docker Deployment
+
+## Installation
+
+Prerequisites: Docker Engine with the Compose v2 plugin, Git, and GHCR pull access if the container packages are private.
+
+1. Clone the repository and create the external network:
+
+   ```shell
+   git clone https://github.com/VasilyevR/StrategyAlgoTrading.git
+   cd StrategyAlgoTrading
+   docker network create trading-net
+   ```
+
+2. Create and configure the environment file. Set every placeholder secret; override `IMAGE_NAMESPACE` and `IMAGE_TAG` when needed:
+
+   ```shell
+   cp deploy/docker-compose/.env.example deploy/docker-compose/.env
+   ```
+
+3. Start infrastructure and edge first, wait until PostgreSQL and Kafka report healthy, then start the application services:
+
+   ```shell
+   docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.infra.yml up -d
+   docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.infra.yml ps
+   docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.app.yml up -d
+   ```
+
+4. Verify service status and actuator readiness:
+
+   ```shell
+   docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.app.yml ps
+   curl --fail http://localhost:8080/actuator/health/readiness
+   curl --fail http://localhost:8081/actuator/health/readiness
+   curl --fail http://localhost:8082/actuator/health/readiness
+   ```
+
+Keep `deploy/docker-compose/.env` on the VPS and outside version control. The GitHub Actions workflow publishes the service images to GHCR and deploys commit-tagged images on `main`; the self-hosted runner needs Docker Compose, access to `trading-net`, and GHCR pull credentials.
