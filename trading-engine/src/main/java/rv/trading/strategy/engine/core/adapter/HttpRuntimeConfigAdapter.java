@@ -10,7 +10,7 @@ import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.WorkerStatusUpdateRequest;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
-import rv.trading.strategy.engine.core.port.RuntimeConfigPort;
+import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
 
 import java.util.List;
 import java.util.Optional;

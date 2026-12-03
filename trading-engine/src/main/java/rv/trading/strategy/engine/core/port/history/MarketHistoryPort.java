@@ -1,4 +1,4 @@
-package rv.trading.strategy.engine.core.port;
+package rv.trading.strategy.engine.core.port.history;
 
 import rv.trading.strategy.contracts.event.CandleEvent;
 import rv.trading.strategy.contracts.enums.TimeframeCode;

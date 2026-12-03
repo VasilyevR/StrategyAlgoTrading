@@ -2,10 +2,11 @@ package rv.trading.strategy.engine.broker;
 
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
-import rv.trading.strategy.engine.core.port.AmendStopLossCommand;
-import rv.trading.strategy.engine.core.port.BrokerExecutionPort;
-import rv.trading.strategy.engine.core.port.OrderExecutionReceipt;
-import rv.trading.strategy.engine.core.port.PlaceOrderCommand;
+import rv.trading.strategy.engine.core.port.credentials.BrokerCredentialsPort;
+import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
+import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
+import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
+import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
 
 import java.math.BigDecimal;
 import java.util.List;

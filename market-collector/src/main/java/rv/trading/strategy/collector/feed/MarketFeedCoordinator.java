@@ -46,24 +46,35 @@ public class MarketFeedCoordinator implements SmartLifecycle {
     public void refreshSubscriptions() {
         refreshLock.lock();
         try {
-            EnumMap<BrokerCode, List<MarketSubscription>> grouped = new EnumMap<>(BrokerCode.class);
-            for (BrokerCode brokerCode : feeds.keySet()) {
-                grouped.put(brokerCode, new ArrayList<>());
-            }
-            for (MarketSubscription subscription : subscriptionPort.loadSubscriptions()) {
-                List<MarketSubscription> brokerSubscriptions = grouped.get(subscription.brokerCode());
-                if (brokerSubscriptions == null) {
-                    LOGGER.warn("Skipping market subscriptions for broker {} because no feed implementation is registered",
-                            subscription.brokerCode());
-                    continue;
-                }
-                brokerSubscriptions.add(subscription);
-            }
-            for (Map.Entry<BrokerCode, ExchangeMarketDataFeed> entry : feeds.entrySet()) {
-                entry.getValue().updateSubscriptions(List.copyOf(grouped.get(entry.getKey())));
-            }
+            Map<BrokerCode, List<MarketSubscription>> grouped = groupSubscriptionsByBroker(
+                    subscriptionPort.loadSubscriptions());
+            updateFeedSubscriptions(grouped);
         } finally {
             refreshLock.unlock();
+        }
+    }
+
+    private Map<BrokerCode, List<MarketSubscription>> groupSubscriptionsByBroker(
+            List<MarketSubscription> subscriptions) {
+        EnumMap<BrokerCode, List<MarketSubscription>> grouped = new EnumMap<>(BrokerCode.class);
+        for (BrokerCode brokerCode : feeds.keySet()) {
+            grouped.put(brokerCode, new ArrayList<>());
+        }
+        for (MarketSubscription subscription : subscriptions) {
+            List<MarketSubscription> brokerSubscriptions = grouped.get(subscription.brokerCode());
+            if (brokerSubscriptions == null) {
+                LOGGER.warn("Skipping market subscriptions for broker {} because no feed implementation is registered",
+                        subscription.brokerCode());
+                continue;
+            }
+            brokerSubscriptions.add(subscription);
+        }
+        return grouped;
+    }
+
+    private void updateFeedSubscriptions(Map<BrokerCode, List<MarketSubscription>> grouped) {
+        for (Map.Entry<BrokerCode, ExchangeMarketDataFeed> entry : feeds.entrySet()) {
+            entry.getValue().updateSubscriptions(List.copyOf(grouped.get(entry.getKey())));
         }
     }
 

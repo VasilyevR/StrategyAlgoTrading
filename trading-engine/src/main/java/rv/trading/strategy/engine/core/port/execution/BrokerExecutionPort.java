@@ -1,4 +1,4 @@
-package rv.trading.strategy.engine.core.port;
+package rv.trading.strategy.engine.core.port.execution;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -7,7 +7,7 @@ public interface BrokerExecutionPort {
 
     default Optional<OrderExecutionReceipt> fetchOrderReceipt(
             long brokerClientId, long instrumentPairId, String symbol, String exchangeOrderId) {
-        return java.util.Optional.empty();
+        return Optional.empty();
     }
 
     BigDecimal getAvailableBalance(long brokerClientId, long instrumentPairId);

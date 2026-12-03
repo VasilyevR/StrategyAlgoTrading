@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.event.CandleEvent;
-import rv.trading.strategy.engine.core.port.MarketHistoryPort;
+import rv.trading.strategy.engine.core.port.history.MarketHistoryPort;
 
 import java.util.Arrays;
 import java.util.List;

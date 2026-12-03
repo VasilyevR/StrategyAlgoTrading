@@ -20,6 +20,7 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Component
@@ -70,42 +71,63 @@ public final class SignalBitMaskEvaluator {
 
     private static List<SignalType> resolveActions(BitSet mask, DirectionMode directionMode, ExitMode exitMode,
                                                    SignalEvaluationContext context) {
-        List<SignalType> actions = new ArrayList<>(2);
         boolean up = DirectionBitMask.hasUp(mask);
         boolean down = DirectionBitMask.hasDown(mask);
-        boolean enforceDirectionMemory = exitMode == ExitMode.SIGNAL_MARKET;
-
         if (context.openPositionSide().isEmpty()) {
-            if (up && directionMode != DirectionMode.SHORT_ONLY
-                    && (!enforceDirectionMemory
-                    || context.lastSignalDirection().filter(OrderSide.BUY::equals).isEmpty())) {
-                actions.add(SignalType.BUY_OPEN);
-            }
-            if (down && directionMode != DirectionMode.LONG_ONLY
-                    && (!enforceDirectionMemory
-                    || context.lastSignalDirection().filter(OrderSide.SELL::equals).isEmpty())) {
-                actions.add(SignalType.SELL_OPEN);
-            }
-            return actions;
+            return resolveFlatActions(up, down, directionMode, exitMode, context);
         }
+        return resolvePositionActions(up, down, directionMode, exitMode, context.openPositionSide().orElseThrow());
+    }
 
-        PositionSide positionSide = context.openPositionSide().orElseThrow();
-        if (positionSide == PositionSide.LONG && down) {
-            if (exitMode != ExitMode.TRAILING_STOP) {
-                actions.add(SignalType.BUY_CLOSE);
-                if (directionMode == DirectionMode.BOTH) {
-                    actions.add(SignalType.SELL_OPEN);
-                }
-            }
-        } else if (positionSide == PositionSide.SHORT && up) {
-            if (exitMode != ExitMode.TRAILING_STOP) {
-                actions.add(SignalType.SELL_CLOSE);
-                if (directionMode == DirectionMode.BOTH) {
-                    actions.add(SignalType.BUY_OPEN);
-                }
-            }
+    private static List<SignalType> resolveFlatActions(boolean up, boolean down, DirectionMode directionMode,
+                                                        ExitMode exitMode, SignalEvaluationContext context) {
+        List<SignalType> actions = new ArrayList<>(2);
+        if (canOpenLong(up, directionMode, exitMode, context.lastSignalDirection())) {
+            actions.add(SignalType.BUY_OPEN);
+        }
+        if (canOpenShort(down, directionMode, exitMode, context.lastSignalDirection())) {
+            actions.add(SignalType.SELL_OPEN);
         }
         return actions;
+    }
+
+    private static List<SignalType> resolvePositionActions(boolean up, boolean down, DirectionMode directionMode,
+                                                            ExitMode exitMode, PositionSide positionSide) {
+        if (exitMode == ExitMode.TRAILING_STOP) {
+            return List.of();
+        }
+        if (positionSide == PositionSide.LONG && down) {
+            return directionMode == DirectionMode.BOTH
+                    ? List.of(SignalType.BUY_CLOSE, SignalType.SELL_OPEN)
+                    : List.of(SignalType.BUY_CLOSE);
+        }
+        if (positionSide == PositionSide.SHORT && up) {
+            return directionMode == DirectionMode.BOTH
+                    ? List.of(SignalType.SELL_CLOSE, SignalType.BUY_OPEN)
+                    : List.of(SignalType.SELL_CLOSE);
+        }
+        return List.of();
+    }
+
+    private static boolean canOpenLong(boolean hasUpSignal, DirectionMode directionMode, ExitMode exitMode,
+                                       Optional<OrderSide> lastSignalDirection) {
+        return hasUpSignal
+                && directionMode != DirectionMode.SHORT_ONLY
+                && allowsEntryDespiteDirectionMemory(exitMode, lastSignalDirection, OrderSide.BUY);
+    }
+
+    private static boolean canOpenShort(boolean hasDownSignal, DirectionMode directionMode, ExitMode exitMode,
+                                        Optional<OrderSide> lastSignalDirection) {
+        return hasDownSignal
+                && directionMode != DirectionMode.LONG_ONLY
+                && allowsEntryDespiteDirectionMemory(exitMode, lastSignalDirection, OrderSide.SELL);
+    }
+
+    private static boolean allowsEntryDespiteDirectionMemory(ExitMode exitMode,
+                                                               Optional<OrderSide> lastSignalDirection,
+                                                               OrderSide entrySide) {
+        return exitMode != ExitMode.SIGNAL_MARKET
+                || lastSignalDirection.filter(entrySide::equals).isEmpty();
     }
 
     private static boolean isDirectional(IndicatorRole role) {

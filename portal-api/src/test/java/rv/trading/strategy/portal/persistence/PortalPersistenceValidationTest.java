@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.flyway.enabled=true",
         "spring.flyway.locations=classpath:db/migration",
+        "portal.bootstrap-admin.login=",
+        "portal.bootstrap-admin.password=",
         "security.crypto.master-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
 class PortalPersistenceValidationTest {
@@ -54,5 +56,13 @@ class PortalPersistenceValidationTest {
                         "AlgotradingEntity"
                 )
                 .doesNotContain("CandleEntity", "OrderEntity", "PositionEntity", "SignalEntity");
+    }
+
+    @Test
+    void flywayDoesNotSeedAnAdministratorWhenBootstrapCredentialsAreUnset() {
+        Long userCount = entityManager.createQuery("select count(u) from UserEntity u", Long.class)
+                .getSingleResult();
+
+        assertThat(userCount).isZero();
     }
 }

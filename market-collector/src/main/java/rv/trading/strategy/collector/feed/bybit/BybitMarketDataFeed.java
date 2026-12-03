@@ -39,6 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
 @Component
@@ -57,6 +58,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
     private final ConcurrentHashMap<String, WebSocket> sockets;
     private final ConcurrentHashMap<String, MarketSubscription> tickerSubscriptions;
     private final Set<String> connectionCategories;
+    private final ReentrantLock subscriptionUpdateLock = new ReentrantLock();
     private volatile boolean running;
     private volatile List<MarketSubscription> subscriptions;
 
@@ -90,7 +92,16 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
     }
 
     @Override
-    public synchronized void updateSubscriptions(List<MarketSubscription> updatedSubscriptions) {
+    public void updateSubscriptions(List<MarketSubscription> updatedSubscriptions) {
+        subscriptionUpdateLock.lock();
+        try {
+            updateSubscriptionsLocked(updatedSubscriptions);
+        } finally {
+            subscriptionUpdateLock.unlock();
+        }
+    }
+
+    private void updateSubscriptionsLocked(List<MarketSubscription> updatedSubscriptions) {
         List<MarketSubscription> nextSubscriptions = updatedSubscriptions == null
                 ? List.of()
                 : List.copyOf(updatedSubscriptions);
@@ -124,14 +135,19 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
     }
 
     @Override
-    public synchronized void stop() {
-        running = false;
-        for (WebSocket socket : sockets.values()) {
-            socket.sendClose(WebSocket.NORMAL_CLOSURE, BybitConstants.WEBSOCKET_SHUTDOWN_REASON);
+    public void stop() {
+        subscriptionUpdateLock.lock();
+        try {
+            running = false;
+            for (WebSocket socket : sockets.values()) {
+                socket.sendClose(WebSocket.NORMAL_CLOSURE, BybitConstants.WEBSOCKET_SHUTDOWN_REASON);
+            }
+            sockets.clear();
+            connectionCategories.clear();
+            executor.close();
+        } finally {
+            subscriptionUpdateLock.unlock();
         }
-        sockets.clear();
-        connectionCategories.clear();
-        executor.close();
     }
 
     private void updateTickerSubscriptions(List<MarketSubscription> updatedSubscriptions) {

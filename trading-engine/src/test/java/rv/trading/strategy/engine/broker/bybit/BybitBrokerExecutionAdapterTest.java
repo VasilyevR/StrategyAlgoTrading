@@ -18,10 +18,10 @@ import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.contracts.enums.TimeInForce;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
 import rv.trading.strategy.engine.config.TradingEngineProperties;
-import rv.trading.strategy.engine.core.port.AmendStopLossCommand;
-import rv.trading.strategy.engine.core.port.OrderExecutionReceipt;
-import rv.trading.strategy.engine.core.port.PlaceOrderCommand;
-import rv.trading.strategy.engine.core.port.RuntimeConfigPort;
+import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
+import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
+import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
+import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -45,28 +45,28 @@ class BybitBrokerExecutionAdapterTest {
     private static final String API_KEY = "wiremock-api-key";
     private static final String API_SECRET = "wiremock-api-secret";
     private static final String SYMBOL = "BTCUSDT";
-    private static final String CATEGORY = BybitBrokerExecutionAdapter.LINEAR;
-    private static final String RET_CODE_KEY = BybitBrokerExecutionAdapter.RET_CODE_KEY;
-    private static final String RET_MSG_KEY = BybitBrokerExecutionAdapter.RET_MSG_KEY;
-    private static final String RESULT_KEY = BybitBrokerExecutionAdapter.RESULT_KEY;
-    private static final String ORDER_ID_KEY = BybitBrokerExecutionAdapter.ORDER_ID_KEY;
-    private static final String ORDER_STATUS_KEY = BybitBrokerExecutionAdapter.ORDER_STATUS_KEY;
-    private static final String FILLED_STATUS = BybitBrokerExecutionAdapter.FILLED_STATUS;
-    private static final String CUM_EXEC_QTY_KEY = BybitBrokerExecutionAdapter.CUM_EXEC_QTY_KEY;
-    private static final String AVG_PRICE_KEY = BybitBrokerExecutionAdapter.AVG_PRICE_KEY;
-    private static final String CUM_EXEC_FEE_KEY = BybitBrokerExecutionAdapter.CUM_EXEC_FEE_KEY;
-    private static final String ORDER_TYPE_KEY = BybitBrokerExecutionAdapter.ORDER_TYPE_KEY;
-    private static final String SIDE_KEY = BybitBrokerExecutionAdapter.SIDE_KEY;
-    private static final String QUANTITY_KEY = BybitBrokerExecutionAdapter.QUANTITY_KEY;
-    private static final String REDUCE_ONLY_KEY = BybitBrokerExecutionAdapter.REDUCE_ONLY_KEY;
-    private static final String TRIGGER_PRICE_KEY = BybitBrokerExecutionAdapter.TRIGGER_PRICE_KEY;
-    private static final String TRIGGER_DIRECTION_KEY = BybitBrokerExecutionAdapter.TRIGGER_DIRECTION_KEY;
-    private static final String SYMBOL_KEY = BybitBrokerExecutionAdapter.SYMBOL_PARAM;
-    private static final String ACCOUNT_TYPE_KEY = BybitBrokerExecutionAdapter.ACCOUNT_TYPE_PARAM;
-    private static final String UNIFIED = BybitBrokerExecutionAdapter.UNIFIED;
+    private static final String CATEGORY = BybitApiValues.LINEAR;
+    private static final String RET_CODE_KEY = BybitProtocolConstants.RET_CODE_KEY;
+    private static final String RET_MSG_KEY = BybitProtocolConstants.RET_MSG_KEY;
+    private static final String RESULT_KEY = BybitProtocolConstants.RESULT_KEY;
+    private static final String ORDER_ID_KEY = BybitProtocolConstants.ORDER_ID_KEY;
+    private static final String ORDER_STATUS_KEY = BybitProtocolConstants.ORDER_STATUS_KEY;
+    private static final String FILLED_STATUS = BybitApiValues.FILLED_STATUS;
+    private static final String CUM_EXEC_QTY_KEY = BybitProtocolConstants.CUM_EXEC_QTY_KEY;
+    private static final String AVG_PRICE_KEY = BybitProtocolConstants.AVG_PRICE_KEY;
+    private static final String CUM_EXEC_FEE_KEY = BybitProtocolConstants.CUM_EXEC_FEE_KEY;
+    private static final String ORDER_TYPE_KEY = BybitProtocolConstants.ORDER_TYPE_KEY;
+    private static final String SIDE_KEY = BybitProtocolConstants.SIDE_KEY;
+    private static final String QUANTITY_KEY = BybitProtocolConstants.QUANTITY_KEY;
+    private static final String REDUCE_ONLY_KEY = BybitProtocolConstants.REDUCE_ONLY_KEY;
+    private static final String TRIGGER_PRICE_KEY = BybitProtocolConstants.TRIGGER_PRICE_KEY;
+    private static final String TRIGGER_DIRECTION_KEY = BybitProtocolConstants.TRIGGER_DIRECTION_KEY;
+    private static final String SYMBOL_KEY = BybitProtocolConstants.SYMBOL_PARAM;
+    private static final String ACCOUNT_TYPE_KEY = BybitProtocolConstants.ACCOUNT_TYPE_PARAM;
+    private static final String UNIFIED = BybitApiValues.UNIFIED;
     private static final long RECV_WINDOW_MILLIS = 5_000L;
-    private static final String QUERY_EQUALS = BybitBrokerExecutionAdapter.QUERY_EQUALS;
-    private static final String QUERY_SEPARATOR = BybitBrokerExecutionAdapter.QUERY_SEPARATOR;
+    private static final String QUERY_EQUALS = BybitProtocolConstants.QUERY_EQUALS;
+    private static final String QUERY_SEPARATOR = BybitProtocolConstants.QUERY_SEPARATOR;
     private static final String CLIENT_MARKET_ORDER_ID = "client-market-order";
     private static final String CLIENT_STOP_ORDER_ID = "client-stop-order";
     private static final String INVALID_ORDER_MESSAGE = "invalid order";
@@ -159,14 +159,14 @@ class BybitBrokerExecutionAdapterTest {
         demoServer.verify(postRequestedFor(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path())));
         LoggedRequest createRequest = requestFor(demoServer, BybitV5Endpoint.CREATE_ORDER);
         JsonNode requestBody = JSON_MAPPER.readTree(createRequest.getBodyAsString());
-        assertThat(requestBody.path(ORDER_TYPE_KEY).asString()).isEqualTo(BybitBrokerExecutionAdapter.MARKET_ORDER_TYPE);
-        assertThat(requestBody.path(SIDE_KEY).asString()).isEqualTo(BybitBrokerExecutionAdapter.BUY_SIDE);
+        assertThat(requestBody.path(ORDER_TYPE_KEY).asString()).isEqualTo(BybitApiValues.MARKET_ORDER_TYPE);
+        assertThat(requestBody.path(SIDE_KEY).asString()).isEqualTo(BybitApiValues.BUY_SIDE);
         assertThat(requestBody.path(QUANTITY_KEY).asString()).isEqualTo(FILLED_QUANTITY);
         assertSignature(createRequest, createRequest.getBodyAsString());
         LoggedRequest realtimeRequest = requestFor(demoServer, BybitV5Endpoint.REALTIME_ORDER);
-        assertSignature(realtimeRequest, BybitBrokerExecutionAdapter.CATEGORY_PARAM + QUERY_EQUALS + CATEGORY
+        assertSignature(realtimeRequest, BybitProtocolConstants.CATEGORY_PARAM + QUERY_EQUALS + CATEGORY
                 + QUERY_SEPARATOR + SYMBOL_KEY + QUERY_EQUALS + SYMBOL + QUERY_SEPARATOR
-                + BybitBrokerExecutionAdapter.ORDER_ID_PARAM + QUERY_EQUALS + EXCHANGE_ORDER_ID);
+                + BybitProtocolConstants.ORDER_ID_PARAM + QUERY_EQUALS + EXCHANGE_ORDER_ID);
     }
 
     @Test
@@ -204,9 +204,10 @@ class BybitBrokerExecutionAdapterTest {
         assertThat(receipt.status()).isEqualTo(OrderStatus.OPEN);
         assertThat(receipt.exchangeOrderId()).isEqualTo(EXCHANGE_ORDER_ID);
         JsonNode body = JSON_MAPPER.readTree(requestFor(demoServer, BybitV5Endpoint.CREATE_ORDER).getBodyAsString());
-        assertThat(body.path(ORDER_TYPE_KEY).asString()).isEqualTo(BybitBrokerExecutionAdapter.MARKET_ORDER_TYPE);
+        assertThat(body.path(ORDER_TYPE_KEY).asString()).isEqualTo(BybitApiValues.MARKET_ORDER_TYPE);
         assertThat(body.path(TRIGGER_PRICE_KEY).asString()).isEqualTo(STOP_PRICE);
-        assertThat(body.path(TRIGGER_DIRECTION_KEY).asInt()).isEqualTo(2);
+        assertThat(body.path(TRIGGER_DIRECTION_KEY).asInt())
+                .isEqualTo(BybitApiValues.TRIGGER_DIRECTION_DECREASING);
         assertThat(body.path(REDUCE_ONLY_KEY).asBoolean()).isTrue();
     }
 
@@ -219,7 +220,7 @@ class BybitBrokerExecutionAdapterTest {
         adapter.amendStopLoss(credentials(true), command);
 
         JsonNode successBody = JSON_MAPPER.readTree(requestFor(demoServer, BybitV5Endpoint.AMEND_ORDER).getBodyAsString());
-        assertThat(successBody.path(BybitBrokerExecutionAdapter.ORDER_ID_PARAM).asString()).isEqualTo(EXCHANGE_ORDER_ID);
+        assertThat(successBody.path(BybitProtocolConstants.ORDER_ID_PARAM).asString()).isEqualTo(EXCHANGE_ORDER_ID);
         assertThat(successBody.path(TRIGGER_PRICE_KEY).asString()).isEqualTo(AMENDED_STOP_PRICE);
         demoServer.resetAll();
         demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.AMEND_ORDER.path()))
@@ -265,11 +266,11 @@ class BybitBrokerExecutionAdapterTest {
     }
 
     private static void assertSignature(LoggedRequest request, String payload) {
-        String timestamp = request.getHeader(BybitBrokerExecutionAdapter.X_BAPI_TIMESTAMP);
-        assertThat(request.getHeader(BybitBrokerExecutionAdapter.X_BAPI_API_KEY)).isEqualTo(API_KEY);
-        assertThat(request.getHeader(BybitBrokerExecutionAdapter.X_BAPI_RECV_WINDOW))
+        String timestamp = request.getHeader(BybitProtocolConstants.X_BAPI_TIMESTAMP);
+        assertThat(request.getHeader(BybitProtocolConstants.X_BAPI_API_KEY)).isEqualTo(API_KEY);
+        assertThat(request.getHeader(BybitProtocolConstants.X_BAPI_RECV_WINDOW))
                 .isEqualTo(Long.toString(RECV_WINDOW_MILLIS));
-        assertThat(request.getHeader(BybitBrokerExecutionAdapter.X_BAPI_SIGN))
+        assertThat(request.getHeader(BybitProtocolConstants.X_BAPI_SIGN))
                 .isEqualTo(BybitV5Signer.sign(API_KEY, API_SECRET, Long.parseLong(timestamp),
                         RECV_WINDOW_MILLIS, payload));
     }
@@ -293,17 +294,17 @@ class BybitBrokerExecutionAdapterTest {
 
     private static JsonNode walletBalanceResponse(String balance) {
         ObjectNode response = responseRoot(SUCCESS_CODE);
-        response.putObject(RESULT_KEY).put(BybitBrokerExecutionAdapter.TOTAL_AVAILABLE_BALANCE_KEY, balance);
+        response.putObject(RESULT_KEY).put(BybitProtocolConstants.TOTAL_AVAILABLE_BALANCE_KEY, balance);
         return response;
     }
 
     private static JsonNode walletCoinBalanceResponse() {
         ObjectNode response = responseRoot(SUCCESS_CODE);
-        ObjectNode wallet = response.putObject(RESULT_KEY).putArray(BybitBrokerExecutionAdapter.LIST_KEY)
+        ObjectNode wallet = response.putObject(RESULT_KEY).putArray(BybitProtocolConstants.LIST_KEY)
                 .addObject();
-        wallet.putArray(BybitBrokerExecutionAdapter.COIN_KEY).addObject()
-                .put(BybitBrokerExecutionAdapter.COIN_KEY, BybitBrokerExecutionAdapter.USDT)
-                .put(BybitBrokerExecutionAdapter.AVAILABLE_TO_WITHDRAW_KEY, COIN_BALANCE_RESPONSE_VALUE);
+        wallet.putArray(BybitProtocolConstants.COIN_KEY).addObject()
+                .put(BybitProtocolConstants.COIN_KEY, BybitApiValues.USDT)
+                .put(BybitProtocolConstants.AVAILABLE_TO_WITHDRAW_KEY, COIN_BALANCE_RESPONSE_VALUE);
         return response;
     }
 
@@ -320,7 +321,7 @@ class BybitBrokerExecutionAdapterTest {
         order.put(AVG_PRICE_KEY, FILLED_AVERAGE_PRICE);
         order.put(CUM_EXEC_FEE_KEY, FILLED_COMMISSION);
         ObjectNode response = responseRoot(SUCCESS_CODE);
-        response.putObject(RESULT_KEY).putArray(BybitBrokerExecutionAdapter.LIST_KEY).add(order);
+        response.putObject(RESULT_KEY).putArray(BybitProtocolConstants.LIST_KEY).add(order);
         return response;
     }
 

@@ -9,6 +9,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
+import rv.trading.strategy.engine.core.port.credentials.BrokerCredentialsPort;
 
 import java.util.Optional;
 

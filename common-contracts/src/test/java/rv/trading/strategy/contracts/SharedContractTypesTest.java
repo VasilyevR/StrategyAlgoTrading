@@ -25,7 +25,9 @@ import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.SarMode;
 import rv.trading.strategy.contracts.enums.TimeInForce;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.contracts.enums.TimeframeDurations;
 
+import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -104,6 +106,17 @@ class SharedContractTypesTest {
         assertThat(Instancio.create(OrderView.class)).isInstanceOf(OrderView.class);
         assertThat(Instancio.create(PositionView.class)).isInstanceOf(PositionView.class);
         assertThat(Instancio.create(SignalView.class)).isInstanceOf(SignalView.class);
+    }
+
+    @Test
+    void timeframeCodesExposeTheirDurations() {
+        assertThat(TimeframeDurations.duration(TimeframeCode.M1)).isEqualTo(Duration.ofMinutes(1));
+        assertThat(TimeframeDurations.duration(TimeframeCode.M5)).isEqualTo(Duration.ofMinutes(5));
+        assertThat(TimeframeDurations.duration(TimeframeCode.M15)).isEqualTo(Duration.ofMinutes(15));
+        assertThat(TimeframeDurations.duration(TimeframeCode.H1)).isEqualTo(Duration.ofHours(1));
+        assertThat(TimeframeDurations.duration(TimeframeCode.H4)).isEqualTo(Duration.ofHours(4));
+        assertThat(TimeframeDurations.duration(TimeframeCode.D1)).isEqualTo(Duration.ofDays(1));
+        assertThat(TimeframeDurations.duration(TimeframeCode.W1)).isEqualTo(Duration.ofDays(7));
     }
 
     @Test

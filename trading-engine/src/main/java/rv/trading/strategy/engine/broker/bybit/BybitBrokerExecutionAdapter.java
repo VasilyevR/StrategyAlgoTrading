@@ -14,10 +14,10 @@ import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.engine.broker.BrokerTradingAdapter;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
 import rv.trading.strategy.engine.config.TradingEngineProperties;
-import rv.trading.strategy.engine.core.port.AmendStopLossCommand;
-import rv.trading.strategy.engine.core.port.OrderExecutionReceipt;
-import rv.trading.strategy.engine.core.port.PlaceOrderCommand;
-import rv.trading.strategy.engine.core.port.RuntimeConfigPort;
+import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
+import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
+import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
+import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,74 +27,16 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.Set;
 import java.util.function.Supplier;
+
+import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.*;
+import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.*;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.*;
+import static rv.trading.strategy.engine.broker.bybit.BybitRequestSettings.*;
 
 @Component
 public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
-    public static final String X_BAPI_API_KEY = "X-BAPI-API-KEY";
-    public static final String X_BAPI_TIMESTAMP = "X-BAPI-TIMESTAMP";
-    public static final String X_BAPI_RECV_WINDOW = "X-BAPI-RECV-WINDOW";
-    public static final String X_BAPI_SIGN = "X-BAPI-SIGN";
-    public static final String CATEGORY_PARAM = "category";
-    public static final String SYMBOL_PARAM = "symbol";
-    public static final String ORDER_ID_PARAM = "orderId";
-    public static final String ACCOUNT_TYPE_PARAM = "accountType";
-    public static final String UNIFIED = "UNIFIED";
-    public static final String LINEAR = "linear";
-    public static final String USDT = "USDT";
-    public static final String FILLED_STATUS = "Filled";
-    public static final String MARKET_ORDER_TYPE = "Market";
-    public static final String LIMIT_ORDER_TYPE = "Limit";
-    public static final String SIDE_KEY = "side";
-    public static final String QUANTITY_KEY = "qty";
-    public static final String ORDER_LINK_ID_KEY = "orderLinkId";
-    public static final String REDUCE_ONLY_KEY = "reduceOnly";
-    public static final String ORDER_TYPE_KEY = "orderType";
-    public static final String TRIGGER_PRICE_KEY = "triggerPrice";
-    public static final String TRIGGER_DIRECTION_KEY = "triggerDirection";
-    public static final String PRICE_KEY = "price";
-    public static final String TIME_IN_FORCE_KEY = "timeInForce";
-    public static final String RESULT_KEY = "result";
-    public static final String RET_CODE_KEY = "retCode";
-    public static final String RET_MSG_KEY = "retMsg";
-    public static final String ORDER_ID_KEY = "orderId";
-    public static final String TOTAL_AVAILABLE_BALANCE_KEY = "totalAvailableBalance";
-    public static final String LIST_KEY = "list";
-    public static final String COIN_KEY = "coin";
-    public static final String AVAILABLE_TO_WITHDRAW_KEY = "availableToWithdraw";
-    public static final String WALLET_BALANCE_KEY = "walletBalance";
-    public static final String ORDER_STATUS_KEY = "orderStatus";
-    public static final String CUM_EXEC_QTY_KEY = "cumExecQty";
-    public static final String AVG_PRICE_KEY = "avgPrice";
-    public static final String CUM_EXEC_FEE_KEY = "cumExecFee";
-    public static final String BUY_SIDE = "Buy";
-    public static final String SELL_SIDE = "Sell";
-    public static final String EMPTY_BYBIT_RESPONSE = "Empty response from Bybit";
-    public static final String MISSING_INSTRUMENT_CONFIG = "No active instrument configuration found for pair ";
-    public static final String UNSUPPORTED_ORDER_TYPE = "Unsupported Bybit order type: ";
-    public static final String EMPTY_ENDPOINT_RESPONSE_SUFFIX = " returned an empty response";
-    public static final String ENDPOINT_FAILURE_SEPARATOR = " failed: ";
-    public static final String JSON_SERIALIZATION_ERROR = "Failed to serialize Bybit request";
-    public static final String QUERY_SEPARATOR = "&";
-    public static final String QUERY_EQUALS = "=";
-    public static final String QUESTION_MARK = "?";
-
-    private static final int TRANSIENT_RETRY_ATTEMPTS = 3;
-    private static final long RETRY_BASE_DELAY_MILLIS = 300L;
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
-
-    private static final Set<Integer> INSUFFICIENT_FUNDS_RET_CODES = Set.of(
-            110004, // Wallet balance is insufficient
-            110007, // Available balance not enough for new order
-            110012, // Insufficient available balance
-            110045, // Insufficient wallet balance
-            170131  // Insufficient balance (Spot)
-    );
-
     private final TradingEngineProperties properties;
     private final JsonMapper jsonMapper;
     private final RuntimeConfigPort runtimeConfigPort;
@@ -178,7 +120,9 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
             case STOP -> {
                 body.put(ORDER_TYPE_KEY, MARKET_ORDER_TYPE);
                 body.put(TRIGGER_PRICE_KEY, command.stopPrice().toPlainString());
-                body.put(TRIGGER_DIRECTION_KEY, command.side() == OrderSide.SELL ? 2 : 1);
+                body.put(TRIGGER_DIRECTION_KEY, command.side() == OrderSide.SELL
+                        ? TRIGGER_DIRECTION_DECREASING
+                        : TRIGGER_DIRECTION_INCREASING);
                 body.put(REDUCE_ONLY_KEY, true);
             }
             case LIMIT -> {
@@ -267,7 +211,7 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
                 decimal(row.path(AVG_PRICE_KEY)),
                 decimal(row.path(CUM_EXEC_FEE_KEY)),
                 USDT,
-                mappedStatus == OrderStatus.REJECTED ? row.path("rejectReason").asString() : null
+                mappedStatus == OrderStatus.REJECTED ? row.path(REJECT_REASON_KEY).asString() : null
         ));
     }
 
@@ -276,10 +220,10 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
             return OrderStatus.OPEN;
         }
         return switch (rawStatus) {
-            case "Filled" -> OrderStatus.FILLED;
-            case "Cancelled", "Deactivated" -> OrderStatus.CANCELED;
-            case "Rejected" -> OrderStatus.REJECTED;
-            case "PartiallyFilled" -> OrderStatus.PARTIALLY_FILLED;
+            case FILLED_STATUS -> OrderStatus.FILLED;
+            case CANCELED_STATUS, DEACTIVATED_STATUS -> OrderStatus.CANCELED;
+            case REJECTED_STATUS -> OrderStatus.REJECTED;
+            case PARTIALLY_FILLED_STATUS -> OrderStatus.PARTIALLY_FILLED;
             default -> OrderStatus.OPEN;
         };
     }
@@ -368,7 +312,7 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
             Thread.sleep(RETRY_BASE_DELAY_MILLIS * attempt);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while retrying Bybit request", interrupted);
+            throw new IllegalStateException(INTERRUPTED_RETRY, interrupted);
         }
     }
 

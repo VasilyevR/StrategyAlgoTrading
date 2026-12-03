@@ -1,4 +1,4 @@
-package rv.trading.strategy.engine.core.port;
+package rv.trading.strategy.engine.core.port.runtime;
 
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;

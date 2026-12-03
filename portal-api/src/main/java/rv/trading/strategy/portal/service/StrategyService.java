@@ -18,8 +18,10 @@ import rv.trading.strategy.portal.mapper.PortalViewMapper;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 @Transactional
@@ -52,9 +54,11 @@ public class StrategyService {
     public List<StrategyView> list(long userId) {
         List<StrategyEntity> visible = new ArrayList<>(strategyRepository.findByUserId(userId));
         visible.addAll(strategyRepository.findByUserIdIsNull());
+        Set<Long> visibleIds = new HashSet<>();
+        visible.stream().map(StrategyEntity::getId).forEach(visibleIds::add);
         List<Long> sharedIds = strategyShareRepository.findByUserId(userId).stream()
                 .map(StrategyShareEntity::getStrategyId)
-                .filter(id -> visible.stream().noneMatch(strategy -> Objects.equals(strategy.getId(), id)))
+                .filter(visibleIds::add)
                 .toList();
         visible.addAll(strategyRepository.findAllById(sharedIds));
         return visible.stream().map(strategy -> view(strategy, userId,
