@@ -16,7 +16,7 @@
                 <div class="indicator-row" data-row="0">
                     <label>Indicator<select name="indicatorId" class="indicator-select"
                                             hx-get="/strategies/indicator-parameters" hx-trigger="change"
-                                            hx-target="closest .indicator-row find .parameter-fields"
+                                            hx-target="next .parameter-fields"
                                             hx-swap="outerHTML" hx-vals='{"row":0}'>
                         <option th:each="indicator : ${indicators}" th:value="${indicator.id}"
                                 th:text="${indicator.name}"></option>
@@ -71,7 +71,7 @@
                                 <label>Indicator<select name="indicatorId"
                                                         hx-get="/strategies/indicator-parameters"
                                                         hx-trigger="change"
-                                                        hx-target="closest .indicator-row find .parameter-fields"
+                                                        hx-target="next .parameter-fields"
                                                         hx-swap="outerHTML"
                                                         th:hx-vals='|{"row":${state.index}}|'>
                                     <option th:each="option : ${indicators}" th:value="${option.id}"
