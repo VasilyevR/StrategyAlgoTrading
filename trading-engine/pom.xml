@@ -66,6 +66,11 @@
       <artifactId>spring-boot-starter-kafka</artifactId>
     </dependency>
 
+    <dependency>
+      <groupId>org.apache.kafka</groupId>
+      <artifactId>kafka-clients</artifactId>
+    </dependency>
+
     <!-- In-memory cache for instrument rules & trading sessions -->
     <dependency>
       <groupId>com.github.ben-manes.caffeine</groupId>

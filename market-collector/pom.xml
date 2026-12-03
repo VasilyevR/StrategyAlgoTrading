@@ -48,6 +48,11 @@
             <artifactId>spring-boot-starter-kafka</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-clients</artifactId>
+        </dependency>
+
         <!-- Persistence (Flyway excluded; owned by portal-api) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
