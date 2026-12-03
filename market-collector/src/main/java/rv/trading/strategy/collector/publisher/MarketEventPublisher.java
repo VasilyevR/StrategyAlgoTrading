@@ -16,12 +16,22 @@ public class MarketEventPublisher {
     }
 
     public void publish(TickEvent event) {
-        kafkaTemplate.send(KafkaTopics.MARKET_TICKS,
-                String.valueOf(event.instrumentPairId()), event);
+        publish(KafkaTopics.MARKET_TICKS, event.instrumentPairId(), event);
     }
 
     public void publish(CandleEvent event) {
-        kafkaTemplate.send(KafkaTopics.MARKET_CANDLES,
-                String.valueOf(event.instrumentPairId()), event);
+        publish(KafkaTopics.MARKET_CANDLES, event.instrumentPairId(), event);
+    }
+
+    private void publish(String topic, long instrumentPairId, Object event) {
+        Thread currentThread = Thread.currentThread();
+        ClassLoader originalClassLoader = currentThread.getContextClassLoader();
+        currentThread.setContextClassLoader(KafkaTemplate.class.getClassLoader());
+
+        try {
+            kafkaTemplate.send(topic, String.valueOf(instrumentPairId), event);
+        } finally {
+            currentThread.setContextClassLoader(originalClassLoader);
+        }
     }
 }
