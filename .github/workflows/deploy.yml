@@ -4,12 +4,17 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'portal-api/*'
+      - 'market-collector/*'
+      - 'trading-engine/*'
+      - 'trading-platform-parent/*'
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: trading-platform-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -21,9 +26,38 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      services: ${{ steps.detect.outputs.services }}
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Detect target services from Git tag
+        id: detect
+        run: |
+          all_services="portal-api market-collector trading-engine"
+          services=""
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            prefix="${GITHUB_REF_NAME%%/*}"
+            case "$prefix" in
+              portal-api|market-collector|trading-engine)
+                services="$prefix"
+                ;;
+              trading-platform-parent)
+                services="$all_services"
+                ;;
+              *)
+                echo "Unsupported tag prefix: $prefix" >&2
+                exit 1
+                ;;
+            esac
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            services="$all_services"
+          fi
+
+          echo "Target services: ${services:-none (CI only)}"
+          echo "services=$services" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java 25
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.7.1
@@ -36,18 +70,19 @@ jobs:
         run: mvn --batch-mode --no-transfer-progress test
 
       - name: Log in to GitHub Container Registry
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.services != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       - name: Build and push service images
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: steps.detect.outputs.services != ''
         env:
           IMAGE_REGISTRY: ghcr.io
+          SERVICES: ${{ steps.detect.outputs.services }}
         run: |
           image_namespace="${GITHUB_REPOSITORY_OWNER,,}"
-          for module in portal-api market-collector trading-engine; do
+          for module in $SERVICES; do
             image="$IMAGE_REGISTRY/$image_namespace/$module"
             docker build \
               --build-arg "MODULE=$module" \
@@ -62,13 +97,14 @@ jobs:
     name: Deploy application stack
     runs-on: self-hosted
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: needs.build.outputs.services != ''
     permissions:
       contents: read
     env:
       IMAGE_REGISTRY: ghcr.io
       IMAGE_TAG: ${{ github.sha }}
       ENV_FILE: /opt/trading/app/deploy/docker-compose/.env
+      SERVICES: ${{ needs.build.outputs.services }}
     steps:
       - name: Check out deployment configuration
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -76,7 +112,8 @@ jobs:
       - name: Normalize GHCR namespace
         run: echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
 
-      - name: Pull and recreate application services
+      - name: Pull and recreate target application services
         run: |
-          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml pull
-          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml up -d --remove-orphans
+          echo "Deploying services: $SERVICES"
+          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml pull $SERVICES
+          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml up -d --no-deps $SERVICES
