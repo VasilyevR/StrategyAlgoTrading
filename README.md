@@ -4,6 +4,10 @@ Multi-user, multi-broker, event-driven algorithmic trading platform for cryptocu
 
 Users compose custom trading strategies in a no-code **Strategy Builder** (combining technical indicators into disjunctive normal form `AND`/`OR` condition groups) and selectively share proprietary strategies with other users without exposing underlying indicator parameters.
 
+### Supported Brokers
+- **Bybit V5** — implemented (public WebSocket market data, REST historical kline backfill, private order execution, and exchange-native trailing stop-loss management).
+- **Interactive Brokers (IBKR)** — planned (broker-agnostic ports, `BrokerCode.IBKR`, and domain contracts are in place; execution and market feed adapters are not implemented yet).
+
 ---
 
 ## Key Features
@@ -48,6 +52,16 @@ Users compose custom trading strategies in a no-code **Strategy Builder** (combi
 ---
 
 ## Docker Deployment
+
+### CI/CD Pipeline
+The workflow in `.github/workflows/deploy.yml` separates continuous integration from selective deployment:
+
+- **Pull Requests & `push` to `main`:** runs the full Maven reactor test suite (`mvn test`) on Java 25 without rebuilding images or touching the production host.
+- **Selective Release via Git Tags:** pushing a module tag builds and publishes only the targeted service image to **GHCR** (`ghcr.io`, tagged with `$GITHUB_SHA` and `latest`) and deploys it on the VPS via a **GitHub Actions Self-Hosted Runner** (`docker compose up -d --no-deps`):
+  - `portal-api/vX.Y.Z` — builds and redeploys `portal-api`
+  - `market-collector/vX.Y.Z` — builds and redeploys `market-collector`
+  - `trading-engine/vX.Y.Z` — builds and redeploys `trading-engine`
+  - `trading-platform-parent/vX.Y.Z` (or manual `workflow_dispatch`) — builds and redeploys all three application services
 
 ## Installation
 
