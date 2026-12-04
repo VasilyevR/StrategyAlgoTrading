@@ -32,10 +32,11 @@ Users compose custom trading strategies in a no-code **Strategy Builder** (combi
 - **Core & Concurrency:** Java 25 LTS (Project Loom Virtual Threads), Maven Multi-Module
 - **Backend & Web:** Spring Boot 4.2, Spring Web (`@HttpExchange` / `RestClient`), Spring Data JPA, Spring Security, Spring Validation, Spring Actuator
 - **UI:** Thymeleaf, HTMX, Spring Security Extras
-- **Messaging & Data:** Apache Kafka (KRaft mode), PostgreSQL 16 (`JSONB`, `NUMERIC(20, 8)`), Flyway, Caffeine Cache
+- **Messaging & Data:** Apache Kafka (KRaft mode), PostgreSQL 16 (`JSONB`, `NUMERIC(20, 8)`), Flyway
 - **Quant & Mapping:** `ta4j-core`, `java.util.BitSet`, `BigDecimal`, MapStruct, Lombok
 - **Testing:** JUnit 5, AssertJ, Mockito, Instancio, MockMvc, WireMock, Testcontainers (PostgreSQL)
-- **Infrastructure & CI/CD:** Docker Compose, GitHub Actions (`ghcr.io`), Kubernetes (`k3s` / Helm)
+- **Infrastructure & CI/CD:** Docker Compose, GitHub Actions (`ghcr.io`), Kubernetes (`k3s` / Helm) - planned
+- **Observability:** Grafana, Loki, Alloy
 
 ---
 
