@@ -82,6 +82,10 @@ Prerequisites: Docker Engine with the Compose v2 plugin, Git, and GHCR pull acce
    curl --fail http://localhost:8081/actuator/health/readiness
    curl --fail http://localhost:8082/actuator/health/readiness
    ```
+### Fix Kafka Data Directory Permissions (if Kafka restarts in a loop)
+
+If the mounted Kafka data volume is owned by `root`, Kafka will fail on `/var/lib/kafka/data/meta.properties` and enter a restart loop.
+Fix ownership on the Kafka data volume (/var/lib/kafka/data) before starting the infrastructure stack.
 
 The portal API is published on host port `8080` by default. Set `PORTAL_API_PORT` in `deploy/docker-compose/.env` to use a different host port, and use that port when checking portal readiness.
 
