@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: trading-platform-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -68,16 +68,15 @@ jobs:
     env:
       IMAGE_REGISTRY: ghcr.io
       IMAGE_TAG: ${{ github.sha }}
+      ENV_FILE: /opt/trading/app/deploy/docker-compose/.env
     steps:
       - name: Check out deployment configuration
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          clean: false
 
       - name: Normalize GHCR namespace
         run: echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
 
       - name: Pull and recreate application services
         run: |
-          docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.app.yml pull
-          docker compose --env-file deploy/docker-compose/.env -f deploy/docker-compose/docker-compose.app.yml up -d --remove-orphans
+          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml pull
+          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml up -d --remove-orphans
