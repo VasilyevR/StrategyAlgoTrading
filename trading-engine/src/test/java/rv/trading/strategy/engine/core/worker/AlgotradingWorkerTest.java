@@ -49,6 +49,7 @@ import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +61,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -125,7 +127,7 @@ class AlgotradingWorkerTest {
             signal.setStatus(SignalStatus.DETECTED);
             return signal;
         });
-        when(persistence.updateSignalStatus(any(), any(), any())).thenAnswer(invocation -> {
+        lenient().when(persistence.updateSignalStatus(any(), any(), any())).thenAnswer(invocation -> {
             SignalEntity signal = invocation.getArgument(0, SignalEntity.class);
             signal.setStatus(invocation.getArgument(1, SignalStatus.class));
             signal.setErrorMessage(invocation.getArgument(2, String.class));
@@ -138,13 +140,17 @@ class AlgotradingWorkerTest {
     }
 
     private void stubPositionPersistence() {
+        Map<Long, PositionEntity> savedPositions = new HashMap<>();
         doAnswer(invocation -> {
             PositionEntity position = invocation.getArgument(0, PositionEntity.class);
             if (position.getId() == null) {
                 position.setId(52L);
             }
+            savedPositions.put(position.getId(), position);
             return position;
         }).when(persistence).savePosition(any());
+        lenient().doAnswer(invocation -> Optional.ofNullable(savedPositions.get(invocation.getArgument(0, Long.class))))
+                .when(persistence).loadPositionById(any());
     }
 
     private void stubTrailingIndicator() {
@@ -178,6 +184,135 @@ class AlgotradingWorkerTest {
         ArgumentCaptor<SignalEvaluationContext> context = ArgumentCaptor.forClass(SignalEvaluationContext.class);
         verify(signalEvaluator).evaluate(any(BarSeries.class), eq(config), context.capture());
         assertThat(context.getValue().lastSignalDirection()).contains(OrderSide.SELL);
+    }
+
+    @Test
+    void openOrderWithOpenReceiptDoesNotCreatePositionOrStopLoss() {
+        prepareOpenSignal();
+        when(broker.placeOrder(any())).thenReturn(receiptWithStatus(
+                "open-market-order", OrderStatus.OPEN, BigDecimal.ZERO, null, BigDecimal.ZERO, null));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        ArgumentCaptor<OrderEntity> order = ArgumentCaptor.forClass(OrderEntity.class);
+        verify(persistence).saveOrder(order.capture());
+        assertThat(order.getValue().getOrderType()).isEqualTo(OrderType.MARKET);
+        assertThat(order.getValue().getPositionId()).isNull();
+        assertThat(order.getValue().getStatus()).isEqualTo(OrderStatus.OPEN);
+        assertThat(order.getValue().getFilledQuantity()).isEqualByComparingTo(BigDecimal.ZERO);
+        verify(persistence, never()).savePosition(any());
+        verify(broker, times(1)).placeOrder(any());
+        ArgumentCaptor<SignalEntity> signal = ArgumentCaptor.forClass(SignalEntity.class);
+        verify(persistence).saveDetectedSignal(signal.capture());
+        assertThat(signal.getValue().getStatus()).isEqualTo(SignalStatus.DETECTED);
+    }
+
+    @Test
+    void rejectedOpenOrderFailsSignalWithoutCreatingPositionOrStopLoss() {
+        prepareOpenSignal();
+        when(broker.placeOrder(any())).thenReturn(receiptWithStatus(
+                "rejected-market-order", OrderStatus.REJECTED, BigDecimal.ZERO, null,
+                BigDecimal.ZERO, FAILURE_MESSAGE));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        ArgumentCaptor<OrderEntity> order = ArgumentCaptor.forClass(OrderEntity.class);
+        verify(persistence).saveOrder(order.capture());
+        assertThat(order.getValue().getPositionId()).isNull();
+        assertThat(order.getValue().getStatus()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(order.getValue().getRejectReason()).isEqualTo(FAILURE_MESSAGE);
+        verify(persistence, never()).savePosition(any());
+        verify(broker, times(1)).placeOrder(any());
+        assertThat(worker.isStopped()).isTrue();
+        ArgumentCaptor<SignalEntity> signal = ArgumentCaptor.forClass(SignalEntity.class);
+        verify(persistence).updateSignalStatus(signal.capture(), eq(SignalStatus.FAILED),
+                eq("Order rejected by broker: " + FAILURE_MESSAGE));
+        assertThat(signal.getValue().getStatus()).isEqualTo(SignalStatus.FAILED);
+    }
+
+    @Test
+    void rejectedOpenOrderForInsufficientFundsKeepsWorkerActiveWithoutCreatingPositionOrStopLoss() {
+        prepareOpenSignal();
+        when(broker.placeOrder(any())).thenReturn(receiptWithStatus(
+                "insufficient-funds-order", OrderStatus.REJECTED, BigDecimal.ZERO, null,
+                BigDecimal.ZERO, FAILURE_MESSAGE, true));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        assertThat(worker.isStopped()).isFalse();
+        verify(persistence).saveOrder(any(OrderEntity.class));
+        verify(persistence, never()).savePosition(any());
+        verify(broker, times(1)).placeOrder(any());
+        verify(persistence).updateSignalStatus(any(SignalEntity.class), eq(SignalStatus.IGNORED),
+                eq("Insufficient funds: " + FAILURE_MESSAGE));
+    }
+
+    @Test
+    void closeOrderWithOpenReceiptKeepsPositionOpen() {
+        stubSignalPersistence();
+        stubOrderPersistence();
+        PositionEntity openPosition = position(PositionSide.LONG, new BigDecimal("95"));
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.of(openPosition));
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_CLOSE), DirectionBitMask.empty()));
+        when(persistence.loadStopOrder(openPosition.getId())).thenReturn(Optional.empty());
+        when(broker.placeOrder(any())).thenReturn(receiptWithStatus(
+                "open-close-order", OrderStatus.OPEN, BigDecimal.ZERO, null, BigDecimal.ZERO, null));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        ArgumentCaptor<OrderEntity> order = ArgumentCaptor.forClass(OrderEntity.class);
+        verify(persistence).saveOrder(order.capture());
+        assertThat(order.getValue().getOrderType()).isEqualTo(OrderType.MARKET);
+        assertThat(order.getValue().getPositionId()).isEqualTo(openPosition.getId());
+        assertThat(order.getValue().getStatus()).isEqualTo(OrderStatus.OPEN);
+        assertThat(openPosition.getStatus()).isEqualTo(PositionStatus.OPEN);
+        verify(persistence, never()).savePosition(any());
+        ArgumentCaptor<SignalEntity> signal = ArgumentCaptor.forClass(SignalEntity.class);
+        verify(persistence).saveDetectedSignal(signal.capture());
+        assertThat(signal.getValue().getStatus()).isEqualTo(SignalStatus.DETECTED);
+    }
+
+    @Test
+    void ensureStopLossPlacesProtectiveOrderOnceForDeferredOpenPosition() {
+        stubOrderPersistence();
+        stubPositionPersistence();
+        AlgotradingRuntimeConfig hybridConfig = config(ExitMode.HYBRID);
+        worker.initialize(hybridConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        PositionEntity openPosition = position(PositionSide.LONG, null);
+        when(persistence.loadPositionById(openPosition.getId())).thenReturn(Optional.of(openPosition));
+        OrderEntity existingStop = Instancio.create(OrderEntity.class);
+        when(persistence.loadStopOrder(openPosition.getId()))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(existingStop));
+        stubTrailingIndicator();
+        when(trailingStop.calculateStopLoss(any(BarSeries.class), eq(PositionSide.LONG), any()))
+                .thenReturn(Optional.of(new BigDecimal("95.26")));
+        when(broker.placeOrder(any())).thenReturn(receipt("stop-order", BigDecimal.ZERO, null, BigDecimal.ZERO));
+
+        worker.ensureStopLossForPosition(openPosition.getId());
+        worker.ensureStopLossForPosition(openPosition.getId());
+
+        ArgumentCaptor<PlaceOrderCommand> command = ArgumentCaptor.forClass(PlaceOrderCommand.class);
+        verify(broker).placeOrder(command.capture());
+        assertThat(command.getValue().orderType()).isEqualTo(OrderType.STOP);
+        assertThat(command.getValue().quantity()).isEqualByComparingTo(QUANTITY);
+        assertThat(command.getValue().stopPrice()).isEqualByComparingTo("95.2");
+        verify(persistence, times(1)).saveOrder(any(OrderEntity.class));
+    }
+
+    private void prepareOpenSignal() {
+        stubSignalPersistence();
+        stubOrderPersistence();
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(config.brokerClientId(), config.instrumentPairId())).thenReturn(false);
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), DirectionBitMask.of(true, false)));
+        when(positionSizer.calculateQuantity(eq(config), any(BarSeries.class), eq(PositionSide.LONG), any()))
+                .thenReturn(QUANTITY);
     }
 
     @Test
@@ -507,6 +642,28 @@ class AlgotradingWorkerTest {
                 .set(Select.field(OrderExecutionReceipt.class, "filledQuantity"), filledQuantity)
                 .set(Select.field(OrderExecutionReceipt.class, "avgFillPrice"), avgFillPrice)
                 .set(Select.field(OrderExecutionReceipt.class, "commission"), commission)
+                .create();
+    }
+
+    private static OrderExecutionReceipt receiptWithStatus(String exchangeOrderId, OrderStatus status,
+                                                           BigDecimal filledQuantity, BigDecimal avgFillPrice,
+                                                           BigDecimal commission, String rejectReason) {
+        return receiptWithStatus(exchangeOrderId, status, filledQuantity, avgFillPrice,
+                commission, rejectReason, false);
+    }
+
+    private static OrderExecutionReceipt receiptWithStatus(String exchangeOrderId, OrderStatus status,
+                                                           BigDecimal filledQuantity, BigDecimal avgFillPrice,
+                                                           BigDecimal commission, String rejectReason,
+                                                           boolean insufficientFunds) {
+        return Instancio.of(OrderExecutionReceipt.class)
+                .set(Select.field(OrderExecutionReceipt.class, "exchangeOrderId"), exchangeOrderId)
+                .set(Select.field(OrderExecutionReceipt.class, "status"), status)
+                .set(Select.field(OrderExecutionReceipt.class, "filledQuantity"), filledQuantity)
+                .set(Select.field(OrderExecutionReceipt.class, "avgFillPrice"), avgFillPrice)
+                .set(Select.field(OrderExecutionReceipt.class, "commission"), commission)
+                .set(Select.field(OrderExecutionReceipt.class, "rejectReason"), rejectReason)
+                .set(Select.field(OrderExecutionReceipt.class, "insufficientFunds"), insufficientFunds)
                 .create();
     }
 

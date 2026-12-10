@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.ta4j.core.BarSeries;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -36,13 +37,17 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -104,6 +109,62 @@ class AlgotradingWorkerManagerTest {
     }
 
     @Test
+    void startWorkerIsIdempotentForAnActiveWorker() {
+        AlgotradingRuntimeConfig config = config(7L, 11L, 19L, TimeframeCode.M1);
+        when(marketHistoryPort.loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT))
+                .thenReturn(List.of());
+        when(persistence.loadLatestExecutedSignalDirection(config.algotradingId()))
+                .thenReturn(Optional.empty());
+
+        manager.startWorker(config);
+        manager.startWorker(config);
+
+        awaitLatestSignalLoads(1);
+        verify(persistence, times(1)).loadLatestExecutedSignalDirection(config.algotradingId());
+    }
+
+    @Test
+    void workerProcessesWarmUpBeforeTicksAndTicksInSubmissionOrder() throws InterruptedException {
+        AlgotradingRuntimeConfig config = config(7L, 11L, 19L, TimeframeCode.M1);
+        when(marketHistoryPort.loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT))
+                .thenReturn(List.of());
+        when(persistence.loadLatestExecutedSignalDirection(config.algotradingId()))
+                .thenReturn(Optional.empty());
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        ConcurrentLinkedQueue<Double> processedPrices = new ConcurrentLinkedQueue<>();
+        CountDownLatch processedTicks = new CountDownLatch(3);
+        when(signalEvaluator.evaluate(any(BarSeries.class), any(AlgotradingRuntimeConfig.class), any()))
+                .thenAnswer(invocation -> {
+                    BarSeries series = invocation.getArgument(0, BarSeries.class);
+                    processedPrices.add(series.getLastBar().getClosePrice().doubleValue());
+                    processedTicks.countDown();
+                    return evaluation();
+                });
+
+        manager.startWorker(config);
+        manager.dispatchTick(tickWithPrice(19L, 100));
+        manager.dispatchTick(tickWithPrice(19L, 101));
+        manager.dispatchTick(tickWithPrice(19L, 102));
+        manager.dispatchCandle(candle(19L, TimeframeCode.M1, true));
+
+        org.junit.jupiter.api.Assertions.assertTrue(processedTicks.await(2, TimeUnit.SECONDS));
+        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+                verify(persistence, times(4)).loadOpenPosition(config.brokerClientId(), config.instrumentPairId()));
+        org.assertj.core.api.Assertions.assertThat(processedPrices).containsExactly(100.0, 101.0, 102.0);
+        InOrder inOrder = inOrder(configValidator, marketHistoryPort, persistence, runtimeConfigPort, signalEvaluator);
+        inOrder.verify(configValidator).validate(config);
+        inOrder.verify(marketHistoryPort).loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+        inOrder.verify(persistence).loadLatestExecutedSignalDirection(config.algotradingId());
+        inOrder.verify(runtimeConfigPort).reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ACTIVE, null);
+        inOrder.verify(signalEvaluator).evaluate(any(BarSeries.class), eq(config), any());
+        verify(signalEvaluator, times(3)).evaluate(any(BarSeries.class), eq(config), any());
+    }
+
+    @Test
     void controlEventsStartStopAndReloadWorkers() {
         AlgotradingRuntimeConfig config = config(7L, 11L, 19L, TimeframeCode.M1);
         when(runtimeConfigPort.loadConfig(config.algotradingId())).thenReturn(Optional.of(config));
@@ -157,12 +218,13 @@ class AlgotradingWorkerManagerTest {
 
         clearInvocations(persistence);
         manager.dispatchCandle(candle(19L, TimeframeCode.H1, true));
-        verify(persistence, never()).loadOpenPosition(anyLong(), anyLong());
+        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+                verify(persistence).loadOpenPosition(12L, 19L));
+        verify(persistence, never()).loadOpenPosition(11L, 19L);
 
         clearInvocations(persistence);
         manager.dispatchCandle(candle(21L, TimeframeCode.M1, true));
-        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
-                verify(persistence).loadOpenPosition(12L, 19L));
+        verify(persistence, never()).loadOpenPosition(anyLong(), anyLong());
         verify(persistence, never()).loadOpenPosition(11L, 19L);
         verify(persistence, never()).loadOpenPosition(13L, 20L);
 
@@ -190,7 +252,7 @@ class AlgotradingWorkerManagerTest {
     }
 
     private static AlgotradingRuntimeConfig config(long algotradingId, long brokerClientId,
-                                                    long instrumentPairId, TimeframeCode timeframeCode) {
+                                                   long instrumentPairId, TimeframeCode timeframeCode) {
         return Instancio.of(AlgotradingRuntimeConfig.class)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "algotradingId"), algotradingId)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "brokerClientId"), brokerClientId)
@@ -219,6 +281,22 @@ class AlgotradingWorkerManagerTest {
                 .set(Select.field(TickEvent.class, "instrumentPairId"), instrumentPairId)
                 .set(Select.field(TickEvent.class, "lastPrice"), BigDecimal.ONE)
                 .set(Select.field(TickEvent.class, "timestamp"), Instant.parse("2025-01-01T10:00:00Z"))
+                .create();
+    }
+
+    private static TickEvent tickWithPrice(long instrumentPairId, double price) {
+        return Instancio.of(TickEvent.class)
+                .set(Select.field(TickEvent.class, "instrumentPairId"), instrumentPairId)
+                .set(Select.field(TickEvent.class, "lastPrice"), BigDecimal.valueOf(price))
+                .set(Select.field(TickEvent.class, "timestamp"), Instant.parse("2025-01-01T10:00:00Z"))
+                .create();
+    }
+
+    private static SignalEvaluationResult evaluation() {
+        return Instancio.of(SignalEvaluationResult.class)
+                .set(Select.field(SignalEvaluationResult.class, "actions"), List.of())
+                .set(Select.field(SignalEvaluationResult.class, "resolvedDirectionMask"), DirectionBitMask.empty())
+                .set(Select.field(SignalEvaluationResult.class, "indicatorSnapshot"), Map.of())
                 .create();
     }
 

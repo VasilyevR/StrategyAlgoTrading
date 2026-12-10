@@ -1,5 +1,7 @@
 package rv.trading.strategy.engine.core.worker;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -14,23 +16,35 @@ import rv.trading.strategy.engine.core.signal.SignalBitMaskEvaluator;
 import rv.trading.strategy.engine.core.signal.StrategyConfigValidator;
 import rv.trading.strategy.engine.core.sizing.PositionSizer;
 
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Component
 public class AlgotradingWorkerManager implements SmartLifecycle {
-    private final ConcurrentHashMap<Long, AlgotradingWorker> workers = new ConcurrentHashMap<>();
-    private final ExecutorService executor;
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AlgotradingWorkerManager.class);
+
+    private final ConcurrentHashMap<Long, WorkerSlot> workers = new ConcurrentHashMap<>();
+
     private final RuntimeConfigPort runtimeConfigPort;
+
     private final StrategyConfigValidator configValidator;
+
     private final MarketHistoryPort marketHistoryPort;
+
     private final BrokerExecutionPort brokerExecutionPort;
+
     private final WorkerPersistenceService persistenceService;
+
     private final PositionSizer positionSizer;
+
     private final SignalBitMaskEvaluator signalEvaluator;
+
     private final IndicatorRegistry indicatorRegistry;
+
     private volatile boolean running;
 
     public AlgotradingWorkerManager(RuntimeConfigPort runtimeConfigPort,
@@ -41,7 +55,6 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
                                     PositionSizer positionSizer,
                                     SignalBitMaskEvaluator signalEvaluator,
                                     IndicatorRegistry indicatorRegistry) {
-        this.executor = Executors.newVirtualThreadPerTaskExecutor();
         this.runtimeConfigPort = runtimeConfigPort;
         this.configValidator = configValidator;
         this.marketHistoryPort = marketHistoryPort;
@@ -56,19 +69,42 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         if (config == null) {
             return;
         }
-        AlgotradingWorker worker = new AlgotradingWorker();
-        worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort,
-                brokerExecutionPort, runtimeConfigPort, persistenceService, positionSizer,
-                signalEvaluator, indicatorRegistry);
-        workers.put(config.algotradingId(), worker);
-        executor.execute(worker::warmUp);
+
+        AtomicReference<WorkerSlot> newSlot = new AtomicReference<>();
+        workers.compute(config.algotradingId(), (algotradingId, existing) -> {
+            if (existing != null && !existing.closed && !existing.worker.isStopped()) {
+                LOGGER.debug("Worker already active: algotradingId={}", algotradingId);
+                return existing;
+            }
+            if (existing != null) {
+                existing.close();
+                existing.thread.interrupt();
+            }
+
+            AlgotradingWorker worker = new AlgotradingWorker();
+            worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                    brokerExecutionPort, runtimeConfigPort, persistenceService, positionSizer,
+                    signalEvaluator, indicatorRegistry);
+            WorkerSlot slot = new WorkerSlot(algotradingId, worker);
+            slot.enqueue(worker::warmUp);
+            newSlot.set(slot);
+            return slot;
+        });
+
+        WorkerSlot createdSlot = newSlot.get();
+        if (createdSlot != null) {
+            createdSlot.start();
+        }
     }
 
     public void stopWorker(long algotradingId) {
-        AlgotradingWorker worker = workers.remove(algotradingId);
-        if (worker != null) {
-            worker.stop();
+        WorkerSlot slot = workers.remove(algotradingId);
+        if (slot == null) {
+            return;
         }
+        slot.close();
+        slot.worker.stop();
+        slot.thread.interrupt();
     }
 
     public void reloadWorker(long algotradingId) {
@@ -80,10 +116,10 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         if (tick == null) {
             return;
         }
-        for (AlgotradingWorker worker : workers.values()) {
-            AlgotradingRuntimeConfig config = worker.getConfig();
+        for (WorkerSlot slot : workers.values()) {
+            AlgotradingRuntimeConfig config = slot.worker.getConfig();
             if (config != null && config.instrumentPairId() == tick.instrumentPairId()) {
-                executor.execute(() -> worker.onTick(tick));
+                slot.enqueue(() -> slot.worker.onTick(tick));
             }
         }
     }
@@ -92,12 +128,22 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         if (candle == null) {
             return;
         }
-        for (AlgotradingWorker worker : workers.values()) {
-            AlgotradingRuntimeConfig config = worker.getConfig();
+        for (WorkerSlot slot : workers.values()) {
+            AlgotradingRuntimeConfig config = slot.worker.getConfig();
             if (config != null && config.instrumentPairId() == candle.instrumentPairId()
                     && config.timeframeCode() == candle.timeframeCode() && candle.closed()) {
-                executor.execute(() -> worker.onCandleClosed(candle));
+                slot.enqueue(() -> slot.worker.onCandleClosed(candle));
             }
+        }
+    }
+
+    public void ensureStopLossForOpenPosition(Long algotradingId, Long positionId) {
+        if (algotradingId == null || positionId == null) {
+            return;
+        }
+        WorkerSlot slot = workers.get(algotradingId);
+        if (slot != null && !slot.closed && !slot.worker.isStopped()) {
+            slot.enqueue(() -> slot.worker.ensureStopLossForPosition(positionId));
         }
     }
 
@@ -127,11 +173,68 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         for (Long algotradingId : List.copyOf(workers.keySet())) {
             stopWorker(algotradingId);
         }
-        executor.close();
     }
 
     @Override
     public boolean isRunning() {
         return running;
+    }
+
+    private final class WorkerSlot {
+
+        private final long algotradingId;
+
+        private final AlgotradingWorker worker;
+
+        private final BlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
+
+        private final Thread thread;
+
+        private volatile boolean closed;
+
+        private WorkerSlot(long algotradingId, AlgotradingWorker worker) {
+            this.algotradingId = algotradingId;
+            this.worker = worker;
+            this.thread = Thread.ofVirtual()
+                    .name("algotrading-worker-" + algotradingId)
+                    .unstarted(this::run);
+        }
+
+        private void start() {
+            thread.start();
+        }
+
+        private void enqueue(Runnable task) {
+            if (closed) {
+                return;
+            }
+            tasks.offer(task);
+            if (closed) {
+                tasks.remove(task);
+            }
+        }
+
+        private void close() {
+            closed = true;
+            tasks.clear();
+        }
+
+        private void run() {
+            try {
+                while (!closed && !worker.isStopped()) {
+                    Runnable task;
+                    try {
+                        task = tasks.take();
+                    } catch (InterruptedException interrupted) {
+                        break;
+                    }
+                    if (!closed) {
+                        task.run();
+                    }
+                }
+            } finally {
+                workers.remove(algotradingId, this);
+            }
+        }
     }
 }

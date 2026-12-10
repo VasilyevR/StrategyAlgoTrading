@@ -69,7 +69,7 @@ public class AlgotradingWorker {
     private boolean historyPending;
     private boolean historyCatchUpAttempted;
     @Getter
-    private boolean stopped;
+    private volatile boolean stopped;
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(AlgotradingWorker.class);
     private static final long TICK_LOG_INTERVAL_SECONDS = 15L;
     private Instant lastTickLogAt = Instant.EPOCH;
@@ -178,9 +178,11 @@ public class AlgotradingWorker {
             try {
                 for (SignalType action : evaluation.actions()) {
                     executeAction(action, tick.lastPrice(), signal);
-                }
-                if (signal.getStatus() == SignalStatus.IGNORED) {
-                    return;
+                    if (signal.getStatus() == SignalStatus.IGNORED
+                            || signal.getStatus() == SignalStatus.FAILED
+                            || signal.getStatus() == SignalStatus.DETECTED) {
+                        return;
+                    }
                 }
                 SignalType executedAction = evaluation.actions().get(evaluation.actions().size() - 1);
                 lastSignalDirection = switch (executedAction) {
@@ -190,7 +192,6 @@ public class AlgotradingWorker {
                 if (executedAction == SignalType.BUY_OPEN || executedAction == SignalType.SELL_OPEN) {
                     lastEntryBarBeginTime = currentBarBegin;
                 }
-                persistenceService.updateSignalStatus(signal, SignalStatus.EXECUTED, null);
             } catch (ResourceAccessException | HttpServerErrorException exception) {
                 persistenceService.updateSignalStatus(signal, SignalStatus.FAILED, exception.getMessage());
                 LOGGER.warn("Transient broker I/O error during signal execution, keeping worker ACTIVE: algotradingId={}, signalId={}, error={}",
@@ -288,6 +289,17 @@ public class AlgotradingWorker {
         }
     }
 
+    public void ensureStopLossForPosition(Long positionId) {
+        lock.lock();
+        try {
+            ensureStopLossForPositionLocked(positionId);
+        } catch (RuntimeException exception) {
+            stopWithError(errorMessageOf(exception));
+        } finally {
+            lock.unlock();
+        }
+    }
+
     private void executeAction(SignalType action, BigDecimal triggerPrice, SignalEntity signal) {
         if (action == SignalType.BUY_CLOSE || action == SignalType.SELL_CLOSE) {
             executeClose(action, triggerPrice, signal);
@@ -300,12 +312,14 @@ public class AlgotradingWorker {
         Optional<PositionEntity> openPosition = persistenceService.loadOpenPosition(
                 config.brokerClientId(), config.instrumentPairId());
         if (openPosition.isEmpty()) {
+            persistenceService.updateSignalStatus(signal, SignalStatus.IGNORED, null);
             return;
         }
         PositionEntity position = openPosition.get();
         boolean sideMatches = (action == SignalType.BUY_CLOSE && position.getSide() == PositionSide.LONG)
                 || (action == SignalType.SELL_CLOSE && position.getSide() == PositionSide.SHORT);
         if (!sideMatches) {
+            persistenceService.updateSignalStatus(signal, SignalStatus.IGNORED, null);
             return;
         }
 
@@ -358,6 +372,7 @@ public class AlgotradingWorker {
                     freshPosition.setRealizedPnl(realizedPnl);
                     freshPosition.setTotalCommission(prevCommission.add(exitFee));
                     persistenceService.savePosition(freshPosition);
+                    markSignalExecuted(signal);
                     return;
                 }
                 if (stopReceipt.status() == OrderStatus.CANCELED || stopReceipt.status() == OrderStatus.REJECTED) {
@@ -407,13 +422,19 @@ public class AlgotradingWorker {
         order.setCommissionCurrency(receipt.commissionAsset());
         order.setStatus(receipt.status());
         order.setRejectReason(receipt.rejectReason());
-        order = persistenceService.saveOrder(order);
+        persistenceService.saveOrder(order);
 
-        if (receipt.status() == OrderStatus.REJECTED) {
+        if (receipt.status() == OrderStatus.REJECTED || receipt.status() == OrderStatus.CANCELED) {
             throw new IllegalStateException("Order rejected by broker: " + receipt.rejectReason());
         }
+        if (receipt.status() != OrderStatus.FILLED) {
+            markSignalDetected(signal);
+            return;
+        }
 
-        BigDecimal closePrice = receipt.avgFillPrice() == null ? triggerPrice : receipt.avgFillPrice();
+        BigDecimal closePrice = receipt.avgFillPrice() != null && receipt.avgFillPrice().signum() > 0
+                ? receipt.avgFillPrice()
+                : triggerPrice;
         BigDecimal entry = position.getAvgEntryPrice();
         BigDecimal realizedPnl = position.getSide() == PositionSide.LONG
                 ? closePrice.subtract(entry).multiply(position.getQuantity())
@@ -421,8 +442,9 @@ public class AlgotradingWorker {
         position.setStatus(PositionStatus.CLOSED);
         position.setClosedAt(Instant.now());
         position.setRealizedPnl(realizedPnl);
-        position.setTotalCommission(position.getTotalCommission().add(order.getCommission()));
+        position.setTotalCommission(nonNullOrZero(position.getTotalCommission()).add(order.getCommission()));
         persistenceService.savePosition(position);
+        markSignalExecuted(signal);
     }
 
     private void executeOpen(SignalType action, BigDecimal triggerPrice, SignalEntity signal) {
@@ -445,46 +467,9 @@ public class AlgotradingWorker {
                 config.algotradingId(), command.side(), command.orderType(), command.quantity(),
                 receipt.status(), receipt.exchangeOrderId(), receipt.avgFillPrice(), receipt.rejectReason());
 
-        if (receipt.status() == OrderStatus.REJECTED) {
-            OrderEntity rejectedOrder = new OrderEntity();
-            rejectedOrder.setBrokerClientId(config.brokerClientId());
-            rejectedOrder.setInstrumentPairId(config.instrumentPairId());
-            rejectedOrder.setAlgotradingId(config.algotradingId());
-            rejectedOrder.setSignalId(signal.getId());
-            rejectedOrder.setExternalOrderId(receipt.exchangeOrderId());
-            rejectedOrder.setClientOrderId(command.clientOrderId());
-            rejectedOrder.setSide(orderSide);
-            rejectedOrder.setOrderType(OrderType.MARKET);
-            rejectedOrder.setTimeInForce(TimeInForce.GTC);
-            rejectedOrder.setOutsideRth(false);
-            rejectedOrder.setQuantity(quantity);
-            rejectedOrder.setFilledQuantity(BigDecimal.ZERO);
-            rejectedOrder.setCommission(BigDecimal.ZERO);
-            rejectedOrder.setStatus(OrderStatus.REJECTED);
-            rejectedOrder.setRejectReason(receipt.rejectReason());
-            persistenceService.saveOrder(rejectedOrder);
-            if (receipt.insufficientFunds()) {
-                throw new OrderSizingException("Insufficient funds: " + receipt.rejectReason(), true);
-            }
-            throw new IllegalStateException("Order rejected by broker: " + receipt.rejectReason());
-        }
-
-        PositionEntity position = new PositionEntity();
-        position.setBrokerClientId(config.brokerClientId());
-        position.setInstrumentPairId(config.instrumentPairId());
-        position.setSide(positionSide);
-        position.setStatus(PositionStatus.OPEN);
-        position.setQuantity(receipt.filledQuantity() == null ? quantity : receipt.filledQuantity());
-        position.setAvgEntryPrice(receipt.avgFillPrice() == null ? triggerPrice : receipt.avgFillPrice());
-        position.setRealizedPnl(BigDecimal.ZERO);
-        position.setTotalCommission(receipt.commission() == null ? BigDecimal.ZERO : receipt.commission());
-        position.setCurrency(config.symbol());
-        position = persistenceService.savePosition(position);
-
         OrderEntity marketOrder = new OrderEntity();
         marketOrder.setBrokerClientId(config.brokerClientId());
         marketOrder.setInstrumentPairId(config.instrumentPairId());
-        marketOrder.setPositionId(position.getId());
         marketOrder.setAlgotradingId(config.algotradingId());
         marketOrder.setSignalId(signal.getId());
         marketOrder.setExternalOrderId(receipt.exchangeOrderId());
@@ -494,56 +479,125 @@ public class AlgotradingWorker {
         marketOrder.setTimeInForce(TimeInForce.GTC);
         marketOrder.setOutsideRth(false);
         marketOrder.setQuantity(quantity);
-        marketOrder.setFilledQuantity(receipt.filledQuantity() == null ? BigDecimal.ZERO : receipt.filledQuantity());
+        marketOrder.setFilledQuantity(nonNullOrZero(receipt.filledQuantity()));
         marketOrder.setAvgFillPrice(receipt.avgFillPrice());
-        marketOrder.setCommission(receipt.commission() == null ? BigDecimal.ZERO : receipt.commission());
+        marketOrder.setCommission(nonNullOrZero(receipt.commission()));
         marketOrder.setCommissionCurrency(receipt.commissionAsset());
         marketOrder.setStatus(receipt.status());
         marketOrder.setRejectReason(receipt.rejectReason());
-        persistenceService.saveOrder(marketOrder);
-
-        if (config.exitMode() == ExitMode.TRAILING_STOP || config.exitMode() == ExitMode.HYBRID) {
-            BigDecimal stop = calculateTrailingStop(positionSide);
-            BigDecimal roundedStop = roundStop(stop, positionSide);
-            BigDecimal entryPrice = position.getAvgEntryPrice();
-            if (positionSide == PositionSide.LONG && roundedStop.compareTo(entryPrice) >= 0) {
-                throw new OrderSizingException(PositionSizer.INVALID_STOP_MESSAGE);
+        if (receipt.status() == OrderStatus.REJECTED || receipt.status() == OrderStatus.CANCELED) {
+            persistenceService.saveOrder(marketOrder);
+            if (receipt.insufficientFunds()) {
+                throw new OrderSizingException("Insufficient funds: " + receipt.rejectReason(), true);
             }
-            if (positionSide == PositionSide.SHORT && roundedStop.compareTo(entryPrice) <= 0) {
-                throw new OrderSizingException(PositionSizer.INVALID_STOP_MESSAGE);
-            }
-            position.setCurrentStopLoss(roundedStop);
-            persistenceService.savePosition(position);
-
-            PlaceOrderCommand stopCommand = new PlaceOrderCommand(
-                    config.brokerClientId(), config.instrumentPairId(), config.symbol(),
-                    uniqueClientOrderId(STOP_CLIENT_ORDER_PREFIX),
-                    positionSide == PositionSide.LONG ? OrderSide.SELL : OrderSide.BUY,
-                    OrderType.STOP, TimeInForce.GTC, position.getQuantity(), null, roundedStop, true);
-            OrderExecutionReceipt stopReceipt = brokerExecutionPort.placeOrder(stopCommand);
-
-            OrderEntity stopOrder = new OrderEntity();
-            stopOrder.setBrokerClientId(config.brokerClientId());
-            stopOrder.setInstrumentPairId(config.instrumentPairId());
-            stopOrder.setPositionId(position.getId());
-            stopOrder.setAlgotradingId(config.algotradingId());
-            stopOrder.setSignalId(signal.getId());
-            stopOrder.setExternalOrderId(stopReceipt.exchangeOrderId());
-            stopOrder.setClientOrderId(stopCommand.clientOrderId());
-            stopOrder.setSide(stopCommand.side());
-            stopOrder.setOrderType(OrderType.STOP);
-            stopOrder.setTimeInForce(TimeInForce.GTC);
-            stopOrder.setOutsideRth(false);
-            stopOrder.setQuantity(position.getQuantity());
-            stopOrder.setFilledQuantity(stopReceipt.filledQuantity() == null ? BigDecimal.ZERO : stopReceipt.filledQuantity());
-            stopOrder.setStopPrice(roundedStop);
-            stopOrder.setAvgFillPrice(stopReceipt.avgFillPrice());
-            stopOrder.setCommission(stopReceipt.commission() == null ? BigDecimal.ZERO : stopReceipt.commission());
-            stopOrder.setCommissionCurrency(stopReceipt.commissionAsset());
-            stopOrder.setStatus(stopReceipt.status());
-            stopOrder.setRejectReason(stopReceipt.rejectReason());
-            persistenceService.saveOrder(stopOrder);
+            throw new IllegalStateException("Order rejected by broker: " + receipt.rejectReason());
         }
+        if (receipt.status() != OrderStatus.FILLED) {
+            persistenceService.saveOrder(marketOrder);
+            markSignalDetected(signal);
+            return;
+        }
+
+        BigDecimal filledQuantity = receipt.filledQuantity() != null && receipt.filledQuantity().signum() > 0
+                ? receipt.filledQuantity()
+                : quantity;
+        BigDecimal entryPrice = receipt.avgFillPrice() != null && receipt.avgFillPrice().signum() > 0
+                ? receipt.avgFillPrice()
+                : triggerPrice;
+        PositionEntity position = new PositionEntity();
+        position.setBrokerClientId(config.brokerClientId());
+        position.setInstrumentPairId(config.instrumentPairId());
+        position.setSide(positionSide);
+        position.setStatus(PositionStatus.OPEN);
+        position.setQuantity(filledQuantity);
+        position.setAvgEntryPrice(entryPrice);
+        position.setRealizedPnl(BigDecimal.ZERO);
+        position.setTotalCommission(nonNullOrZero(receipt.commission()));
+        position.setCurrency(config.symbol());
+        position = persistenceService.savePosition(position);
+
+        marketOrder.setPositionId(position.getId());
+        persistenceService.saveOrder(marketOrder);
+        if (usesProtectiveStop()) {
+            ensureStopLossForPositionLocked(position.getId());
+        }
+        markSignalExecuted(signal);
+    }
+
+    private void markSignalExecuted(SignalEntity signal) {
+        if (signal.getStatus() != SignalStatus.EXECUTED
+                && signal.getStatus() != SignalStatus.FAILED
+                && signal.getStatus() != SignalStatus.IGNORED) {
+            persistenceService.updateSignalStatus(signal, SignalStatus.EXECUTED, null);
+        }
+    }
+
+    private void markSignalDetected(SignalEntity signal) {
+        if (signal.getStatus() != SignalStatus.FAILED && signal.getStatus() != SignalStatus.IGNORED
+                && signal.getStatus() != SignalStatus.DETECTED) {
+            persistenceService.updateSignalStatus(signal, SignalStatus.DETECTED, null);
+        }
+    }
+
+    private void ensureStopLossForPositionLocked(Long positionId) {
+        if (stopped || positionId == null || !usesProtectiveStop()) {
+            return;
+        }
+        Optional<PositionEntity> positionOpt = persistenceService.loadPositionById(positionId);
+        if (positionOpt.isEmpty()) {
+            return;
+        }
+        PositionEntity position = positionOpt.get();
+        if (position.getStatus() != PositionStatus.OPEN || position.getQuantity() == null
+                || position.getQuantity().signum() <= 0 || position.getAvgEntryPrice() == null
+                || persistenceService.loadStopOrder(positionId).isPresent()) {
+            return;
+        }
+
+        BigDecimal roundedStop = roundStop(calculateTrailingStop(position.getSide()), position.getSide());
+        BigDecimal entryPrice = position.getAvgEntryPrice();
+        if ((position.getSide() == PositionSide.LONG && roundedStop.compareTo(entryPrice) >= 0)
+                || (position.getSide() == PositionSide.SHORT && roundedStop.compareTo(entryPrice) <= 0)) {
+            throw new OrderSizingException(PositionSizer.INVALID_STOP_MESSAGE);
+        }
+
+        position.setCurrentStopLoss(roundedStop);
+        persistenceService.savePosition(position);
+        PlaceOrderCommand command = new PlaceOrderCommand(
+                config.brokerClientId(), config.instrumentPairId(), config.symbol(),
+                uniqueClientOrderId(STOP_CLIENT_ORDER_PREFIX),
+                position.getSide() == PositionSide.LONG ? OrderSide.SELL : OrderSide.BUY,
+                OrderType.STOP, TimeInForce.GTC, position.getQuantity(), null, roundedStop, true);
+        OrderExecutionReceipt receipt = brokerExecutionPort.placeOrder(command);
+
+        OrderEntity stopOrder = new OrderEntity();
+        stopOrder.setBrokerClientId(config.brokerClientId());
+        stopOrder.setInstrumentPairId(config.instrumentPairId());
+        stopOrder.setPositionId(position.getId());
+        stopOrder.setAlgotradingId(config.algotradingId());
+        stopOrder.setExternalOrderId(receipt.exchangeOrderId());
+        stopOrder.setClientOrderId(command.clientOrderId());
+        stopOrder.setSide(command.side());
+        stopOrder.setOrderType(OrderType.STOP);
+        stopOrder.setTimeInForce(TimeInForce.GTC);
+        stopOrder.setOutsideRth(false);
+        stopOrder.setQuantity(position.getQuantity());
+        stopOrder.setFilledQuantity(nonNullOrZero(receipt.filledQuantity()));
+        stopOrder.setStopPrice(roundedStop);
+        stopOrder.setAvgFillPrice(receipt.avgFillPrice());
+        stopOrder.setCommission(nonNullOrZero(receipt.commission()));
+        stopOrder.setCommissionCurrency(receipt.commissionAsset());
+        stopOrder.setStatus(receipt.status());
+        stopOrder.setRejectReason(receipt.rejectReason());
+        persistenceService.saveOrder(stopOrder);
+    }
+
+    private boolean usesProtectiveStop() {
+        return config.exitMode() == ExitMode.TRAILING_STOP || config.exitMode() == ExitMode.HYBRID;
+    }
+
+    private static BigDecimal nonNullOrZero(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     private BigDecimal calculateTrailingStop(PositionSide side) {

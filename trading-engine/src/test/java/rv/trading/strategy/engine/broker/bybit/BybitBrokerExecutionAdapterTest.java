@@ -3,6 +3,7 @@ package rv.trading.strategy.engine.broker.bybit;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.AfterEach;
@@ -101,7 +102,7 @@ class BybitBrokerExecutionAdapterTest {
         properties.setBybitLiveBaseUrl(liveServer.baseUrl());
         properties.setBybitDemoBaseUrl(demoServer.baseUrl());
         properties.setBybitRecvWindowMillis(RECV_WINDOW_MILLIS);
-        adapter = new BybitBrokerExecutionAdapter(properties, JSON_MAPPER, runtimeConfigPort());
+        adapter = new BybitBrokerExecutionAdapter(properties, JSON_MAPPER, runtimeConfigPort(), 0);
     }
 
     @AfterEach
@@ -167,6 +168,44 @@ class BybitBrokerExecutionAdapterTest {
         assertSignature(realtimeRequest, BybitProtocolConstants.CATEGORY_PARAM + QUERY_EQUALS + CATEGORY
                 + QUERY_SEPARATOR + SYMBOL_KEY + QUERY_EQUALS + SYMBOL + QUERY_SEPARATOR
                 + BybitProtocolConstants.ORDER_ID_PARAM + QUERY_EQUALS + EXCHANGE_ORDER_ID);
+    }
+
+    @Test
+    void retriesMarketFillLookupUntilOrderIsFilled() {
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path()))
+                .willReturn(jsonResponse(orderCreatedResponse())));
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .inScenario("market-fill-poll")
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willReturn(jsonResponse(executedOrderResponse("New", null)))
+                .willSetStateTo("order-filled"));
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .inScenario("market-fill-poll")
+                .whenScenarioStateIs("order-filled")
+                .willReturn(jsonResponse(filledOrderResponse())));
+
+        OrderExecutionReceipt receipt = adapter.placeOrder(credentials(true), marketOrder());
+
+        assertThat(receipt.status()).isEqualTo(OrderStatus.FILLED);
+        assertThat(receipt.filledQuantity()).isEqualByComparingTo(FILLED_QUANTITY);
+        demoServer.verify(1, postRequestedFor(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path())));
+        demoServer.verify(2, getRequestedFor(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path())));
+    }
+
+    @Test
+    void stopsMarketFillPollingImmediatelyWhenOrderIsRejected() {
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path()))
+                .willReturn(jsonResponse(orderCreatedResponse())));
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .willReturn(jsonResponse(executedOrderResponse(
+                        BybitApiValues.REJECTED_STATUS, INVALID_ORDER_MESSAGE))));
+
+        OrderExecutionReceipt receipt = adapter.placeOrder(credentials(true), marketOrder());
+
+        assertThat(receipt.status()).isEqualTo(OrderStatus.REJECTED);
+        assertThat(receipt.rejectReason()).isEqualTo(INVALID_ORDER_MESSAGE);
+        demoServer.verify(1, getRequestedFor(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path())));
+        demoServer.verify(1, postRequestedFor(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path())));
     }
 
     @Test
@@ -320,6 +359,20 @@ class BybitBrokerExecutionAdapterTest {
         order.put(CUM_EXEC_QTY_KEY, FILLED_QUANTITY);
         order.put(AVG_PRICE_KEY, FILLED_AVERAGE_PRICE);
         order.put(CUM_EXEC_FEE_KEY, FILLED_COMMISSION);
+        ObjectNode response = responseRoot(SUCCESS_CODE);
+        response.putObject(RESULT_KEY).putArray(BybitProtocolConstants.LIST_KEY).add(order);
+        return response;
+    }
+
+    private static JsonNode executedOrderResponse(String status, String rejectReason) {
+        ObjectNode order = JSON_MAPPER.createObjectNode();
+        order.put(ORDER_STATUS_KEY, status);
+        order.put(CUM_EXEC_QTY_KEY, BigDecimal.ZERO.toPlainString());
+        order.put(AVG_PRICE_KEY, BigDecimal.ZERO.toPlainString());
+        order.put(CUM_EXEC_FEE_KEY, BigDecimal.ZERO.toPlainString());
+        if (rejectReason != null) {
+            order.put(BybitProtocolConstants.REJECT_REASON_KEY, rejectReason);
+        }
         ObjectNode response = responseRoot(SUCCESS_CODE);
         response.putObject(RESULT_KEY).putArray(BybitProtocolConstants.LIST_KEY).add(order);
         return response;

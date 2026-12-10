@@ -73,6 +73,19 @@ public class WorkerPersistenceService {
     }
 
     @Transactional
+    public void markSignalExecuted(Long signalId) {
+        if (signalId == null) {
+            return;
+        }
+        signalRepository.findById(signalId)
+                .filter(signal -> signal.getStatus() == SignalStatus.DETECTED)
+                .ifPresent(signal -> {
+                    signal.setStatus(SignalStatus.EXECUTED);
+                    signalRepository.save(signal);
+                });
+    }
+
+    @Transactional
     public OrderEntity saveOrder(OrderEntity order) {
         return orderRepository.save(order);
     }

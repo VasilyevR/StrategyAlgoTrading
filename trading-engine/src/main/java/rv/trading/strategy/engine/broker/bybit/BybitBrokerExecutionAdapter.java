@@ -1,6 +1,7 @@
 package rv.trading.strategy.engine.broker.bybit;
 
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.OrderStatus;
@@ -19,7 +20,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.Optional;
 
-import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.FILLED_STATUS;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.INSUFFICIENT_FUNDS_RET_CODES;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.UNIFIED;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.USDT;
@@ -42,6 +42,10 @@ import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.WAL
 @Component
 public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
 
+    private static final long MARKET_FILL_POLL_DELAY_MILLIS = 200L;
+
+    private static final int MARKET_FILL_POLL_ATTEMPTS = 3;
+
     private final RuntimeConfigPort runtimeConfigPort;
 
     private final BybitSignedHttpClient httpClient;
@@ -52,14 +56,25 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
 
     private final BybitExecutedOrderLookup executedOrderLookup;
 
+    private final long marketFillPollDelayMillis;
+
+    @Autowired
     public BybitBrokerExecutionAdapter(TradingEngineProperties properties,
                                        JsonMapper jsonMapper,
                                        RuntimeConfigPort runtimeConfigPort) {
+        this(properties, jsonMapper, runtimeConfigPort, MARKET_FILL_POLL_DELAY_MILLIS);
+    }
+
+    BybitBrokerExecutionAdapter(TradingEngineProperties properties,
+                                JsonMapper jsonMapper,
+                                RuntimeConfigPort runtimeConfigPort,
+                                long marketFillPollDelayMillis) {
         this.runtimeConfigPort = runtimeConfigPort;
         payloadMapper = new BybitPayloadMapper(jsonMapper);
         responseHandler = new BybitResponseHandler();
         httpClient = new BybitSignedHttpClient(properties, responseHandler);
         executedOrderLookup = new BybitExecutedOrderLookup(httpClient, responseHandler);
+        this.marketFillPollDelayMillis = marketFillPollDelayMillis;
     }
 
     @Override
@@ -162,22 +177,55 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
                                                         String category,
                                                         String symbol,
                                                         String orderId) {
-        JsonNode executedOrder = executedOrderLookup.find(credentials, category, symbol, orderId);
-        if (isFilled(executedOrder)) {
-            return filledReceipt(orderId, executedOrder);
+        OrderExecutionReceipt lastReceipt = null;
+        for (int attempt = 1; attempt <= MARKET_FILL_POLL_ATTEMPTS; attempt++) {
+            JsonNode executedOrder = queryExecutedOrder(credentials, category, symbol, orderId);
+            if (executedOrder != null) {
+                lastReceipt = receiptFromExecutedOrder(orderId, executedOrder);
+                if (isTerminal(lastReceipt.status())) {
+                    return lastReceipt;
+                }
+            }
+            if (attempt < MARKET_FILL_POLL_ATTEMPTS && !sleepBeforeMarketFillPoll()) {
+                break;
+            }
         }
-        return openReceipt(orderId);
+        return lastReceipt == null ? openReceipt(orderId) : lastReceipt;
     }
 
-    private boolean isFilled(JsonNode order) {
-        return order != null && FILLED_STATUS.equalsIgnoreCase(order.path(ORDER_STATUS_KEY).asString());
+    private JsonNode queryExecutedOrder(DecryptedBrokerCredentials credentials,
+                                        String category,
+                                        String symbol,
+                                        String orderId) {
+        return executedOrderLookup.find(credentials, category, symbol, orderId);
     }
 
-    private OrderExecutionReceipt filledReceipt(String orderId, JsonNode order) {
-        return new OrderExecutionReceipt(orderId, OrderStatus.FILLED,
+    private OrderExecutionReceipt receiptFromExecutedOrder(String orderId, JsonNode order) {
+        OrderStatus status = responseHandler.mapOrderStatus(order.path(ORDER_STATUS_KEY).asString());
+        String rejectReason = status == OrderStatus.REJECTED
+                ? order.path(BybitProtocolConstants.REJECT_REASON_KEY).asString()
+                : null;
+        return new OrderExecutionReceipt(orderId, status,
                 payloadMapper.decimal(order.path(CUM_EXEC_QTY_KEY)),
                 payloadMapper.decimal(order.path(BybitProtocolConstants.AVG_PRICE_KEY)),
-                payloadMapper.decimal(order.path(CUM_EXEC_FEE_KEY)), USDT, null);
+                payloadMapper.decimal(order.path(CUM_EXEC_FEE_KEY)), USDT, rejectReason);
+    }
+
+    private boolean sleepBeforeMarketFillPoll() {
+        if (marketFillPollDelayMillis <= 0) {
+            return true;
+        }
+        try {
+            Thread.sleep(marketFillPollDelayMillis);
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static boolean isTerminal(OrderStatus status) {
+        return status == OrderStatus.FILLED || status == OrderStatus.CANCELED || status == OrderStatus.REJECTED;
     }
 
     private static OrderExecutionReceipt openReceipt(String orderId) {
