@@ -1,0 +1,10 @@
+postgres:
+  storageSize: 1Gi
+
+kafka:
+  storageSize: 1Gi
+
+portalApi:
+  service:
+    type: NodePort
+    nodePort: 30080

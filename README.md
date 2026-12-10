@@ -39,7 +39,7 @@ Users compose custom trading strategies in a no-code **Strategy Builder** (combi
 - **Messaging & Data:** Apache Kafka (KRaft mode), PostgreSQL 16 (`JSONB`, `NUMERIC(20, 8)`), Flyway
 - **Quant & Mapping:** `ta4j-core`, `java.util.BitSet`, `BigDecimal`, MapStruct, Lombok
 - **Testing:** JUnit 5, AssertJ, Mockito, Instancio, MockMvc, WireMock, Testcontainers (PostgreSQL)
-- **Infrastructure & CI/CD:** Docker Compose, GitHub Actions (`ghcr.io`), Kubernetes (`k3s` / Helm) - planned
+- **Infrastructure & CI/CD:** Docker Compose, GitHub Actions (`ghcr.io`), Kubernetes (`k3s` / Helm)
 - **Observability:** Grafana, Loki, Alloy
 
 ---
@@ -105,11 +105,48 @@ The portal API is published on host port `8080` by default. Set `PORTAL_API_PORT
 If the mounted Kafka data volume is owned by `root`, Kafka will fail on `/var/lib/kafka/data/meta.properties` and enter a restart loop.
 Fix ownership on the Kafka data volume (/var/lib/kafka/data) before starting the infrastructure stack.
 
+---
+
+## Kubernetes Deployment (Optional)
+
+Docker Compose remains the primary production deployment method, while `deploy/helm/trading-platform/` provides an optional Helm chart for Kubernetes clusters (including local testing with `kind`).
+
+### Local Cluster Setup (`kind` + Helm)
+
+Prerequisites: `kubectl`, `kind`, and `helm` (`v3+`).
+
+1. Create a local `kind` cluster with port `8080` mapped to the `portal-api` NodePort (`30080`):
+
+   ```shell
+    ./deploy/helm/install.sh
+   ```
+
+2. Install or upgrade the Helm release using values-local.yaml and explicit runtime secrets:
+
+   ```shell
+    helm upgrade --install trading deploy/helm/trading-platform \
+      --namespace trading --create-namespace \
+      -f deploy/helm/trading-platform/values-local.yaml \
+      --set secrets.postgresPassword=localpass \
+      --set secrets.internalServiceToken=local-internal-token \
+      --set secrets.cryptoMasterKey="$(openssl rand -base64 32)" \
+      --set secrets.portalAdminPassword=here-your-password
+   ```
+
+3. Wait until all pods reach 1/1 Running and verify portal readiness at http://localhost:8080:
+
+   ```shell
+    kubectl -n trading get pods -w
+    curl -fsS http://localhost:8080/actuator/health/readiness
+   ```
+
+Single-Instance Stateful Workers: market-collector and trading-engine run with replicas: 1 and strategy.type: Recreate to prevent duplicate market subscriptions or concurrent order execution during rollouts.
+
 5. Optional: Start Observability Stack (Grafana + Loki + Alloy)
 
 Set `GRAFANA_PORT`, `GRAFANA_ADMIN_USER`, and `GRAFANA_ADMIN_PASSWORD` in `deploy/docker-compose/.env`, restrict port `3000` in your firewall to a trusted IP/VPN, and start the stack:
 
-```bash
+```shell
 # Restrict Grafana access to a trusted IP or VPN subnet
 sudo ufw allow from <TRUSTED_IP_OR_SUBNET> to any port 3000 proto tcp
 sudo ufw reload

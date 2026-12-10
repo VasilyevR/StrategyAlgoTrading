@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "trading-platform.fullname" . }}-config
+  labels:
+    {{- include "trading-platform.labels" . | nindent 4 }}
+data:
+  POSTGRES_HOST: {{ include "trading-platform.postgresHost" . | quote }}
+  POSTGRES_PORT: {{ .Values.postgres.externalPort | quote }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ include "trading-platform.kafkaBootstrap" . | quote }}
+  PORTAL_API_URL: "http://{{ include "trading-platform.fullname" . }}-portal-api:{{ .Values.portalApi.service.port }}"
+  MARKET_COLLECTOR_URL: "http://{{ include "trading-platform.fullname" . }}-market-collector:{{ .Values.marketCollector.port }}"
+  TRADE_ENGINE_URL: "http://{{ include "trading-platform.fullname" . }}-trading-engine:{{ .Values.tradingEngine.port }}"
+  PORTAL_API_ENABLED: "true"
