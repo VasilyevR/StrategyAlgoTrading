@@ -98,17 +98,11 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
     }
 
     public void stopWorker(long algotradingId) {
-        WorkerSlot slot = workers.remove(algotradingId);
-        if (slot == null) {
-            return;
-        }
-        slot.close();
-        slot.worker.stop();
-        slot.thread.interrupt();
+        stopWorker(algotradingId, true);
     }
 
     public void reloadWorker(long algotradingId) {
-        stopWorker(algotradingId);
+        stopWorker(algotradingId, false);
         runtimeConfigPort.loadConfig(algotradingId).ifPresent(this::startWorker);
     }
 
@@ -171,13 +165,27 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
     public void stop() {
         running = false;
         for (Long algotradingId : List.copyOf(workers.keySet())) {
-            stopWorker(algotradingId);
+            stopWorker(algotradingId, false);
         }
     }
 
     @Override
     public boolean isRunning() {
         return running;
+    }
+
+    private void stopWorker(long algotradingId, boolean reportStatus) {
+        WorkerSlot slot = workers.remove(algotradingId);
+        if (slot == null) {
+            return;
+        }
+        slot.close();
+        if (reportStatus) {
+            slot.worker.stop();
+        } else {
+            slot.worker.shutdown();
+        }
+        slot.thread.interrupt();
     }
 
     private final class WorkerSlot {

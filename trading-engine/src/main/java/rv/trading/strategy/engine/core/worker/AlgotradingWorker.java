@@ -280,13 +280,11 @@ public class AlgotradingWorker {
     }
 
     public void stop() {
-        lock.lock();
-        try {
-            stopped = true;
-            runtimeConfigPort.reportWorkerStatus(config.algotradingId(), AlgotradingStatus.STOPPED, null);
-        } finally {
-            lock.unlock();
-        }
+        stop(true);
+    }
+
+    public void shutdown() {
+        stop(false);
     }
 
     public void ensureStopLossForPosition(Long positionId) {
@@ -295,6 +293,18 @@ public class AlgotradingWorker {
             ensureStopLossForPositionLocked(positionId);
         } catch (RuntimeException exception) {
             stopWithError(errorMessageOf(exception));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void stop(boolean reportStatus) {
+        lock.lock();
+        try {
+            stopped = true;
+            if (reportStatus) {
+                runtimeConfigPort.reportWorkerStatus(config.algotradingId(), AlgotradingStatus.STOPPED, null);
+            }
         } finally {
             lock.unlock();
         }
