@@ -11,6 +11,7 @@ import org.mockito.Mock;
 import org.mockito.InOrder;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.ta4j.core.BarSeries;
+import org.springframework.web.client.ResourceAccessException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
@@ -244,6 +245,51 @@ class AlgotradingWorkerManagerTest {
                 verify(persistence).loadLatestExecutedSignalDirection(config.algotradingId()));
         verify(runtimeConfigPort).loadActiveConfigs();
         org.assertj.core.api.Assertions.assertThat(manager.isRunning()).isTrue();
+    }
+
+    @Test
+    void lifecycleStartRetriesInBackgroundWhenPortalApiIsTemporarilyUnavailable() {
+        AlgotradingRuntimeConfig config = config(7L, 11L, 19L, TimeframeCode.M1);
+        manager = new AlgotradingWorkerManager(runtimeConfigPort, configValidator, marketHistoryPort,
+                broker, persistence, positionSizer, signalEvaluator, indicatorRegistry, 10L);
+        when(runtimeConfigPort.loadActiveConfigs())
+                .thenThrow(new ResourceAccessException("portal-api starting"))
+                .thenReturn(List.of(config));
+
+        manager.start();
+
+        org.assertj.core.api.Assertions.assertThat(manager.isRunning()).isTrue();
+        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+                verify(persistence).loadLatestExecutedSignalDirection(config.algotradingId()));
+        verify(runtimeConfigPort, times(2)).loadActiveConfigs();
+    }
+
+    @Test
+    void stopPreventsLateStartupRetryFromCreatingWorkers() throws InterruptedException {
+        AlgotradingRuntimeConfig config = config(7L, 11L, 19L, TimeframeCode.M1);
+        manager = new AlgotradingWorkerManager(runtimeConfigPort, configValidator, marketHistoryPort,
+                broker, persistence, positionSizer, signalEvaluator, indicatorRegistry, 10L);
+        CountDownLatch retryEntered = new CountDownLatch(1);
+        CountDownLatch releaseRetry = new CountDownLatch(1);
+        when(runtimeConfigPort.loadActiveConfigs())
+                .thenThrow(new ResourceAccessException("portal-api starting"))
+                .thenAnswer(invocation -> {
+                    retryEntered.countDown();
+                    releaseRetry.await(2, TimeUnit.SECONDS);
+                    return List.of(config);
+                });
+
+        manager.start();
+        org.junit.jupiter.api.Assertions.assertTrue(retryEntered.await(2, TimeUnit.SECONDS));
+
+        manager.stop();
+        releaseRetry.countDown();
+
+        Awaitility.await().during(Duration.ofMillis(100)).atMost(Duration.ofSeconds(1)).untilAsserted(() -> {
+            org.assertj.core.api.Assertions.assertThat(manager.isRunning()).isFalse();
+            verify(configValidator, never()).validate(any());
+            verify(persistence, never()).loadLatestExecutedSignalDirection(anyLong());
+        });
     }
 
     private void awaitLatestSignalLoads(int count) {

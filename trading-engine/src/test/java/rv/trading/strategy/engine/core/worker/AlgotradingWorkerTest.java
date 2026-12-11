@@ -10,6 +10,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.ta4j.core.BarSeries;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
@@ -48,6 +51,8 @@ import rv.trading.strategy.engine.persistence.entity.PositionEntity;
 import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -579,11 +584,173 @@ class AlgotradingWorkerTest {
         assertThat(context.getAllValues().get(1).lastSignalDirection()).contains(OrderSide.BUY);
     }
 
+    @Test
+    void warmUpKeepsWorkerActiveWithPendingHistoryWhenMarketHistoryThrowsResourceAccessExceptionAndCatchesUpOnTick() {
+        CandleEvent historyCandle = candle(Instant.parse("2025-01-01T09:59:00Z"),
+                BigDecimal.valueOf(99), BigDecimal.valueOf(101), BigDecimal.valueOf(98), ENTRY_PRICE);
+        when(marketHistoryPort.loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT))
+                .thenThrow(new ResourceAccessException("market-collector restarting"))
+                .thenReturn(List.of(historyCandle));
+        when(persistence.loadLatestExecutedSignalDirection(config.algotradingId()))
+                .thenReturn(Optional.empty());
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(), DirectionBitMask.empty()));
+
+        worker.warmUp();
+
+        assertThat(worker.isStopped()).isFalse();
+        assertThat(worker.isHistoryPending()).isTrue();
+        verify(runtimeConfigPort).reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ACTIVE, null);
+        verify(runtimeConfigPort, never()).reportWorkerStatus(eq(config.algotradingId()), eq(AlgotradingStatus.ERROR), any());
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:00:00Z"), ENTRY_PRICE));
+
+        assertThat(worker.isStopped()).isFalse();
+        assertThat(worker.isHistoryPending()).isFalse();
+        verify(marketHistoryPort, times(2)).loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+    }
+
+    @Test
+    void catchUpHistoryRespectsCooldownOnRepeatedTransientFailures() {
+        Instant baseTime = Instant.parse("2025-01-01T10:00:00Z");
+        MutableClock clock = new MutableClock(baseTime);
+        worker = new AlgotradingWorker(clock);
+        worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        when(marketHistoryPort.loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT))
+                .thenThrow(new ResourceAccessException("market-collector unavailable"));
+        when(persistence.loadLatestExecutedSignalDirection(config.algotradingId()))
+                .thenReturn(Optional.empty());
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(), DirectionBitMask.empty()));
+
+        worker.warmUp();
+        worker.onTick(tick(baseTime, ENTRY_PRICE));
+        clock.advance(Duration.ofSeconds(5));
+        worker.onTick(tick(baseTime.plusSeconds(5), ENTRY_PRICE));
+        clock.advance(Duration.ofSeconds(6));
+        worker.onTick(tick(baseTime.plusSeconds(11), ENTRY_PRICE));
+
+        assertThat(worker.isStopped()).isFalse();
+        assertThat(worker.isHistoryPending()).isTrue();
+        verify(marketHistoryPort, times(3)).loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+    }
+
+    @Test
+    void warmUpDoesNotThrowWhenValidationFailsAndErrorStatusReportIsUnreachable() {
+        doThrow(new IllegalStateException(FAILURE_MESSAGE)).when(configValidator).validate(config);
+        doThrow(new ResourceAccessException("portal-api unreachable"))
+                .when(runtimeConfigPort).reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ERROR, FAILURE_MESSAGE);
+
+        worker.warmUp();
+
+        assertThat(worker.isStopped()).isTrue();
+        verify(runtimeConfigPort).reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ERROR, FAILURE_MESSAGE);
+    }
+
+    @Test
+    void warmUpKeepsWorkerActiveWhenReportingStatusThrowsResourceAccessException() {
+        when(marketHistoryPort.loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT))
+                .thenReturn(List.of());
+        when(persistence.loadLatestExecutedSignalDirection(config.algotradingId()))
+                .thenReturn(Optional.empty());
+        doThrow(new ResourceAccessException("portal-api restarting"))
+                .when(runtimeConfigPort).reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ACTIVE, null);
+
+        worker.warmUp();
+
+        assertThat(worker.isStopped()).isFalse();
+        verify(runtimeConfigPort, never()).reportWorkerStatus(eq(config.algotradingId()), eq(AlgotradingStatus.ERROR), any());
+    }
+
+    @Test
+    void onCandleClosedKeepsWorkerActiveWhenAmendStopLossThrowsResourceAccessException() {
+        config = config(ExitMode.TRAILING_STOP);
+        worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        stubTrailingIndicator();
+        PositionEntity openPosition = position(PositionSide.LONG, new BigDecimal("95"));
+        OrderEntity stopOrder = Instancio.of(OrderEntity.class)
+                .set(Select.field(OrderEntity.class, "positionId"), openPosition.getId())
+                .set(Select.field(OrderEntity.class, "externalOrderId"), EXCHANGE_STOP_ORDER_ID)
+                .set(Select.field(OrderEntity.class, "stopPrice"), new BigDecimal("95"))
+                .create();
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.of(openPosition));
+        when(persistence.loadStopOrder(openPosition.getId())).thenReturn(Optional.of(stopOrder));
+        when(trailingStop.calculateStopLoss(any(BarSeries.class), eq(PositionSide.LONG), any()))
+                .thenReturn(Optional.of(new BigDecimal("98")));
+        doThrow(new ResourceAccessException("broker timeout"))
+                .when(broker).amendStopLoss(any(AmendStopLossCommand.class));
+
+        worker.onCandleClosed(candle(Instant.parse("2025-01-01T10:01:00Z"),
+                BigDecimal.valueOf(99), BigDecimal.valueOf(102), BigDecimal.valueOf(98), BigDecimal.valueOf(101)));
+
+        assertThat(worker.isStopped()).isFalse();
+        verify(runtimeConfigPort, never()).reportWorkerStatus(eq(config.algotradingId()), eq(AlgotradingStatus.ERROR), any());
+    }
+
+    @Test
+    void ensureStopLossForPositionKeepsWorkerActiveWhenBrokerThrowsHttpServerErrorException() {
+        config = config(ExitMode.HYBRID);
+        worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        stubTrailingIndicator();
+        PositionEntity openPosition = position(PositionSide.LONG, null);
+        when(persistence.loadPositionById(openPosition.getId())).thenReturn(Optional.of(openPosition));
+        when(persistence.loadStopOrder(openPosition.getId())).thenReturn(Optional.empty());
+        when(trailingStop.calculateStopLoss(any(BarSeries.class), eq(PositionSide.LONG), any()))
+                .thenReturn(Optional.of(new BigDecimal("95")));
+        when(broker.placeOrder(any()))
+                .thenThrow(new HttpServerErrorException(HttpStatus.BAD_GATEWAY, "upstream unavailable"));
+
+        worker.ensureStopLossForPosition(openPosition.getId());
+
+        assertThat(worker.isStopped()).isFalse();
+        verify(runtimeConfigPort, never()).reportWorkerStatus(eq(config.algotradingId()), eq(AlgotradingStatus.ERROR), any());
+    }
+
     private static Stream<Arguments> closeSignalDirections() {
         return Stream.of(
                 Arguments.of(SignalType.BUY_CLOSE, PositionSide.LONG, OrderSide.SELL),
                 Arguments.of(SignalType.SELL_CLOSE, PositionSide.SHORT, OrderSide.BUY)
         );
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant current;
+
+        private MutableClock(Instant current) {
+            this.current = current;
+        }
+
+        private void advance(Duration duration) {
+            current = current.plus(duration);
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return current;
+        }
     }
 
     private static SignalEvaluationResult evaluation(List<SignalType> actions, java.util.BitSet mask) {

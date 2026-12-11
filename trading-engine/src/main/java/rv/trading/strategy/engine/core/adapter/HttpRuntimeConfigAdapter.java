@@ -1,5 +1,6 @@
 package rv.trading.strategy.engine.core.adapter;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.ParameterizedTypeReference;
@@ -19,17 +20,25 @@ import java.util.Optional;
 @ConditionalOnProperty(name = "services.portal-api.enabled", havingValue = "true")
 public class HttpRuntimeConfigAdapter implements RuntimeConfigPort {
     private final RestClient portalApiRestClient;
+    private final TransientHttpRetry retry;
 
+    @Autowired
     public HttpRuntimeConfigAdapter(@Qualifier("portalApiRestClient") RestClient portalApiRestClient) {
+        this(portalApiRestClient, TransientHttpRetry.DEFAULT_BACKOFF_MILLIS);
+    }
+
+    HttpRuntimeConfigAdapter(RestClient portalApiRestClient, long retryBackoffMillis) {
         this.portalApiRestClient = portalApiRestClient;
+        this.retry = new TransientHttpRetry(TransientHttpRetry.DEFAULT_MAX_ATTEMPTS, retryBackoffMillis);
     }
 
     @Override
     public List<AlgotradingRuntimeConfig> loadActiveConfigs() {
-        List<AlgotradingRuntimeConfig> configs = portalApiRestClient.get()
+        List<AlgotradingRuntimeConfig> configs = retry.execute(() -> portalApiRestClient.get()
                 .uri(InternalApiPaths.ACTIVE_ALGOTRADINGS)
                 .retrieve()
-                .body(new ParameterizedTypeReference<>() { });
+                .body(new ParameterizedTypeReference<>() {
+                }));
         if (configs == null) {
             throw new IllegalStateException("Portal API returned an empty active algotrading response");
         }
@@ -39,10 +48,10 @@ public class HttpRuntimeConfigAdapter implements RuntimeConfigPort {
     @Override
     public Optional<AlgotradingRuntimeConfig> loadConfig(long algotradingId) {
         try {
-            AlgotradingRuntimeConfig config = portalApiRestClient.get()
+            AlgotradingRuntimeConfig config = retry.execute(() -> portalApiRestClient.get()
                     .uri(InternalApiPaths.ALGOTRADING_BY_ID, algotradingId)
                     .retrieve()
-                    .body(AlgotradingRuntimeConfig.class);
+                    .body(AlgotradingRuntimeConfig.class));
             if (config == null) {
                 throw new IllegalStateException("Portal API returned an empty algotrading response");
             }
@@ -54,10 +63,10 @@ public class HttpRuntimeConfigAdapter implements RuntimeConfigPort {
 
     @Override
     public void reportWorkerStatus(long algotradingId, AlgotradingStatus status, String errorMessage) {
-        portalApiRestClient.post()
+        retry.executeVoid(() -> portalApiRestClient.post()
                 .uri(InternalApiPaths.ALGOTRADING_STATUS, algotradingId)
                 .body(new WorkerStatusUpdateRequest(status, errorMessage))
                 .retrieve()
-                .toBodilessEntity();
+                .toBodilessEntity());
     }
 }

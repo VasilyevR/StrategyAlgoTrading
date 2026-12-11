@@ -1,8 +1,11 @@
 package rv.trading.strategy.engine.core.worker;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.event.BotControlEvent;
 import rv.trading.strategy.contracts.event.CandleEvent;
@@ -20,11 +23,17 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Slf4j
 @Component
 public class AlgotradingWorkerManager implements SmartLifecycle {
+    private static final long DEFAULT_STARTUP_RETRY_DELAY_MILLIS = 5_000L;
+
     private final ConcurrentHashMap<Long, WorkerSlot> workers = new ConcurrentHashMap<>();
+    private final AtomicReference<Thread> startupRetryThread = new AtomicReference<>();
+    private final ReentrantLock lifecycleLock = new ReentrantLock();
+    private long lifecycleGeneration;
 
     private final RuntimeConfigPort runtimeConfigPort;
 
@@ -41,9 +50,11 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
     private final SignalBitMaskEvaluator signalEvaluator;
 
     private final IndicatorRegistry indicatorRegistry;
+    private final long startupRetryDelayMillis;
 
     private volatile boolean running;
 
+    @Autowired
     public AlgotradingWorkerManager(RuntimeConfigPort runtimeConfigPort,
                                     StrategyConfigValidator configValidator,
                                     MarketHistoryPort marketHistoryPort,
@@ -52,6 +63,20 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
                                     PositionSizer positionSizer,
                                     SignalBitMaskEvaluator signalEvaluator,
                                     IndicatorRegistry indicatorRegistry) {
+        this(runtimeConfigPort, configValidator, marketHistoryPort, brokerExecutionPort,
+                persistenceService, positionSizer, signalEvaluator, indicatorRegistry,
+                DEFAULT_STARTUP_RETRY_DELAY_MILLIS);
+    }
+
+    AlgotradingWorkerManager(RuntimeConfigPort runtimeConfigPort,
+                             StrategyConfigValidator configValidator,
+                             MarketHistoryPort marketHistoryPort,
+                             BrokerExecutionPort brokerExecutionPort,
+                             WorkerPersistenceService persistenceService,
+                             PositionSizer positionSizer,
+                             SignalBitMaskEvaluator signalEvaluator,
+                             IndicatorRegistry indicatorRegistry,
+                             long startupRetryDelayMillis) {
         this.runtimeConfigPort = runtimeConfigPort;
         this.configValidator = configValidator;
         this.marketHistoryPort = marketHistoryPort;
@@ -60,6 +85,7 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         this.positionSizer = positionSizer;
         this.signalEvaluator = signalEvaluator;
         this.indicatorRegistry = indicatorRegistry;
+        this.startupRetryDelayMillis = Math.max(0L, startupRetryDelayMillis);
     }
 
     public void startWorker(AlgotradingRuntimeConfig config) {
@@ -152,17 +178,105 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
 
     @Override
     public void start() {
-        running = true;
-        for (AlgotradingRuntimeConfig config : runtimeConfigPort.loadActiveConfigs()) {
-            startWorker(config);
+        long generation;
+        lifecycleLock.lock();
+        try {
+            if (running) {
+                return;
+            }
+            running = true;
+            generation = ++lifecycleGeneration;
+        } finally {
+            lifecycleLock.unlock();
+        }
+        try {
+            if (!tryLoadActiveConfigs(generation)) {
+                scheduleStartupRetry(generation);
+            }
+        } catch (RuntimeException exception) {
+            lifecycleLock.lock();
+            try {
+                if (generation == lifecycleGeneration) {
+                    running = false;
+                }
+            } finally {
+                lifecycleLock.unlock();
+            }
+            throw exception;
         }
     }
 
     @Override
     public void stop() {
-        running = false;
-        for (Long algotradingId : List.copyOf(workers.keySet())) {
-            stopWorker(algotradingId, false);
+        lifecycleLock.lock();
+        try {
+            running = false;
+            lifecycleGeneration++;
+            Thread retryThread = startupRetryThread.getAndSet(null);
+            if (retryThread != null) {
+                retryThread.interrupt();
+            }
+            for (Long algotradingId : List.copyOf(workers.keySet())) {
+                stopWorker(algotradingId, false);
+            }
+        } finally {
+            lifecycleLock.unlock();
+        }
+    }
+
+    private boolean tryLoadActiveConfigs(long generation) {
+        try {
+            List<AlgotradingRuntimeConfig> configs = runtimeConfigPort.loadActiveConfigs();
+            lifecycleLock.lock();
+            try {
+                if (!running || generation != lifecycleGeneration) {
+                    return true;
+                }
+                for (AlgotradingRuntimeConfig config : configs) {
+                    startWorker(config);
+                }
+            } finally {
+                lifecycleLock.unlock();
+            }
+            return true;
+        } catch (ResourceAccessException | HttpServerErrorException exception) {
+            log.warn("Portal API unavailable during startup, will retry loading active configs in background: {}",
+                    exception.getMessage());
+            return false;
+        }
+    }
+
+    private void scheduleStartupRetry(long generation) {
+        lifecycleLock.lock();
+        try {
+            if (!running || generation != lifecycleGeneration) {
+                return;
+            }
+            Thread thread = Thread.ofVirtual()
+                    .name("algotrading-startup-retry")
+                    .unstarted(() -> {
+                        try {
+                            while (running && !Thread.currentThread().isInterrupted()) {
+                                if (startupRetryDelayMillis > 0L) {
+                                    Thread.sleep(startupRetryDelayMillis);
+                                }
+                                if (!running || tryLoadActiveConfigs(generation)) {
+                                    break;
+                                }
+                            }
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        } catch (RuntimeException exception) {
+                            log.error("Failed to load active configs during startup retry", exception);
+                        } finally {
+                            startupRetryThread.compareAndSet(Thread.currentThread(), null);
+                        }
+                    });
+            if (startupRetryThread.compareAndSet(null, thread)) {
+                thread.start();
+            }
+        } finally {
+            lifecycleLock.unlock();
         }
     }
 

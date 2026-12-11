@@ -1,5 +1,6 @@
 package rv.trading.strategy.engine.core.adapter;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -18,14 +19,21 @@ public class HttpMarketHistoryAdapter implements MarketHistoryPort {
     public static final String LIMIT_PARAM = "limit";
 
     private final RestClient restClient;
+    private final TransientHttpRetry retry;
 
+    @Autowired
     public HttpMarketHistoryAdapter(@Qualifier("marketCollectorRestClient") RestClient restClient) {
+        this(restClient, TransientHttpRetry.DEFAULT_BACKOFF_MILLIS);
+    }
+
+    HttpMarketHistoryAdapter(RestClient restClient, long retryBackoffMillis) {
         this.restClient = restClient;
+        this.retry = new TransientHttpRetry(TransientHttpRetry.DEFAULT_MAX_ATTEMPTS, retryBackoffMillis);
     }
 
     @Override
     public List<CandleEvent> loadRecentCandles(long instrumentPairId, TimeframeCode timeframeCode, int limit) {
-        CandleEvent[] candles = restClient.get()
+        CandleEvent[] candles = retry.execute(() -> restClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path(CANDLES_PATH)
                         .queryParam(INSTRUMENT_PAIR_ID_PARAM, instrumentPairId)
@@ -33,7 +41,7 @@ public class HttpMarketHistoryAdapter implements MarketHistoryPort {
                         .queryParam(LIMIT_PARAM, Math.max(1, limit))
                         .build())
                 .retrieve()
-                .body(CandleEvent[].class);
+                .body(CandleEvent[].class));
         return candles == null ? List.of() : Arrays.asList(candles);
     }
 }
