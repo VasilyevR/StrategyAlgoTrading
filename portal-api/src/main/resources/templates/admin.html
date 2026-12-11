@@ -74,11 +74,16 @@
         </select></label>
             <label>Contract ID<input name="externalContractId"></label><label>Primary exchange<input
                 name="primaryExchange"></label>
-            <label>Tick size<input name="tickSize" type="number" min="0" step="any" required></label><label>Step
-            size<input name="stepSize" type="number" min="0" step="any" required></label>
-            <label>Min order qty<input name="minOrderQty" type="number" min="0.00000001" step="0.00000001"></label>
-            <label>Max order qty<input name="maxOrderQty" type="number" min="0.00000001" step="0.00000001"></label>
-            <label>Min notional value<input name="minNotionalValue" type="number" min="0.00000001" step="0.00000001"></label>
+            <label>Tick size<input name="tickSize" type="number" min="0" step="any"
+                                   placeholder="Auto (from exchange)"></label><label>Step
+            size<input name="stepSize" type="number" min="0" step="any"
+                       placeholder="Auto (from exchange)"></label>
+            <label>Min order qty<input name="minOrderQty" type="number" min="0.00000001" step="0.00000001"
+                                       placeholder="Auto (from exchange)"></label>
+            <label>Max order qty<input name="maxOrderQty" type="number" min="0.00000001" step="0.00000001"
+                                       placeholder="Auto (from exchange)"></label>
+            <label>Min notional value<input name="minNotionalValue" type="number" min="0.00000001"
+                                            step="0.00000001" placeholder="Auto (from exchange)"></label>
             <label class="check-field"><input name="active" type="checkbox" value="true" checked> Active</label>
             <button class="button button-primary">Add pair</button>
         </form>
@@ -86,11 +91,16 @@
             <div class="reference-row" th:each="item : ${instrumentPairs}"><span
                     th:text="${item.symbol + ' · ' + item.marketType}"></span>
                 <span th:if="${item.minOrderQty != null}"
-                      th:text="${' · Min order qty: ' + item.minOrderQty}"></span>
+                      th:text="${' · Min order qty: ' + item.minOrderQty.stripTrailingZeros().toPlainString()}"></span>
                 <span th:if="${item.maxOrderQty != null}"
-                      th:text="${' · Max order qty: ' + item.maxOrderQty}"></span>
+                      th:text="${' · Max order qty: ' + item.maxOrderQty.stripTrailingZeros().toPlainString()}"></span>
                 <span th:if="${item.minNotionalValue != null}"
-                      th:text="${' · Min notional value: ' + item.minNotionalValue}"></span>
+                      th:text="${' · Min notional value: ' + item.minNotionalValue.stripTrailingZeros().toPlainString()}"></span>
+                <span th:text="${' · Tick size: ' + item.tickSize.stripTrailingZeros().toPlainString()}"></span>
+                <span th:text="${' · Step size: ' + item.stepSize.stripTrailingZeros().toPlainString()}"></span>
+                <form th:action="@{/admin/instrument-pairs/{id}/refresh(id=${item.id})}" method="post">
+                    <button class="button button-small" type="submit">Refresh</button>
+                </form>
                 <form th:action="@{/admin/instrument-pairs/{id}/delete(id=${item.id})}" method="post">
                     <button class="button button-small button-danger">Delete</button>
                 </form>

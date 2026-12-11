@@ -1,7 +1,6 @@
 package rv.trading.strategy.engine.core.kafka;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
@@ -13,9 +12,9 @@ import rv.trading.strategy.engine.core.worker.AlgotradingWorkerManager;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
+@Slf4j
 @Component
 public class MarketAndControlKafkaConsumer {
-    private static final Logger LOGGER = LoggerFactory.getLogger(MarketAndControlKafkaConsumer.class);
     private final AlgotradingWorkerManager workerManager;
     private final AtomicBoolean firstTickLogged = new AtomicBoolean(false);
 
@@ -28,7 +27,7 @@ public class MarketAndControlKafkaConsumer {
     public void onTick(TickEvent tick, Acknowledgment acknowledgment) {
 
         if (tick != null && firstTickLogged.compareAndSet(false, true)) {
-            LOGGER.debug("First tick received from Kafka: pairId={}, symbol={}, price={}, ts={}",
+            log.debug("First tick received from Kafka: pairId={}, symbol={}, price={}, ts={}",
                     tick.instrumentPairId(), tick.symbol(), tick.lastPrice(), tick.timestamp());
         }
 
@@ -41,7 +40,7 @@ public class MarketAndControlKafkaConsumer {
     public void onCandle(CandleEvent candle, Acknowledgment acknowledgment) {
 
         if (candle != null) {
-            LOGGER.debug("Candle received from Kafka: pairId={}, tf={}, openTime={}, close={}, closed={}",
+            log.debug("Candle received from Kafka: pairId={}, tf={}, openTime={}, close={}, closed={}",
                     candle.instrumentPairId(), candle.timeframeCode(), candle.openTime(),
                     candle.close(), candle.closed());
         }
@@ -54,7 +53,7 @@ public class MarketAndControlKafkaConsumer {
             properties = "spring.json.value.default.type=rv.trading.strategy.contracts.event.BotControlEvent")
     public void onControl(BotControlEvent event, Acknowledgment acknowledgment) {
 
-        LOGGER.debug("Control event received from Kafka: {}", event);
+        log.debug("Control event received from Kafka: {}", event);
 
         workerManager.handleControlEvent(event);
         acknowledgment.acknowledge();

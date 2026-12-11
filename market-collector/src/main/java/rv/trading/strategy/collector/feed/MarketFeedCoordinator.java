@@ -1,7 +1,6 @@
 package rv.trading.strategy.collector.feed;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
@@ -13,11 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 
+@Slf4j
 @Component
 public class MarketFeedCoordinator implements SmartLifecycle {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(MarketFeedCoordinator.class);
-
     private final MarketSubscriptionPort subscriptionPort;
     private final Map<BrokerCode, ExchangeMarketDataFeed> feeds;
     private final ReentrantLock refreshLock = new ReentrantLock();
@@ -63,7 +60,7 @@ public class MarketFeedCoordinator implements SmartLifecycle {
         for (MarketSubscription subscription : subscriptions) {
             List<MarketSubscription> brokerSubscriptions = grouped.get(subscription.brokerCode());
             if (brokerSubscriptions == null) {
-                LOGGER.warn("Skipping market subscriptions for broker {} because no feed implementation is registered",
+                log.warn("Skipping market subscriptions for broker {} because no feed implementation is registered",
                         subscription.brokerCode());
                 continue;
             }

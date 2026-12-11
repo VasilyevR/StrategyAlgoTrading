@@ -35,4 +35,10 @@ public class AdminInstrumentPairController {
         instrumentPairService.delete(id);
         return "redirect:/admin";
     }
+
+    @PostMapping("/{id}/refresh")
+    public String refresh(@PathVariable long id) {
+        instrumentPairService.refreshFromExchange(id);
+        return "redirect:/admin";
+    }
 }

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.WorkerStatusUpdateRequest;
@@ -31,12 +32,12 @@ public class InternalAlgotradingController {
     }
 
     @GetMapping(InternalApiPaths.ALGOTRADING_BY_ID)
-    public AlgotradingRuntimeConfig get(@PathVariable(InternalApiPaths.ID_PATH_PARAM) @Positive long id) {
+    public AlgotradingRuntimeConfig get(@PathVariable(InternalApiParams.ID_PATH_PARAM) @Positive long id) {
         return algotradingService.runtimeConfig(id);
     }
 
     @PostMapping(InternalApiPaths.ALGOTRADING_STATUS)
-    public ResponseEntity<Void> updateStatus(@PathVariable(InternalApiPaths.ID_PATH_PARAM) @Positive long id,
+    public ResponseEntity<Void> updateStatus(@PathVariable(InternalApiParams.ID_PATH_PARAM) @Positive long id,
                                              @Valid @RequestBody WorkerStatusUpdateRequest request) {
         algotradingService.updateWorkerStatus(id, request.status(), request.errorMessage());
         return ResponseEntity.noContent().build();

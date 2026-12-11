@@ -1,5 +1,6 @@
 package rv.trading.strategy.portal.event;
 
+import lombok.extern.slf4j.Slf4j;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -11,9 +12,9 @@ import rv.trading.strategy.contracts.event.KafkaTopics;
 
 import java.time.Instant;
 
+@Slf4j
 @Component
 public class BotControlEventListener {
-    private static final Logger LOGGER = LoggerFactory.getLogger(BotControlEventListener.class);
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
     public BotControlEventListener(KafkaTemplate<String, Object> kafkaTemplate) {
@@ -26,7 +27,7 @@ public class BotControlEventListener {
         kafkaTemplate.send(KafkaTopics.BOT_CONTROL, Long.toString(event.algotradingId()), message)
                 .whenComplete((result, exception) -> {
                     if (exception != null) {
-                        LOGGER.error("Failed to publish bot control event for algotradingId={}",
+                        log.error("Failed to publish bot control event for algotradingId={}",
                                 event.algotradingId(), exception);
                     }
                 });

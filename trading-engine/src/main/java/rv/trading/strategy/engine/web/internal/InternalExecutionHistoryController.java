@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.engine.service.ExecutionHistoryCleanupService;
 
@@ -22,7 +23,7 @@ public class InternalExecutionHistoryController {
 
     @DeleteMapping(InternalApiPaths.ALGOTRADING_EXECUTION_HISTORY)
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteExecutionHistory(@PathVariable(InternalApiPaths.ID_PATH_PARAM) @Positive long algotradingId) {
+    public void deleteExecutionHistory(@PathVariable(InternalApiParams.ID_PATH_PARAM) @Positive long algotradingId) {
         cleanupService.deleteByAlgotradingId(algotradingId);
     }
 }

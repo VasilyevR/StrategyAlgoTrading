@@ -9,6 +9,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 import rv.trading.strategy.contracts.InternalApiHeaders;
+import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.WorkerStatusUpdateRequest;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
@@ -68,6 +69,7 @@ class InternalAlgotradingControllerTest {
     }
 
     private static String statusPath() {
-        return InternalApiPaths.ALGOTRADING_STATUS.replace("{id}", Long.toString(ALGOTRADING_ID));
+        return InternalApiPaths.ALGOTRADING_STATUS.replace(
+                "{" + InternalApiParams.ID_PATH_PARAM + "}", Long.toString(ALGOTRADING_ID));
     }
 }

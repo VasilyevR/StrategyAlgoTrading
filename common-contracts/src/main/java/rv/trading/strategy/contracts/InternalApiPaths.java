@@ -12,12 +12,7 @@ public final class InternalApiPaths {
     public static final String POSITIONS = INTERNAL + "/positions";
     public static final String ORDERS = INTERNAL + "/orders";
     public static final String SIGNALS = INTERNAL + "/signals";
-    public static final String ID_PATH_PARAM = "id";
-    public static final String BROKER_CLIENT_IDS_PARAM = "brokerClientIds";
-    public static final String ALGOTRADING_ID_PARAM = "algotradingId";
-    public static final String STATUS_PARAM = "status";
-    public static final String PAGE_PARAM = "page";
-    public static final String SIZE_PARAM = "size";
+    public static final String INSTRUMENT_METADATA = INTERNAL + "/instrument-metadata";
 
     private InternalApiPaths() {
     }

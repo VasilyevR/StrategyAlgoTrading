@@ -1,7 +1,6 @@
 package rv.trading.strategy.portal.service;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,16 +11,16 @@ import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.contracts.dto.internal.PositionView;
 import rv.trading.strategy.contracts.dto.internal.SignalView;
 import rv.trading.strategy.contracts.enums.PositionStatus;
+import rv.trading.strategy.portal.client.TradingEngineClient;
 import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 
 import java.util.List;
 
+@Slf4j
 @Service
 @Transactional(readOnly = true)
 public class TradingEngineDashboardService {
-    private static final Logger logger = LoggerFactory.getLogger(TradingEngineDashboardService.class);
-
     private final TradingEngineClient tradingEngineClient;
 
     private final BrokerClientRepository brokerClientRepository;
@@ -77,7 +76,7 @@ public class TradingEngineDashboardService {
         try {
             return new Result<>(tradingEngineClient.positions(clientIds, status), false);
         } catch (RestClientException exception) {
-            logger.warn("Trading engine is unavailable while fetching positions", exception);
+            log.warn("Trading engine is unavailable while fetching positions", exception);
             return new Result<>(List.of(), true);
         }
     }
@@ -89,7 +88,7 @@ public class TradingEngineDashboardService {
         try {
             return new Result<>(tradingEngineClient.orders(clientIds, page, size), false);
         } catch (RestClientException exception) {
-            logger.warn("Trading engine is unavailable while fetching orders", exception);
+            log.warn("Trading engine is unavailable while fetching orders", exception);
             return new Result<>(emptyPage(page, size), true);
         }
     }
@@ -98,7 +97,7 @@ public class TradingEngineDashboardService {
         try {
             return new Result<>(tradingEngineClient.signals(algotradingId, page, size), false);
         } catch (RestClientException exception) {
-            logger.warn("Trading engine is unavailable while fetching signals", exception);
+            log.warn("Trading engine is unavailable while fetching signals", exception);
             return new Result<>(emptyPage(page, size), true);
         }
     }

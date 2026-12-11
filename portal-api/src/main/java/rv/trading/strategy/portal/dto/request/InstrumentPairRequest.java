@@ -7,14 +7,15 @@ import rv.trading.strategy.contracts.enums.InstrumentMarketType;
 
 import java.math.BigDecimal;
 
-public record InstrumentPairRequest(@Positive long brokerId, @Positive long baseInstrumentId,
+public record InstrumentPairRequest(@Positive long brokerId,
+                                    @Positive long baseInstrumentId,
                                     @Positive long quoteInstrumentId,
                                     @NotNull @Size(max = 64) String symbol,
                                     @NotNull InstrumentMarketType marketType,
                                     @Size(max = 64) String externalContractId,
                                     @Size(max = 32) String primaryExchange,
-                                    @NotNull @Positive BigDecimal tickSize,
-                                    @NotNull @Positive BigDecimal stepSize,
+                                    @Positive BigDecimal tickSize,
+                                    @Positive BigDecimal stepSize,
                                     @Positive BigDecimal minOrderQty,
                                     @Positive BigDecimal maxOrderQty,
                                     @Positive BigDecimal minNotionalValue,

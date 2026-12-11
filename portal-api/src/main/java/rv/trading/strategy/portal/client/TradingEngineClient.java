@@ -1,10 +1,11 @@
-package rv.trading.strategy.portal.service;
+package rv.trading.strategy.portal.client;
 
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.DeleteExchange;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
+import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
@@ -18,21 +19,21 @@ import java.util.List;
 public interface TradingEngineClient {
 
     @DeleteExchange(InternalApiPaths.ALGOTRADING_EXECUTION_HISTORY)
-    void deleteExecutionHistory(@PathVariable(InternalApiPaths.ID_PATH_PARAM) long algotradingId);
+    void deleteExecutionHistory(@PathVariable(InternalApiParams.ID_PATH_PARAM) long algotradingId);
 
     @GetExchange(InternalApiPaths.POSITIONS)
-    List<PositionView> positions(@RequestParam(InternalApiPaths.BROKER_CLIENT_IDS_PARAM) List<Long> brokerClientIds,
-                                 @RequestParam(value = InternalApiPaths.STATUS_PARAM, required = false)
+    List<PositionView> positions(@RequestParam(InternalApiParams.BROKER_CLIENT_IDS_PARAM) List<Long> brokerClientIds,
+                                 @RequestParam(value = InternalApiParams.STATUS_PARAM, required = false)
                                  PositionStatus status);
 
     @GetExchange(InternalApiPaths.ORDERS)
-    PageResponse<OrderView> orders(@RequestParam(InternalApiPaths.BROKER_CLIENT_IDS_PARAM)
+    PageResponse<OrderView> orders(@RequestParam(InternalApiParams.BROKER_CLIENT_IDS_PARAM)
                                    List<Long> brokerClientIds,
-                                   @RequestParam(InternalApiPaths.PAGE_PARAM) int page,
-                                   @RequestParam(InternalApiPaths.SIZE_PARAM) int size);
+                                    @RequestParam(InternalApiParams.PAGE_PARAM) int page,
+                                    @RequestParam(InternalApiParams.SIZE_PARAM) int size);
 
     @GetExchange(InternalApiPaths.SIGNALS)
-    PageResponse<SignalView> signals(@RequestParam(InternalApiPaths.ALGOTRADING_ID_PARAM) long algotradingId,
-                                     @RequestParam(InternalApiPaths.PAGE_PARAM) int page,
-                                     @RequestParam(InternalApiPaths.SIZE_PARAM) int size);
+    PageResponse<SignalView> signals(@RequestParam(InternalApiParams.ALGOTRADING_ID_PARAM) long algotradingId,
+                                     @RequestParam(InternalApiParams.PAGE_PARAM) int page,
+                                     @RequestParam(InternalApiParams.SIZE_PARAM) int size);
 }

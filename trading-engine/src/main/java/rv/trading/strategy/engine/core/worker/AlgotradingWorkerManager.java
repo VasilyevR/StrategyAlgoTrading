@@ -1,7 +1,6 @@
 package rv.trading.strategy.engine.core.worker;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -22,11 +21,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicReference;
 
+@Slf4j
 @Component
 public class AlgotradingWorkerManager implements SmartLifecycle {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(AlgotradingWorkerManager.class);
-
     private final ConcurrentHashMap<Long, WorkerSlot> workers = new ConcurrentHashMap<>();
 
     private final RuntimeConfigPort runtimeConfigPort;
@@ -73,7 +70,7 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         AtomicReference<WorkerSlot> newSlot = new AtomicReference<>();
         workers.compute(config.algotradingId(), (algotradingId, existing) -> {
             if (existing != null && !existing.closed && !existing.worker.isStopped()) {
-                LOGGER.debug("Worker already active: algotradingId={}", algotradingId);
+                log.debug("Worker already active: algotradingId={}", algotradingId);
                 return existing;
             }
             if (existing != null) {

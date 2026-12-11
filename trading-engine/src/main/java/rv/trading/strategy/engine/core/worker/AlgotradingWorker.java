@@ -1,6 +1,7 @@
 package rv.trading.strategy.engine.core.worker;
 
 import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -46,6 +47,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 
+@Slf4j
 public class AlgotradingWorker {
     public static final String MARKET_CLIENT_ORDER_PREFIX = "AT-MARKET-";
     public static final String STOP_CLIENT_ORDER_PREFIX = "AT-STOP-";
@@ -70,7 +72,6 @@ public class AlgotradingWorker {
     private boolean historyCatchUpAttempted;
     @Getter
     private volatile boolean stopped;
-    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(AlgotradingWorker.class);
     private static final long TICK_LOG_INTERVAL_SECONDS = 15L;
     private Instant lastTickLogAt = Instant.EPOCH;
 
@@ -112,7 +113,7 @@ public class AlgotradingWorker {
             historyPending = candles.isEmpty();
             historyCatchUpAttempted = false;
 
-            LOGGER.debug("Worker warmed up: algotradingId={}, symbol={}, tf={}, loadedCandles={}, barsInSeries={}, lastDirection={}",
+            log.debug("Worker warmed up: algotradingId={}, symbol={}, tf={}, loadedCandles={}, barsInSeries={}, lastDirection={}",
                     config.algotradingId(), config.symbol(), config.timeframeCode(),
                     candles.size(), barSeriesBuffer.series().getBarCount(), lastSignalDirection.orElse(null));
 
@@ -146,7 +147,7 @@ public class AlgotradingWorker {
             Instant now = Instant.now();
             if (now.isAfter(lastTickLogAt.plusSeconds(TICK_LOG_INTERVAL_SECONDS))) {
                 lastTickLogAt = now;
-                LOGGER.debug("Tick heartbeat: algotradingId={}, price={}, bars={}, snapshot={}, actions={}",
+                log.debug("Tick heartbeat: algotradingId={}, price={}, bars={}, snapshot={}, actions={}",
                         config.algotradingId(), tick.lastPrice(), barSeriesBuffer.series().getBarCount(),
                         evaluation.indicatorSnapshot(), evaluation.actions());
             }
@@ -194,7 +195,7 @@ public class AlgotradingWorker {
                 }
             } catch (ResourceAccessException | HttpServerErrorException exception) {
                 persistenceService.updateSignalStatus(signal, SignalStatus.FAILED, exception.getMessage());
-                LOGGER.warn("Transient broker I/O error during signal execution, keeping worker ACTIVE: algotradingId={}, signalId={}, error={}",
+                log.warn("Transient broker I/O error during signal execution, keeping worker ACTIVE: algotradingId={}, signalId={}, error={}",
                         config.algotradingId(), signal.getId(), exception.getMessage());
             } catch (OrderSizingException exception) {
                 if (exception.isInsufficientFunds()) {
@@ -204,7 +205,7 @@ public class AlgotradingWorker {
                             || evaluation.actions().get(0) == SignalType.SELL_OPEN);
                     SignalStatus nextStatus = isPureEntry ? SignalStatus.IGNORED : SignalStatus.EXECUTED;
                     persistenceService.updateSignalStatus(signal, nextStatus, exception.getMessage());
-                    LOGGER.warn("Entry skipped due to insufficient funds, keeping worker ACTIVE: algotradingId={}, signalId={}, reason={}",
+                    log.warn("Entry skipped due to insufficient funds, keeping worker ACTIVE: algotradingId={}, signalId={}, reason={}",
                             config.algotradingId(), signal.getId(), exception.getMessage());
                 } else {
                     persistenceService.updateSignalStatus(signal, SignalStatus.FAILED, exception.getMessage());
@@ -229,7 +230,7 @@ public class AlgotradingWorker {
             }
             barSeriesBuffer.applyCandle(candle);
 
-            LOGGER.debug("Candle closed: algotradingId={}, openTime={}, close={}, bars={}, lastDirection={}",
+            log.debug("Candle closed: algotradingId={}, openTime={}, close={}, bars={}, lastDirection={}",
                     config.algotradingId(), candle.openTime(), candle.close(),
                     barSeriesBuffer.series().getBarCount(),
                     lastSignalDirection.orElse(null));
@@ -270,7 +271,7 @@ public class AlgotradingWorker {
                 persistenceService.saveOrder(order);
             }
         } catch (ResourceAccessException | HttpServerErrorException exception) {
-            LOGGER.warn("Transient broker I/O error on candle close, keeping worker ACTIVE: algotradingId={}, error={}",
+            log.warn("Transient broker I/O error on candle close, keeping worker ACTIVE: algotradingId={}, error={}",
                     config.algotradingId(), exception.getMessage());
         } catch (RuntimeException exception) {
             stopWithError(exception.getMessage());
@@ -409,7 +410,7 @@ public class AlgotradingWorker {
                 TimeInForce.GTC, position.getQuantity(), null, null, true);
         OrderExecutionReceipt receipt = brokerExecutionPort.placeOrder(command);
 
-        LOGGER.info("Broker order result: algotradingId={}, side={}, type={}, qty={}, status={}, orderId={}, avgPrice={}, rejectReason={}",
+        log.info("Broker order result: algotradingId={}, side={}, type={}, qty={}, status={}, orderId={}, avgPrice={}, rejectReason={}",
                 config.algotradingId(), command.side(), command.orderType(), command.quantity(),
                 receipt.status(), receipt.exchangeOrderId(), receipt.avgFillPrice(), receipt.rejectReason());
 
@@ -473,7 +474,7 @@ public class AlgotradingWorker {
                 TimeInForce.GTC, quantity, null, null, false);
         OrderExecutionReceipt receipt = brokerExecutionPort.placeOrder(command);
 
-        LOGGER.info("Broker order result: algotradingId={}, side={}, type={}, qty={}, status={}, orderId={}, avgPrice={}, rejectReason={}",
+        log.info("Broker order result: algotradingId={}, side={}, type={}, qty={}, status={}, orderId={}, avgPrice={}, rejectReason={}",
                 config.algotradingId(), command.side(), command.orderType(), command.quantity(),
                 receipt.status(), receipt.exchangeOrderId(), receipt.avgFillPrice(), receipt.rejectReason());
 

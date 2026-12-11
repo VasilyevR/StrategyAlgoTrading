@@ -3,6 +3,7 @@ package rv.trading.strategy.collector.feed.bybit;
 public final class BybitConstants {
 
     public static final String REST_KLINE_PATH = "/v5/market/kline";
+    public static final String REST_INSTRUMENTS_INFO_PATH = "/v5/market/instruments-info";
     public static final String SPOT_CATEGORY = "spot";
     public static final String LINEAR_CATEGORY = "linear";
 
@@ -13,6 +14,15 @@ public final class BybitConstants {
     public static final String RET_CODE_KEY = "retCode";
     public static final String RESULT_KEY = "result";
     public static final String LIST_KEY = "list";
+    public static final String PRICE_FILTER_KEY = "priceFilter";
+    public static final String LOT_SIZE_FILTER_KEY = "lotSizeFilter";
+    public static final String TICK_SIZE_KEY = "tickSize";
+    public static final String QTY_STEP_KEY = "qtyStep";
+    public static final String BASE_PRECISION_KEY = "basePrecision";
+    public static final String MIN_ORDER_QTY_KEY = "minOrderQty";
+    public static final String MAX_ORDER_QTY_KEY = "maxOrderQty";
+    public static final String MIN_NOTIONAL_VALUE_KEY = "minNotionalValue";
+    public static final String MIN_ORDER_AMT_KEY = "minOrderAmt";
     public static final String SYMBOL_KEY = "symbol";
     public static final String TIMESTAMP_KEY = "ts";
     public static final String LAST_PRICE_KEY = "lastPrice";

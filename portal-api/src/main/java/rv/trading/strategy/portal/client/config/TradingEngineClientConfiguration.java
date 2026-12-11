@@ -1,4 +1,4 @@
-package rv.trading.strategy.portal.service;
+package rv.trading.strategy.portal.client.config;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,6 +9,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
 import rv.trading.strategy.contracts.InternalApiHeaders;
+import rv.trading.strategy.portal.client.TradingEngineClient;
 
 import java.time.Duration;
 

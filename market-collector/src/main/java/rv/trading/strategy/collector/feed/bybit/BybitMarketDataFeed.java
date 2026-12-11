@@ -1,7 +1,6 @@
 package rv.trading.strategy.collector.feed.bybit;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -42,10 +41,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Component
 public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(BybitMarketDataFeed.class);
     private static final int RECONNECT_BACKFILL_LIMIT = 5;
 
     private final BybitKlineRestClient klineRestClient;
@@ -256,7 +254,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
                         candleStorageService.upsertCandle(candle);
                     }
                 } catch (RuntimeException exception) {
-                    LOGGER.warn("Bybit historical kline backfill failed for {} {} {}",
+                    log.warn("Bybit historical kline backfill failed for {} {} {}",
                             subscription.symbol(), subscription.marketCategory(), timeframeCode,
                             exception);
                 }
@@ -288,7 +286,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
                         }
                     }
                 } catch (RuntimeException exception) {
-                    LOGGER.warn("Bybit reconnect backfill failed for {} {} {}: {}",
+                    log.warn("Bybit reconnect backfill failed for {} {} {}: {}",
                             subscription.symbol(), subscription.marketCategory(), timeframeCode,
                             exception.getMessage());
                 }
@@ -328,7 +326,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
                 Thread.currentThread().interrupt();
                 return;
             } catch (RuntimeException exception) {
-                LOGGER.warn("Bybit public WebSocket connection failed for {}: {}",
+                log.warn("Bybit public WebSocket connection failed for {}: {}",
                         category, exception.getMessage());
                 if (!running) {
                     return;
@@ -358,7 +356,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
                 Thread.currentThread().interrupt();
                 return;
             } catch (RuntimeException exception) {
-                LOGGER.debug("Bybit heartbeat send failed for {}", category, exception);
+                log.debug("Bybit heartbeat send failed for {}", category, exception);
                 return;
             }
         }
@@ -392,7 +390,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
             webSocket.request(Long.MAX_VALUE);
             subscribe(webSocket);
             if (!initialConnect.getAndSet(false)) {
-                LOGGER.info("Bybit public WebSocket reconnected for {}, running gap recovery", category);
+                log.info("Bybit public WebSocket reconnected for {}, running gap recovery", category);
                 executor.execute(() -> backfillCategoryOnReconnect(category));
             }
         }
@@ -416,10 +414,10 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
                 return;
             }
             if (error instanceof IOException) {
-                LOGGER.warn("Bybit public WebSocket disconnected for {} ({}), reconnecting...",
+                log.warn("Bybit public WebSocket disconnected for {} ({}), reconnecting...",
                         category, error.getMessage());
             } else {
-                LOGGER.warn("Bybit public WebSocket error for {}", category, error);
+                log.warn("Bybit public WebSocket error for {}", category, error);
             }
         }
 
@@ -446,7 +444,7 @@ public class BybitMarketDataFeed implements ExchangeMarketDataFeed {
                     processKline(topic, message.path(BybitConstants.DATA_KEY));
                 }
             } catch (RuntimeException exception) {
-                LOGGER.debug("Ignoring malformed Bybit WebSocket message", exception);
+                log.debug("Ignoring malformed Bybit WebSocket message", exception);
             }
         }
 

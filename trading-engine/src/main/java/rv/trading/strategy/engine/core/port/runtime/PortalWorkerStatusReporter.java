@@ -1,7 +1,6 @@
 package rv.trading.strategy.engine.core.port.runtime;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -9,10 +8,8 @@ import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.WorkerStatusUpdateRequest;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 
+@Slf4j
 final class PortalWorkerStatusReporter {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(PortalWorkerStatusReporter.class);
-
     private final ObjectProvider<RestClient> portalApiRestClientProvider;
 
     PortalWorkerStatusReporter(ObjectProvider<RestClient> portalApiRestClientProvider) {
@@ -25,7 +22,7 @@ final class PortalWorkerStatusReporter {
         }
         RestClient restClient = portalApiRestClientProvider.getIfAvailable();
         if (restClient == null) {
-            LOGGER.warn("Portal API client is unavailable; worker status was not reported: algotradingId={}, status={}",
+            log.warn("Portal API client is unavailable; worker status was not reported: algotradingId={}, status={}",
                     algotradingId, status);
             return;
         }
@@ -36,7 +33,7 @@ final class PortalWorkerStatusReporter {
                     .retrieve()
                     .toBodilessEntity();
         } catch (RestClientException exception) {
-            LOGGER.warn("Failed to report worker status to Portal API: algotradingId={}, status={}, error={}",
+            log.warn("Failed to report worker status to Portal API: algotradingId={}, status={}, error={}",
                     algotradingId, status, exception.getMessage());
         }
     }

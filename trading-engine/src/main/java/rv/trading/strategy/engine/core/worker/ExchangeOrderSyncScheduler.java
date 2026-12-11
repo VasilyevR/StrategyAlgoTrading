@@ -1,7 +1,6 @@
 package rv.trading.strategy.engine.core.worker;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -20,11 +19,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
 
+@Slf4j
 @Component
 public class ExchangeOrderSyncScheduler {
-
-    private static final Logger LOGGER = LoggerFactory.getLogger(ExchangeOrderSyncScheduler.class);
-
     private final WorkerPersistenceService persistenceService;
     private final BrokerExecutionPort brokerExecutionPort;
     private final RuntimeConfigPort runtimeConfigPort;
@@ -60,7 +57,7 @@ public class ExchangeOrderSyncScheduler {
                 }
                 applyReceipt(order, receiptOpt.get(), symbol);
             } catch (RuntimeException exception) {
-                LOGGER.debug("Order sync skipped for orderId={}: {}",
+                log.debug("Order sync skipped for orderId={}: {}",
                         order.getExternalOrderId(), exception.getMessage());
             }
         }
@@ -131,7 +128,7 @@ public class ExchangeOrderSyncScheduler {
                 : position.getTotalCommission();
         position.setTotalCommission(prevCommission.add(fee));
         persistenceService.savePosition(position);
-        LOGGER.info("Position closed by exchange order: positionId={}, side={}, exitPrice={}, realizedPnl={}",
+        log.info("Position closed by exchange order: positionId={}, side={}, exitPrice={}, realizedPnl={}",
                 position.getId(), position.getSide(), exitPrice, realizedPnl);
     }
 
