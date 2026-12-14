@@ -36,7 +36,9 @@ import rv.trading.strategy.engine.core.indicator.DirectionBitMask;
 import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
 import rv.trading.strategy.engine.core.indicator.TrailingStopIndicator;
 import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
+import rv.trading.strategy.engine.core.port.execution.BrokerErrorReason;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
+import rv.trading.strategy.engine.core.port.execution.BrokerExecutionException;
 import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
 import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
 import rv.trading.strategy.engine.core.port.history.MarketHistoryPort;
@@ -46,6 +48,7 @@ import rv.trading.strategy.engine.core.signal.SignalEvaluationContext;
 import rv.trading.strategy.engine.core.signal.SignalEvaluationResult;
 import rv.trading.strategy.engine.core.signal.StrategyConfigValidator;
 import rv.trading.strategy.engine.core.sizing.PositionSizer;
+import rv.trading.strategy.engine.core.validation.TradingEngineBusinessError;
 import rv.trading.strategy.engine.persistence.entity.OrderEntity;
 import rv.trading.strategy.engine.persistence.entity.PositionEntity;
 import rv.trading.strategy.engine.persistence.entity.SignalEntity;
@@ -753,6 +756,37 @@ class AlgotradingWorkerTest {
 
         assertThat(worker.isLeveragePending()).isFalse();
         verify(broker, times(2)).setLeverage(config.brokerClientId(), config.instrumentPairId(), config.symbol(), 1);
+    }
+
+    @Test
+    void warmUpTranslatesPortfolioMarginBrokerExceptionToDomainError() {
+        AlgotradingRuntimeConfig leveragedConfig = Instancio.of(AlgotradingRuntimeConfig.class)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "algotradingId"), config.algotradingId())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "brokerClientId"), config.brokerClientId())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "instrumentPairId"), config.instrumentPairId())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "symbol"), config.symbol())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "timeframeCode"), config.timeframeCode())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "directionMode"), config.directionMode())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "sizingMode"), config.sizingMode())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "orderVolume"), config.orderVolume())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 5)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), config.indicators())
+                .create();
+        worker.initialize(leveragedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        doThrow(new BrokerExecutionException(
+                BrokerErrorReason.PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED, "SET_LEVERAGE failed: pm mode"))
+                .when(broker).setLeverage(leveragedConfig.brokerClientId(), leveragedConfig.instrumentPairId(),
+                        leveragedConfig.symbol(), 5);
+
+        worker.warmUp();
+
+        assertThat(worker.isStopped()).isTrue();
+        verify(runtimeConfigPort).reportWorkerStatus(
+                leveragedConfig.algotradingId(),
+                AlgotradingStatus.ERROR,
+                TradingEngineBusinessError.PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED.messageTemplate().formatted(5));
     }
 
     private static Stream<Arguments> closeSignalDirections() {

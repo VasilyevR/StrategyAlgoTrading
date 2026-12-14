@@ -1,5 +1,6 @@
 package rv.trading.strategy.engine.broker.bybit;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -10,6 +11,8 @@ import rv.trading.strategy.engine.broker.BrokerTradingAdapter;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
 import rv.trading.strategy.engine.config.TradingEngineProperties;
 import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
+import rv.trading.strategy.engine.core.port.execution.BrokerErrorReason;
+import rv.trading.strategy.engine.core.port.execution.BrokerExecutionException;
 import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
 import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
@@ -18,13 +21,15 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
+import java.util.Locale;
 import java.util.Optional;
 
-import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.INSUFFICIENT_FUNDS_RET_CODES;
-import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.LEVERAGE_NOT_MODIFIED_RET_CODE;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.LINEAR;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.UNIFIED;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.USDT;
+import static rv.trading.strategy.engine.broker.bybit.BybitErrorCodes.INSUFFICIENT_FUNDS_RET_CODES;
+import static rv.trading.strategy.engine.broker.bybit.BybitErrorCodes.LEVERAGE_NOT_MODIFIED_RET_CODE;
+import static rv.trading.strategy.engine.broker.bybit.BybitErrorCodes.PORTFOLIO_MARGIN_LEVERAGE_RET_CODE;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.EMPTY_BYBIT_RESPONSE;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.EMPTY_ENDPOINT_RESPONSE_SUFFIX;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.ENDPOINT_FAILURE_SEPARATOR;
@@ -43,6 +48,7 @@ import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.RES
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TOTAL_AVAILABLE_BALANCE_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.WALLET_BALANCE_KEY;
 
+@Slf4j
 @Component
 public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
 
@@ -171,8 +177,19 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
         }
         int responseCode = response.path(RET_CODE_KEY).asInt(-1);
         if (responseCode != 0 && responseCode != LEVERAGE_NOT_MODIFIED_RET_CODE) {
+            String retMsg = response.path(RET_MSG_KEY).asString("");
+            if (isPortfolioMarginLeverageRejection(responseCode, retMsg)) {
+                if (leverage <= 1) {
+                    log.warn("Bybit account is in Portfolio Margin mode; skipping 1x leverage update for symbol={} (retCode={}, retMsg={})",
+                            symbol, responseCode, retMsg);
+                    return;
+                }
+                throw new BrokerExecutionException(
+                        BrokerErrorReason.PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED,
+                        BybitV5Endpoint.SET_LEVERAGE + ENDPOINT_FAILURE_SEPARATOR + retMsg);
+            }
             throw new IllegalStateException(BybitV5Endpoint.SET_LEVERAGE + ENDPOINT_FAILURE_SEPARATOR
-                    + response.path(RET_MSG_KEY).asString());
+                    + retMsg);
         }
     }
 
@@ -245,6 +262,17 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
             Thread.currentThread().interrupt();
             return false;
         }
+    }
+
+    private static boolean isPortfolioMarginLeverageRejection(int responseCode, String retMsg) {
+        if (responseCode == PORTFOLIO_MARGIN_LEVERAGE_RET_CODE) {
+            return true;
+        }
+        if (retMsg == null) {
+            return false;
+        }
+        String normalized = retMsg.toLowerCase(Locale.ROOT);
+        return normalized.contains("pm mode") || normalized.contains("portfolio margin");
     }
 
     private static boolean isTerminal(OrderStatus status) {

@@ -20,6 +20,8 @@ import rv.trading.strategy.contracts.enums.TimeInForce;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
 import rv.trading.strategy.engine.config.TradingEngineProperties;
 import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
+import rv.trading.strategy.engine.core.port.execution.BrokerErrorReason;
+import rv.trading.strategy.engine.core.port.execution.BrokerExecutionException;
 import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
 import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
@@ -319,7 +321,7 @@ class BybitBrokerExecutionAdapterTest {
 
         demoServer.resetAll();
         demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.SET_LEVERAGE.path()))
-                .willReturn(jsonResponse(exchangeResponse(BybitApiValues.LEVERAGE_NOT_MODIFIED_RET_CODE, "leverage not modified"))));
+                .willReturn(jsonResponse(exchangeResponse(BybitErrorCodes.LEVERAGE_NOT_MODIFIED_RET_CODE, "leverage not modified"))));
 
         adapter.setLeverage(credentials(true), SYMBOL, 5);
     }
@@ -345,6 +347,37 @@ class BybitBrokerExecutionAdapterTest {
         assertThatThrownBy(() -> adapter.setLeverage(credentials(true), SYMBOL, 5))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("invalid leverage");
+    }
+
+    @Test
+    void skipsSetLeverageForOneXWhenPortfolioMarginModeIsActive() {
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.SET_LEVERAGE.path()))
+                .willReturn(jsonResponse(exchangeResponse(
+                        BybitErrorCodes.PORTFOLIO_MARGIN_LEVERAGE_RET_CODE, "pm mode cannot set leverage"))));
+
+        adapter.setLeverage(credentials(true), SYMBOL, 1);
+
+        demoServer.resetAll();
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.SET_LEVERAGE.path()))
+                .willReturn(jsonResponse(exchangeResponse(EXCHANGE_ERROR_CODE, "pm mode cannot set leverage"))));
+
+        adapter.setLeverage(credentials(true), SYMBOL, 1);
+    }
+
+    @Test
+    void throwsBrokerExecutionExceptionWhenPortfolioMarginRejectsLeverageAboveOneX() {
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.SET_LEVERAGE.path()))
+                .willReturn(jsonResponse(exchangeResponse(
+                        BybitErrorCodes.PORTFOLIO_MARGIN_LEVERAGE_RET_CODE, "pm mode cannot set leverage"))));
+
+        assertThatThrownBy(() -> adapter.setLeverage(credentials(true), SYMBOL, 5))
+                .isInstanceOf(BrokerExecutionException.class)
+                .satisfies(throwable -> {
+                    BrokerExecutionException exception = (BrokerExecutionException) throwable;
+                    assertThat(exception.getReason())
+                            .isEqualTo(BrokerErrorReason.PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED);
+                })
+                .hasMessageContaining("pm mode cannot set leverage");
     }
 
     private static void assertSignature(LoggedRequest request, String payload) {

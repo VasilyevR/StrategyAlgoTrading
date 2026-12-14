@@ -13,9 +13,12 @@ import rv.trading.strategy.contracts.enums.SignalStatus;
 import rv.trading.strategy.contracts.enums.SignalType;
 import rv.trading.strategy.contracts.event.CandleEvent;
 import rv.trading.strategy.contracts.event.TickEvent;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.engine.core.indicator.DirectionBitMask;
 import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
+import rv.trading.strategy.engine.core.port.execution.BrokerErrorReason;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
+import rv.trading.strategy.engine.core.port.execution.BrokerExecutionException;
 import rv.trading.strategy.engine.core.port.history.MarketHistoryPort;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
 import rv.trading.strategy.engine.core.signal.SignalBitMaskEvaluator;
@@ -24,6 +27,7 @@ import rv.trading.strategy.engine.core.signal.SignalEvaluationResult;
 import rv.trading.strategy.engine.core.signal.StrategyConfigValidator;
 import rv.trading.strategy.engine.core.sizing.OrderSizingException;
 import rv.trading.strategy.engine.core.sizing.PositionSizer;
+import rv.trading.strategy.engine.core.validation.TradingEngineBusinessError;
 import rv.trading.strategy.engine.persistence.entity.PositionEntity;
 import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 
@@ -203,8 +207,7 @@ public class AlgotradingWorker {
             try {
                 for (SignalType action : evaluation.actions()) {
                     if (leveragePending && (action == SignalType.BUY_OPEN || action == SignalType.SELL_OPEN)) {
-                        brokerExecutionPort.setLeverage(
-                                config.brokerClientId(), config.instrumentPairId(), config.symbol(), effectiveLeverage());
+                        setLeverageWithDomainTranslation(effectiveLeverage());
                         leveragePending = false;
                     }
                     orderExecutor.executeAction(action, tick.lastPrice(), signal);
@@ -333,13 +336,26 @@ public class AlgotradingWorker {
     private void syncLeverage() {
         int leverage = effectiveLeverage();
         try {
-            brokerExecutionPort.setLeverage(
-                    config.brokerClientId(), config.instrumentPairId(), config.symbol(), leverage);
+            setLeverageWithDomainTranslation(leverage);
             leveragePending = false;
         } catch (ResourceAccessException | HttpServerErrorException exception) {
             leveragePending = true;
             log.warn("Transient broker error syncing leverage during warm-up, keeping worker ACTIVE with pending leverage: algotradingId={}, leverage={}, error={}",
                     config.algotradingId(), leverage, exception.getMessage());
+        }
+    }
+
+    private void setLeverageWithDomainTranslation(int leverage) {
+        try {
+            brokerExecutionPort.setLeverage(
+                    config.brokerClientId(), config.instrumentPairId(), config.symbol(), leverage);
+        } catch (BrokerExecutionException exception) {
+            if (exception.getReason() == BrokerErrorReason.PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED) {
+                throw new BusinessValidationException(
+                        TradingEngineBusinessError.PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED,
+                        TradingEngineBusinessError.PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED.messageTemplate().formatted(leverage));
+            }
+            throw exception;
         }
     }
 

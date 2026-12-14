@@ -19,7 +19,10 @@ public enum TradingEngineBusinessError implements BusinessErrorCode {
     DUPLICATE_INDICATOR_ALIAS("DUPLICATE_INDICATOR_ALIAS", "Indicator aliases must be unique: %s"),
     TRIGGER_INDICATOR_REQUIRED("TRIGGER_INDICATOR_REQUIRED", "At least one TRIGGER or FILTER indicator must be configured"),
     TRAILING_STOP_INDICATOR_REQUIRED("TRAILING_STOP_INDICATOR_REQUIRED",
-            "TRAILING_STOP or HYBRID exit mode requires a trailing-stop indicator");
+            "TRAILING_STOP or HYBRID exit mode requires a trailing-stop indicator"),
+    PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED(
+            "PORTFOLIO_MARGIN_LEVERAGE_UNSUPPORTED",
+            "Bybit account is in Portfolio Margin mode; switch to Cross or Isolated Margin in Bybit settings to use %dx leverage");
 
     private final String code;
     private final String messageTemplate;
