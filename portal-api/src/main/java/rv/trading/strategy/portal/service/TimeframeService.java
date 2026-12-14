@@ -9,7 +9,7 @@ import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.dto.request.TimeframeRequest;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.TimeframeMapper;
 
 import java.util.List;
 
@@ -18,33 +18,33 @@ import java.util.List;
 public class TimeframeService {
     private final TimeframeRepository repository;
 
-    private final PortalViewMapper mapper;
+    private final TimeframeMapper mapper;
 
-    public TimeframeService(TimeframeRepository repository, PortalViewMapper mapper) {
+    public TimeframeService(TimeframeRepository repository, TimeframeMapper mapper) {
         this.repository = repository;
         this.mapper = mapper;
     }
 
     public List<TimeframeView> list() {
-        return repository.findAll().stream().map(mapper::toTimeframeView).toList();
+        return repository.findAll().stream().map(mapper::toView).toList();
     }
 
     public TimeframeView get(long id) {
-        return mapper.toTimeframeView(repository.findById(id).orElseThrow(TimeframeService::notFound));
+        return mapper.toView(repository.findById(id).orElseThrow(TimeframeService::notFound));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public TimeframeView create(TimeframeRequest request) {
-        return mapper.toTimeframeView(repository.save(mapper.toTimeframeEntity(request)));
+        return mapper.toView(repository.save(mapper.toEntity(request)));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public TimeframeView update(long id, TimeframeRequest request) {
         TimeframeEntity entity = repository.findById(id).orElseThrow(TimeframeService::notFound);
-        mapper.updateTimeframe(request, entity);
-        return mapper.toTimeframeView(repository.save(entity));
+        mapper.updateEntity(request, entity);
+        return mapper.toView(repository.save(entity));
     }
 
     @Transactional

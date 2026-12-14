@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.dto.request.StrategyFormRequest;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
@@ -30,14 +30,11 @@ public class StrategyController {
 
     private final IndicatorParameterService parameterService;
 
-    private final PortalViewMapper mapper;
-
     public StrategyController(StrategyService strategyService, IndicatorService indicatorService,
-                              IndicatorParameterService parameterService, PortalViewMapper mapper) {
+                              IndicatorParameterService parameterService) {
         this.strategyService = strategyService;
         this.indicatorService = indicatorService;
         this.parameterService = parameterService;
-        this.mapper = mapper;
     }
 
     @GetMapping("/strategies")
@@ -63,8 +60,8 @@ public class StrategyController {
                          @RequestParam(name = "role", required = false) List<IndicatorRole> roles,
                          @RequestParam(name = "conditionGroup", required = false) List<Integer> conditionGroups,
                          @RequestParam MultiValueMap<String, String> form) {
-        strategyService.create(principal.id(), mapper.toStrategyRequest(name, description, exitMode,
-                indicatorIds, aliases, roles, conditionGroups, form));
+        strategyService.createFromForm(principal.id(), new StrategyFormRequest(
+                name, description, exitMode, indicatorIds, aliases, roles, conditionGroups, form));
         return "redirect:/strategies";
     }
 
@@ -79,8 +76,8 @@ public class StrategyController {
                          @RequestParam(name = "role", required = false) List<IndicatorRole> roles,
                          @RequestParam(name = "conditionGroup", required = false) List<Integer> conditionGroups,
                          @RequestParam MultiValueMap<String, String> form) {
-        strategyService.update(principal.id(), id, mapper.toStrategyRequest(name, description, exitMode,
-                indicatorIds, aliases, roles, conditionGroups, form));
+        strategyService.updateFromForm(principal.id(), id, new StrategyFormRequest(
+                name, description, exitMode, indicatorIds, aliases, roles, conditionGroups, form));
         return "redirect:/strategies";
     }
 

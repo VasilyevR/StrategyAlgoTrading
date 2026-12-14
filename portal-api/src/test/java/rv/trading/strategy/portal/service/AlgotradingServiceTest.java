@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -26,7 +27,8 @@ import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.client.TradingEngineClient;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.AlgotradingMapper;
+import rv.trading.strategy.portal.mapper.StrategyMapper;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
@@ -90,10 +92,9 @@ class AlgotradingServiceTest {
     private ApplicationEventPublisher eventPublisher;
 
     @Mock
-    private PortalViewMapper mapper;
-
-    @Mock
     private TradingEngineClient tradingEngineClient;
+
+    private final AlgotradingMapper algotradingMapper = Mappers.getMapper(AlgotradingMapper.class);
 
     private AlgotradingService service;
 
@@ -101,7 +102,8 @@ class AlgotradingServiceTest {
     void setUp() {
         service = new AlgotradingService(algotradingRepository, brokerClientRepository, brokerRepository,
                 instrumentPairRepository, timeframeRepository, strategyIndicatorRepository, indicatorRepository,
-                strategyService, eventPublisher, mapper, tradingEngineClient);
+                strategyService, eventPublisher, algotradingMapper, Mappers.getMapper(StrategyMapper.class),
+                tradingEngineClient);
         lenient().when(algotradingRepository.save(any(AlgotradingEntity.class)))
                 .thenAnswer(invocation -> {
                     AlgotradingEntity entity = invocation.getArgument(0);
@@ -247,15 +249,13 @@ class AlgotradingServiceTest {
     void listExcludesArchivedByDefaultAndIncludesWhenRequested() {
         AlgotradingEntity active = bot(AlgotradingStatus.ACTIVE, 3L, 4L);
         AlgotradingEntity archived = bot(AlgotradingStatus.ARCHIVED, 3L, 4L);
-        AlgotradingView activeView = Instancio.create(AlgotradingView.class);
-        AlgotradingView archivedView = Instancio.create(AlgotradingView.class);
+        AlgotradingView activeView = algotradingMapper.toView(active);
+        AlgotradingView archivedView = algotradingMapper.toView(archived);
         when(brokerClientRepository.findByUserId(USER_ID)).thenReturn(List.of(client()));
         when(algotradingRepository.findByBrokerClientIdInAndStatusNot(List.of(CLIENT_ID), AlgotradingStatus.ARCHIVED))
                 .thenReturn(List.of(active));
         when(algotradingRepository.findByBrokerClientIdIn(List.of(CLIENT_ID)))
                 .thenReturn(List.of(active, archived));
-        when(mapper.toAlgotradingView(active)).thenReturn(activeView);
-        when(mapper.toAlgotradingView(archived)).thenReturn(archivedView);
 
         assertThat(service.list(USER_ID)).containsExactly(activeView);
         assertThat(service.list(USER_ID, true)).containsExactly(activeView, archivedView);
@@ -327,8 +327,6 @@ class AlgotradingServiceTest {
         when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
         when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
-        when(mapper.toAlgotradingView(any(AlgotradingEntity.class)))
-                .thenReturn(Instancio.create(AlgotradingView.class));
 
         service.create(USER_ID, request);
 

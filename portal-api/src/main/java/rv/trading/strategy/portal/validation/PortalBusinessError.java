@@ -15,7 +15,13 @@ public enum PortalBusinessError implements BusinessErrorCode {
     LEVERAGE_REQUIRES_PROTECTIVE_STOP("LEVERAGE_REQUIRES_PROTECTIVE_STOP",
             "Leverage greater than 1x requires TRAILING_STOP or HYBRID exit mode"),
     STRATEGY_SIGNAL_MARKET_BLOCKED_BY_LEVERAGED_BOT("STRATEGY_SIGNAL_MARKET_BLOCKED_BY_LEVERAGED_BOT",
-            "Cannot switch exit mode to SIGNAL_MARKET while a leveraged bot uses this strategy");
+            "Cannot switch exit mode to SIGNAL_MARKET while a leveraged bot uses this strategy"),
+    STRATEGY_FORM_ROW_MISMATCH("STRATEGY_FORM_ROW_MISMATCH",
+            "Indicator form fields must have matching row counts"),
+    UNKNOWN_INDICATOR_PARAMETER("UNKNOWN_INDICATOR_PARAMETER",
+            "Unknown indicator parameter: %s"),
+    INVALID_INDICATOR_PARAMETER_VALUE("INVALID_INDICATOR_PARAMETER_VALUE",
+            "Invalid value '%s' for parameter '%s'");
 
     private final String code;
     private final String messageTemplate;

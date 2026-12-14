@@ -9,7 +9,7 @@ import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.dto.request.BrokerRequest;
 import rv.trading.strategy.portal.dto.view.BrokerView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.BrokerMapper;
 
 import java.util.List;
 
@@ -18,33 +18,33 @@ import java.util.List;
 public class BrokerService {
     private final BrokerRepository repository;
 
-    private final PortalViewMapper mapper;
+    private final BrokerMapper mapper;
 
-    public BrokerService(BrokerRepository repository, PortalViewMapper mapper) {
+    public BrokerService(BrokerRepository repository, BrokerMapper mapper) {
         this.repository = repository;
         this.mapper = mapper;
     }
 
     public List<BrokerView> list() {
-        return repository.findAll().stream().map(mapper::toBrokerView).toList();
+        return repository.findAll().stream().map(mapper::toView).toList();
     }
 
     public BrokerView get(long id) {
-        return mapper.toBrokerView(repository.findById(id).orElseThrow(BrokerService::notFound));
+        return mapper.toView(repository.findById(id).orElseThrow(BrokerService::notFound));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public BrokerView create(BrokerRequest request) {
-        return mapper.toBrokerView(repository.save(mapper.toBrokerEntity(request)));
+        return mapper.toView(repository.save(mapper.toEntity(request)));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public BrokerView update(long id, BrokerRequest request) {
         BrokerEntity entity = repository.findById(id).orElseThrow(BrokerService::notFound);
-        mapper.updateBroker(request, entity);
-        return mapper.toBrokerView(repository.save(entity));
+        mapper.updateEntity(request, entity);
+        return mapper.toView(repository.save(entity));
     }
 
     @Transactional

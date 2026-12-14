@@ -9,7 +9,7 @@ import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.dto.request.IndicatorParameterRequest;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.IndicatorParameterMapper;
 
 import java.util.List;
 
@@ -18,37 +18,37 @@ import java.util.List;
 public class IndicatorParameterService {
     private final IndicatorParameterRepository repository;
 
-    private final PortalViewMapper mapper;
+    private final IndicatorParameterMapper mapper;
 
-    public IndicatorParameterService(IndicatorParameterRepository repository, PortalViewMapper mapper) {
+    public IndicatorParameterService(IndicatorParameterRepository repository, IndicatorParameterMapper mapper) {
         this.repository = repository;
         this.mapper = mapper;
     }
 
     public List<IndicatorParameterView> list() {
-        return repository.findAll().stream().map(mapper::toIndicatorParameterView).toList();
+        return repository.findAll().stream().map(mapper::toView).toList();
     }
 
     public List<IndicatorParameterView> listForIndicator(long indicatorId) {
-        return repository.findByIndicatorId(indicatorId).stream().map(mapper::toIndicatorParameterView).toList();
+        return repository.findByIndicatorId(indicatorId).stream().map(mapper::toView).toList();
     }
 
     public IndicatorParameterView get(long id) {
-        return mapper.toIndicatorParameterView(repository.findById(id).orElseThrow(IndicatorParameterService::notFound));
+        return mapper.toView(repository.findById(id).orElseThrow(IndicatorParameterService::notFound));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public IndicatorParameterView create(IndicatorParameterRequest request) {
-        return mapper.toIndicatorParameterView(repository.save(mapper.toIndicatorParameterEntity(request)));
+        return mapper.toView(repository.save(mapper.toEntity(request)));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public IndicatorParameterView update(long id, IndicatorParameterRequest request) {
         IndicatorParameterEntity entity = repository.findById(id).orElseThrow(IndicatorParameterService::notFound);
-        mapper.updateIndicatorParameter(request, entity);
-        return mapper.toIndicatorParameterView(repository.save(entity));
+        mapper.updateEntity(request, entity);
+        return mapper.toView(repository.save(entity));
     }
 
     @Transactional

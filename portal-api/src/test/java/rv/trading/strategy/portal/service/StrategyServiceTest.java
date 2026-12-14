@@ -5,29 +5,38 @@ import org.instancio.Select;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.ExitMode;
+import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
+import rv.trading.strategy.portal.dto.request.StrategyFormRequest;
 import rv.trading.strategy.portal.dto.request.StrategyRequest;
 import rv.trading.strategy.portal.dto.view.StrategyView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.StrategyMapper;
+import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyShareEntity;
+import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyShareRepository;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
+import rv.trading.strategy.portal.validator.IndicatorParameterValidator;
 
-import java.time.Instant;
+import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,7 +44,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -63,14 +71,15 @@ class StrategyServiceTest {
     private AlgotradingRepository algotradingRepository;
 
     @Mock
-    private PortalViewMapper mapper;
+    private IndicatorParameterRepository indicatorParameterRepository;
 
     private StrategyService service;
 
     @BeforeEach
     void setUp() {
         service = new StrategyService(strategyRepository, strategyIndicatorRepository, strategyShareRepository,
-                indicatorRepository, algotradingRepository, mapper);
+                indicatorRepository, algotradingRepository, indicatorParameterRepository,
+                new IndicatorParameterValidator(), Mappers.getMapper(StrategyMapper.class));
         lenient().when(strategyRepository.save(any(StrategyEntity.class))).thenAnswer(invocation -> {
             StrategyEntity entity = invocation.getArgument(0);
             if (entity.getId() == null) {
@@ -78,8 +87,6 @@ class StrategyServiceTest {
             }
             return entity;
         });
-        lenient().when(mapper.toStrategyView(any(StrategyEntity.class), eq(true), eq(true)))
-                .thenAnswer(invocation -> view(invocation.getArgument(0), true, true));
     }
 
     @Test
@@ -212,6 +219,94 @@ class StrategyServiceTest {
         verify(strategyShareRepository).delete(share);
     }
 
+    @Test
+    void createsAndUpdatesFromFormWithTypedParameterConversion() {
+        when(indicatorRepository.existsById(5L)).thenReturn(true);
+        when(indicatorParameterRepository.findByIndicatorIdIn(any(Collection.class))).thenReturn(List.of(
+                parameter(5L, "period", IndicatorParameterDataType.INT, null),
+                parameter(5L, "multiplier", IndicatorParameterDataType.DECIMAL, null),
+                parameter(5L, "smooth", IndicatorParameterDataType.BOOLEAN, null),
+                parameter(5L, "mode", IndicatorParameterDataType.STRING, List.of("EMA", "SMA"))
+        ));
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("params.0.period", "14");
+        form.add("params.0.multiplier", "2.5");
+        form.add("params.0.smooth", "true");
+        form.add("params.0.mode", "EMA");
+        StrategyFormRequest formRequest = new StrategyFormRequest(
+                "Form strat", "Desc", ExitMode.TRAILING_STOP,
+                List.of(5L), List.of("fast"), List.of(IndicatorRole.TRIGGER), List.of(1), form);
+
+        service.createFromForm(OWNER_ID, formRequest);
+
+        ArgumentCaptor<StrategyIndicatorEntity> indicatorCaptor = ArgumentCaptor.forClass(StrategyIndicatorEntity.class);
+        verify(strategyIndicatorRepository).save(indicatorCaptor.capture());
+        assertThat(indicatorCaptor.getValue().getParams())
+                .containsEntry("period", 14)
+                .containsEntry("multiplier", new BigDecimal("2.5"))
+                .containsEntry("smooth", true)
+                .containsEntry("mode", "EMA");
+
+        StrategyEntity owned = ownedStrategy();
+        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyIndicatorRepository.findByStrategyId(STRATEGY_ID)).thenReturn(List.of());
+        service.updateFromForm(OWNER_ID, STRATEGY_ID, formRequest);
+        verify(strategyRepository, org.mockito.Mockito.times(2)).save(any(StrategyEntity.class));
+    }
+
+    @Test
+    void rejectsFormWithMismatchedRowCountsBeforeMapping() {
+        StrategyFormRequest mismatched = new StrategyFormRequest(
+                "Broken", null, ExitMode.SIGNAL_MARKET,
+                List.of(5L, 6L), List.of("only-one"), List.of(IndicatorRole.TRIGGER), List.of(1),
+                new LinkedMultiValueMap<>());
+
+        assertThatThrownBy(() -> service.createFromForm(OWNER_ID, mismatched))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_FORM_ROW_MISMATCH.code());
+        verify(strategyRepository, never()).save(any(StrategyEntity.class));
+    }
+
+    @Test
+    void rejectsUnknownOrInvalidFormParameterBeforeMapping() {
+        when(indicatorParameterRepository.findByIndicatorIdIn(any(Collection.class))).thenReturn(List.of(
+                parameter(5L, "mode", IndicatorParameterDataType.STRING, List.of("EMA", "SMA"))
+        ));
+        MultiValueMap<String, String> unknownForm = new LinkedMultiValueMap<>();
+        unknownForm.add("params.0.missing", "10");
+        StrategyFormRequest unknownRequest = new StrategyFormRequest(
+                "Unknown param", null, ExitMode.SIGNAL_MARKET,
+                List.of(5L), List.of("fast"), List.of(IndicatorRole.TRIGGER), List.of(1), unknownForm);
+
+        assertThatThrownBy(() -> service.createFromForm(OWNER_ID, unknownRequest))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER.code());
+
+        MultiValueMap<String, String> invalidForm = new LinkedMultiValueMap<>();
+        invalidForm.add("params.0.mode", "WMA");
+        StrategyFormRequest invalidRequest = new StrategyFormRequest(
+                "Invalid param", null, ExitMode.SIGNAL_MARKET,
+                List.of(5L), List.of("fast"), List.of(IndicatorRole.TRIGGER), List.of(1), invalidForm);
+
+        assertThatThrownBy(() -> service.createFromForm(OWNER_ID, invalidRequest))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.INVALID_INDICATOR_PARAMETER_VALUE.code());
+        verify(strategyRepository, never()).save(any(StrategyEntity.class));
+    }
+
+    private static IndicatorParameterEntity parameter(long indicatorId, String key,
+                                                      IndicatorParameterDataType dataType, List<String> allowed) {
+        return Instancio.of(IndicatorParameterEntity.class)
+                .set(Select.field(IndicatorParameterEntity.class, "indicatorId"), indicatorId)
+                .set(Select.field(IndicatorParameterEntity.class, "paramKey"), key)
+                .set(Select.field(IndicatorParameterEntity.class, "dataType"), dataType)
+                .set(Select.field(IndicatorParameterEntity.class, "allowedValues"), allowed)
+                .create();
+    }
+
     private static StrategyEntity ownedStrategy() {
         StrategyEntity entity = Instancio.create(StrategyEntity.class);
         entity.setId(STRATEGY_ID);
@@ -235,10 +330,5 @@ class StrategyServiceTest {
                 .set(Select.field(StrategyRequest.IndicatorRequest.class, "conditionGroup"), 1)
                 .set(Select.field(StrategyRequest.IndicatorRequest.class, "params"), Map.of("period", 9))
                 .create();
-    }
-
-    private static StrategyView view(StrategyEntity entity, boolean editable, boolean copyAllowed) {
-        return new StrategyView(entity.getId(), entity.getUserId(), entity.getName(), entity.getDescription(),
-                entity.getExitMode(), Instant.now(), Instant.now(), editable, copyAllowed, List.of());
     }
 }

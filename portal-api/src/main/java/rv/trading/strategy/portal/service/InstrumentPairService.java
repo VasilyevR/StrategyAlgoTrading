@@ -9,7 +9,7 @@ import rv.trading.strategy.contracts.dto.internal.InstrumentSpecView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.InstrumentPairRequest;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
@@ -27,10 +27,10 @@ public class InstrumentPairService {
 
     private final InstrumentMetadataService metadataService;
 
-    private final PortalViewMapper mapper;
+    private final InstrumentPairMapper mapper;
 
     public InstrumentPairService(InstrumentPairRepository repository, BrokerRepository brokerRepository,
-                                 InstrumentMetadataService metadataService, PortalViewMapper mapper) {
+                                 InstrumentMetadataService metadataService, InstrumentPairMapper mapper) {
         this.repository = repository;
         this.brokerRepository = brokerRepository;
         this.metadataService = metadataService;
@@ -38,18 +38,18 @@ public class InstrumentPairService {
     }
 
     public List<InstrumentPairView> list() {
-        return repository.findAll().stream().map(mapper::toInstrumentPairView).toList();
+        return repository.findAll().stream().map(mapper::toView).toList();
     }
 
     public InstrumentPairView get(long id) {
-        return mapper.toInstrumentPairView(repository.findById(id).orElseThrow(InstrumentPairService::notFound));
+        return mapper.toView(repository.findById(id).orElseThrow(InstrumentPairService::notFound));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public InstrumentPairView create(InstrumentPairRequest request) {
         InstrumentPairRequest resolvedRequest = resolveMissingMetadata(request);
-        return mapper.toInstrumentPairView(repository.save(mapper.toInstrumentPairEntity(resolvedRequest)));
+        return mapper.toView(repository.save(mapper.toEntity(resolvedRequest)));
     }
 
     @Transactional
@@ -57,8 +57,8 @@ public class InstrumentPairService {
     public InstrumentPairView update(long id, InstrumentPairRequest request) {
         InstrumentPairEntity entity = repository.findById(id).orElseThrow(InstrumentPairService::notFound);
         InstrumentPairRequest resolvedRequest = resolveMissingMetadata(request);
-        mapper.updateInstrumentPair(preserveExistingOptionalMetadata(resolvedRequest, entity), entity);
-        return mapper.toInstrumentPairView(repository.save(entity));
+        mapper.updateEntity(preserveExistingOptionalMetadata(resolvedRequest, entity), entity);
+        return mapper.toView(repository.save(entity));
     }
 
     @Transactional
@@ -68,22 +68,8 @@ public class InstrumentPairService {
         BrokerCode brokerCode = findBroker(entity.getBrokerId()).getCode();
         InstrumentSpecView metadata = metadataService.find(brokerCode, entity.getSymbol(), entity.getMarketType())
                 .orElseThrow(InstrumentPairService::metadataGatewayFailure);
-
-        entity.setTickSize(metadata.tickSize());
-        entity.setStepSize(metadata.stepSize());
-        if (metadata.minOrderQty() != null) {
-            entity.setMinOrderQty(metadata.minOrderQty());
-        }
-        if (metadata.maxOrderQty() != null) {
-            entity.setMaxOrderQty(metadata.maxOrderQty());
-        }
-        if (metadata.minNotionalValue() != null) {
-            entity.setMinNotionalValue(metadata.minNotionalValue());
-        }
-        if (metadata.maxLeverage() != null) {
-            entity.setMaxLeverage(metadata.maxLeverage());
-        }
-        return mapper.toInstrumentPairView(repository.save(entity));
+        mapper.updateFromSpec(metadata, entity);
+        return mapper.toView(repository.save(entity));
     }
 
     @Transactional

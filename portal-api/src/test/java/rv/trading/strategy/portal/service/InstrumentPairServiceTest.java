@@ -5,6 +5,7 @@ import org.instancio.Select;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -12,8 +13,7 @@ import rv.trading.strategy.contracts.dto.internal.InstrumentSpecView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.InstrumentMarketType;
 import rv.trading.strategy.portal.dto.request.InstrumentPairRequest;
-import rv.trading.strategy.portal.dto.view.InstrumentPairView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
@@ -46,18 +46,14 @@ class InstrumentPairServiceTest {
     @Mock
     private InstrumentMetadataService metadataService;
 
-    @Mock
-    private PortalViewMapper mapper;
-
     private InstrumentPairService service;
 
     @BeforeEach
     void setUp() {
-        service = new InstrumentPairService(instrumentPairRepository, brokerRepository, metadataService, mapper);
+        service = new InstrumentPairService(instrumentPairRepository, brokerRepository, metadataService,
+                Mappers.getMapper(InstrumentPairMapper.class));
         when(instrumentPairRepository.save(any(InstrumentPairEntity.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        when(mapper.toInstrumentPairView(any(InstrumentPairEntity.class)))
-                .thenReturn(Instancio.create(InstrumentPairView.class));
     }
 
     @Test
@@ -66,7 +62,6 @@ class InstrumentPairServiceTest {
         InstrumentSpecView spec = instrumentSpec(InstrumentMarketType.LINEAR_PERPETUAL,
                 new BigDecimal("0.01"), new BigDecimal("0.001"),
                 new BigDecimal("0.001"), new BigDecimal("100"), new BigDecimal("5"), 50);
-        stubEntityMapping();
         when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
                 .thenReturn(Optional.of(spec));
@@ -88,7 +83,6 @@ class InstrumentPairServiceTest {
     void createUsesExplicitTickAndStepSizesWithoutCallingExchange() {
         InstrumentPairRequest request = request(new BigDecimal("0.5"), new BigDecimal("0.05"),
                 new BigDecimal("1"), new BigDecimal("20"), new BigDecimal("2"), 25);
-        stubEntityMapping();
 
         service.create(request);
 
@@ -103,7 +97,6 @@ class InstrumentPairServiceTest {
     @Test
     void createKeepsExplicitRequiredSizesWhenMetadataLookupFails() {
         InstrumentPairRequest request = request(new BigDecimal("0.5"), new BigDecimal("0.05"));
-        stubEntityMapping();
         when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
                 .thenReturn(Optional.empty());
@@ -134,14 +127,14 @@ class InstrumentPairServiceTest {
 
         service.update(PAIR_ID, request);
 
-        ArgumentCaptor<InstrumentPairRequest> mappedRequest = ArgumentCaptor.forClass(InstrumentPairRequest.class);
-        verify(mapper).updateInstrumentPair(mappedRequest.capture(), any(InstrumentPairEntity.class));
-        assertThat(mappedRequest.getValue().tickSize()).isEqualByComparingTo(request.tickSize());
-        assertThat(mappedRequest.getValue().stepSize()).isEqualByComparingTo(spec.stepSize());
-        assertThat(mappedRequest.getValue().minOrderQty()).isEqualByComparingTo(spec.minOrderQty());
-        assertThat(mappedRequest.getValue().maxOrderQty()).isEqualByComparingTo(spec.maxOrderQty());
-        assertThat(mappedRequest.getValue().minNotionalValue()).isEqualByComparingTo(spec.minNotionalValue());
-        assertThat(mappedRequest.getValue().maxLeverage()).isEqualTo(50);
+        ArgumentCaptor<InstrumentPairEntity> savedPair = ArgumentCaptor.forClass(InstrumentPairEntity.class);
+        verify(instrumentPairRepository).save(savedPair.capture());
+        assertThat(savedPair.getValue().getTickSize()).isEqualByComparingTo(request.tickSize());
+        assertThat(savedPair.getValue().getStepSize()).isEqualByComparingTo(spec.stepSize());
+        assertThat(savedPair.getValue().getMinOrderQty()).isEqualByComparingTo(spec.minOrderQty());
+        assertThat(savedPair.getValue().getMaxOrderQty()).isEqualByComparingTo(spec.maxOrderQty());
+        assertThat(savedPair.getValue().getMinNotionalValue()).isEqualByComparingTo(spec.minNotionalValue());
+        assertThat(savedPair.getValue().getMaxLeverage()).isEqualTo(50);
     }
 
     @Test
@@ -159,14 +152,14 @@ class InstrumentPairServiceTest {
 
         service.update(PAIR_ID, request);
 
-        ArgumentCaptor<InstrumentPairRequest> mappedRequest = ArgumentCaptor.forClass(InstrumentPairRequest.class);
-        verify(mapper).updateInstrumentPair(mappedRequest.capture(), any(InstrumentPairEntity.class));
-        assertThat(mappedRequest.getValue().tickSize()).isEqualByComparingTo(request.tickSize());
-        assertThat(mappedRequest.getValue().stepSize()).isEqualByComparingTo(request.stepSize());
-        assertThat(mappedRequest.getValue().minOrderQty()).isEqualByComparingTo(existing.getMinOrderQty());
-        assertThat(mappedRequest.getValue().maxOrderQty()).isEqualByComparingTo(existing.getMaxOrderQty());
-        assertThat(mappedRequest.getValue().minNotionalValue()).isEqualByComparingTo(existing.getMinNotionalValue());
-        assertThat(mappedRequest.getValue().maxLeverage()).isEqualTo(25);
+        ArgumentCaptor<InstrumentPairEntity> savedPair = ArgumentCaptor.forClass(InstrumentPairEntity.class);
+        verify(instrumentPairRepository).save(savedPair.capture());
+        assertThat(savedPair.getValue().getTickSize()).isEqualByComparingTo(request.tickSize());
+        assertThat(savedPair.getValue().getStepSize()).isEqualByComparingTo(request.stepSize());
+        assertThat(savedPair.getValue().getMinOrderQty()).isEqualByComparingTo(new BigDecimal("0.02"));
+        assertThat(savedPair.getValue().getMaxOrderQty()).isEqualByComparingTo(new BigDecimal("80"));
+        assertThat(savedPair.getValue().getMinNotionalValue()).isEqualByComparingTo(new BigDecimal("3"));
+        assertThat(savedPair.getValue().getMaxLeverage()).isEqualTo(25);
     }
 
     @Test
@@ -236,24 +229,5 @@ class InstrumentPairServiceTest {
         broker.setId(BROKER_ID);
         broker.setCode(BrokerCode.BYBIT);
         return broker;
-    }
-
-    private static InstrumentPairEntity entityFrom(InstrumentPairRequest request) {
-        InstrumentPairEntity entity = Instancio.create(InstrumentPairEntity.class);
-        entity.setBrokerId(request.brokerId());
-        entity.setSymbol(request.symbol());
-        entity.setMarketType(request.marketType());
-        entity.setTickSize(request.tickSize());
-        entity.setStepSize(request.stepSize());
-        entity.setMinOrderQty(request.minOrderQty());
-        entity.setMaxOrderQty(request.maxOrderQty());
-        entity.setMinNotionalValue(request.minNotionalValue());
-        entity.setMaxLeverage(request.maxLeverage());
-        return entity;
-    }
-
-    private void stubEntityMapping() {
-        when(mapper.toInstrumentPairEntity(any(InstrumentPairRequest.class)))
-                .thenAnswer(invocation -> entityFrom(invocation.getArgument(0)));
     }
 }

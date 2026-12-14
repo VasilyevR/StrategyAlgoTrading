@@ -9,7 +9,7 @@ import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.dto.request.IndicatorRequest;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.IndicatorMapper;
 
 import java.util.List;
 
@@ -18,33 +18,33 @@ import java.util.List;
 public class IndicatorService {
     private final IndicatorRepository repository;
 
-    private final PortalViewMapper mapper;
+    private final IndicatorMapper mapper;
 
-    public IndicatorService(IndicatorRepository repository, PortalViewMapper mapper) {
+    public IndicatorService(IndicatorRepository repository, IndicatorMapper mapper) {
         this.repository = repository;
         this.mapper = mapper;
     }
 
     public List<IndicatorView> list() {
-        return repository.findAllByOrderByIdAsc().stream().map(mapper::toIndicatorView).toList();
+        return repository.findAllByOrderByIdAsc().stream().map(mapper::toView).toList();
     }
 
     public IndicatorView get(long id) {
-        return mapper.toIndicatorView(repository.findById(id).orElseThrow(IndicatorService::notFound));
+        return mapper.toView(repository.findById(id).orElseThrow(IndicatorService::notFound));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public IndicatorView create(IndicatorRequest request) {
-        return mapper.toIndicatorView(repository.save(mapper.toIndicatorEntity(request)));
+        return mapper.toView(repository.save(mapper.toEntity(request)));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public IndicatorView update(long id, IndicatorRequest request) {
         IndicatorEntity entity = repository.findById(id).orElseThrow(IndicatorService::notFound);
-        mapper.updateIndicator(request, entity);
-        return mapper.toIndicatorView(repository.save(entity));
+        mapper.updateEntity(request, entity);
+        return mapper.toView(repository.save(entity));
     }
 
     @Transactional

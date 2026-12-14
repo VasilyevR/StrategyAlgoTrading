@@ -1,0 +1,76 @@
+package rv.trading.strategy.portal.mapper;
+
+import org.instancio.Instancio;
+import org.instancio.Select;
+import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
+import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
+import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
+import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
+import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class AlgotradingMapperTest {
+    private final AlgotradingMapper mapper = Mappers.getMapper(AlgotradingMapper.class);
+
+    @Test
+    void toEntityDefaultsNullLeverageToOneAndIgnoresLifecycleFields() {
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), null)
+                .create();
+
+        AlgotradingEntity entity = mapper.toEntity(request);
+
+        assertThat(entity.getId()).isNull();
+        assertThat(entity.getStatus()).isNull();
+        assertThat(entity.getBrokerClientId()).isEqualTo(request.brokerClientId());
+        assertThat(entity.getStrategyId()).isEqualTo(request.strategyId());
+        assertThat(entity.getInstrumentPairId()).isEqualTo(request.instrumentPairId());
+        assertThat(entity.getTimeframeId()).isEqualTo(request.timeframeId());
+        assertThat(entity.getDirectionMode()).isEqualTo(request.directionMode());
+        assertThat(entity.getSizingMode()).isEqualTo(request.sizingMode());
+        assertThat(entity.getOrderVolume()).isEqualByComparingTo(request.orderVolume());
+        assertThat(entity.getLeverage()).isEqualTo(1);
+    }
+
+    @Test
+    void updateEntityDefaultsNullLeverageToOneAndPreservesLifecycleFields() {
+        AlgotradingEntity entity = Instancio.create(AlgotradingEntity.class);
+        Long originalId = entity.getId();
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), null)
+                .create();
+
+        mapper.updateEntity(request, entity);
+
+        assertThat(entity.getId()).isEqualTo(originalId);
+        assertThat(entity.getBrokerClientId()).isEqualTo(request.brokerClientId());
+        assertThat(entity.getLeverage()).isEqualTo(1);
+    }
+
+    @Test
+    void mapsInstrumentPairOrderLimitsIntoRuntimeConfig() {
+        BigDecimal minOrderQty = new BigDecimal("0.03");
+        BigDecimal maxOrderQty = new BigDecimal("30.00");
+        BigDecimal minNotionalValue = new BigDecimal("15.00");
+        InstrumentPairEntity pair = Instancio.of(InstrumentPairEntity.class)
+                .set(Select.field(InstrumentPairEntity.class, "minOrderQty"), minOrderQty)
+                .set(Select.field(InstrumentPairEntity.class, "maxOrderQty"), maxOrderQty)
+                .set(Select.field(InstrumentPairEntity.class, "minNotionalValue"), minNotionalValue)
+                .create();
+
+        AlgotradingRuntimeConfig config = mapper.toRuntimeConfig(
+                Instancio.create(AlgotradingEntity.class), pair,
+                Instancio.create(TimeframeEntity.class), Instancio.create(StrategyEntity.class), List.of());
+
+        assertThat(config.minOrderQty()).isEqualByComparingTo(minOrderQty);
+        assertThat(config.maxOrderQty()).isEqualByComparingTo(maxOrderQty);
+        assertThat(config.minNotionalValue()).isEqualByComparingTo(minNotionalValue);
+    }
+}

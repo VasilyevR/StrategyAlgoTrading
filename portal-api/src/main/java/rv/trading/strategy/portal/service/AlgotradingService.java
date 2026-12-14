@@ -34,7 +34,8 @@ import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.AlgotradingMapper;
+import rv.trading.strategy.portal.mapper.StrategyMapper;
 import rv.trading.strategy.portal.validation.AlgotradingLeverageContext;
 import rv.trading.strategy.portal.validation.BotNoOpenExecutionConstraint;
 import rv.trading.strategy.portal.validation.BotNotActiveConstraint;
@@ -50,6 +51,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 @Transactional
@@ -84,7 +86,9 @@ public class AlgotradingService {
 
     private final ApplicationEventPublisher eventPublisher;
 
-    private final PortalViewMapper mapper;
+    private final AlgotradingMapper algotradingMapper;
+
+    private final StrategyMapper strategyMapper;
 
     private final TradingEngineClient tradingEngineClient;
 
@@ -97,7 +101,8 @@ public class AlgotradingService {
                               IndicatorRepository indicatorRepository,
                               StrategyService strategyService,
                               ApplicationEventPublisher eventPublisher,
-                              PortalViewMapper mapper,
+                              AlgotradingMapper algotradingMapper,
+                              StrategyMapper strategyMapper,
                               TradingEngineClient tradingEngineClient) {
         this.algotradingRepository = algotradingRepository;
         this.brokerClientRepository = brokerClientRepository;
@@ -108,7 +113,8 @@ public class AlgotradingService {
         this.indicatorRepository = indicatorRepository;
         this.strategyService = strategyService;
         this.eventPublisher = eventPublisher;
-        this.mapper = mapper;
+        this.algotradingMapper = algotradingMapper;
+        this.strategyMapper = strategyMapper;
         this.tradingEngineClient = tradingEngineClient;
     }
 
@@ -117,17 +123,16 @@ public class AlgotradingService {
         ensureExecutableStrategy(userId, request.strategyId());
         InstrumentPairEntity pair = requireInstrumentPair(request.instrumentPairId());
         requireTimeframe(request.timeframeId());
-        int leverage = normalizeLeverage(request.leverage());
+        int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
-        AlgotradingEntity entity = new AlgotradingEntity();
-        apply(entity, request);
+        AlgotradingEntity entity = algotradingMapper.toEntity(request);
         entity.setStatus(AlgotradingStatus.STOPPED);
         entity.setCreatedAt(Instant.now());
         entity.setUpdatedAt(entity.getCreatedAt());
         AlgotradingEntity saved = algotradingRepository.save(entity);
         eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.STOP));
-        return mapper.toAlgotradingView(saved);
+        return algotradingMapper.toView(saved);
     }
 
     public AlgotradingView update(long userId, long id, AlgotradingRequest request) {
@@ -138,22 +143,22 @@ public class AlgotradingService {
         ensureExecutableStrategy(userId, request.strategyId());
         InstrumentPairEntity pair = requireInstrumentPair(request.instrumentPairId());
         requireTimeframe(request.timeframeId());
-        int leverage = normalizeLeverage(request.leverage());
+        int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
-        apply(entity, request);
+        algotradingMapper.updateEntity(request, entity);
         entity.setUpdatedAt(Instant.now());
         AlgotradingEntity saved = algotradingRepository.save(entity);
         if (subscriptionChanged && saved.getStatus() != AlgotradingStatus.ACTIVE) {
             eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.STOP));
         }
-        return mapper.toAlgotradingView(saved);
+        return algotradingMapper.toView(saved);
     }
 
     public AlgotradingView archive(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
         if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
-            return mapper.toAlgotradingView(entity);
+            return algotradingMapper.toView(entity);
         }
         ensureCanArchiveOrDelete(entity);
         return archiveEntity(entity);
@@ -189,14 +194,14 @@ public class AlgotradingService {
         List<AlgotradingEntity> bots = includeArchived
                 ? algotradingRepository.findByBrokerClientIdIn(clientIds)
                 : algotradingRepository.findByBrokerClientIdInAndStatusNot(clientIds, AlgotradingStatus.ARCHIVED);
-        return bots.stream().map(mapper::toAlgotradingView).toList();
+        return bots.stream().map(algotradingMapper::toView).toList();
     }
 
     public void start(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
-        int leverage = normalizeLeverage(entity.getLeverage());
+        int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
         InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
@@ -216,7 +221,7 @@ public class AlgotradingService {
         AlgotradingEntity entity = findOwned(userId, id);
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
-        int leverage = normalizeLeverage(entity.getLeverage());
+        int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
         InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
@@ -270,28 +275,13 @@ public class AlgotradingService {
         StrategyEntity strategy = strategyService.findVisibleByIdForRuntime(entity.getStrategyId());
         List<StrategyIndicatorConfig> configs = strategyIndicatorRepository.findByStrategyId(strategy.getId()).stream()
                 .map(this::indicatorConfig).toList();
-        return mapper.toRuntimeConfig(entity, pair, timeframe, strategy, configs);
+        return algotradingMapper.toRuntimeConfig(entity, pair, timeframe, strategy, configs);
     }
 
     private StrategyIndicatorConfig indicatorConfig(StrategyIndicatorEntity entity) {
         IndicatorEntity indicator = indicatorRepository.findById(entity.getIndicatorId())
                 .orElseThrow(() -> new IllegalStateException("Strategy indicator references an unknown indicator"));
-        return mapper.toStrategyIndicatorConfig(entity, indicator);
-    }
-
-    private void apply(AlgotradingEntity entity, AlgotradingRequest request) {
-        entity.setBrokerClientId(request.brokerClientId());
-        entity.setStrategyId(request.strategyId());
-        entity.setInstrumentPairId(request.instrumentPairId());
-        entity.setTimeframeId(request.timeframeId());
-        entity.setDirectionMode(request.directionMode());
-        entity.setSizingMode(request.sizingMode());
-        entity.setOrderVolume(request.orderVolume());
-        entity.setLeverage(normalizeLeverage(request.leverage()));
-    }
-
-    private static int normalizeLeverage(Integer leverage) {
-        return leverage == null ? 1 : leverage;
+        return strategyMapper.toIndicatorConfig(entity, indicator);
     }
 
     private AlgotradingEntity findOwned(long userId, long id) {
@@ -325,7 +315,7 @@ public class AlgotradingService {
         entity.setUpdatedAt(now);
         AlgotradingEntity saved = algotradingRepository.save(entity);
         eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.STOP));
-        return mapper.toAlgotradingView(saved);
+        return algotradingMapper.toView(saved);
     }
 
     private static boolean isSubscriptionChanged(AlgotradingEntity entity, AlgotradingRequest request) {

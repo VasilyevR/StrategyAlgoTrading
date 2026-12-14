@@ -14,7 +14,7 @@ import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.BrokerClientMapper;
 
 import java.time.Instant;
 import java.util.List;
@@ -28,13 +28,13 @@ public class BrokerClientService {
 
     private final BrokerRepository brokerRepository;
 
-    private final PortalViewMapper mapper;
+    private final BrokerClientMapper mapper;
 
     private final byte[] masterEncryptionKey;
 
     public BrokerClientService(BrokerClientRepository brokerClientRepository,
                                BrokerRepository brokerRepository,
-                               PortalViewMapper mapper,
+                               BrokerClientMapper mapper,
                                @Value("${security.crypto.master-key:}") String masterEncryptionKey) {
         this.brokerClientRepository = brokerClientRepository;
         this.brokerRepository = brokerRepository;
@@ -48,9 +48,9 @@ public class BrokerClientService {
     }
 
     public BrokerClientView create(long userId, BrokerClientRequest request) {
-        BrokerClientEntity entity = new BrokerClientEntity();
+        BrokerClientEntity entity = mapper.toEntity(request);
         entity.setUserId(userId);
-        apply(entity, request);
+        applyResolvedAndEncryptedFields(entity, request);
         entity.setStatus(BrokerClientStatus.ACTIVE);
         entity.setCreatedAt(Instant.now());
         entity.setUpdatedAt(entity.getCreatedAt());
@@ -59,7 +59,8 @@ public class BrokerClientService {
 
     public BrokerClientView update(long userId, long id, BrokerClientRequest request) {
         BrokerClientEntity entity = findOwned(userId, id);
-        apply(entity, request);
+        mapper.updateEntity(request, entity);
+        applyResolvedAndEncryptedFields(entity, request);
         entity.setUpdatedAt(Instant.now());
         return toView(brokerClientRepository.save(entity));
     }
@@ -85,21 +86,18 @@ public class BrokerClientService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
     }
 
-    private void apply(BrokerClientEntity entity, BrokerClientRequest request) {
+    private void applyResolvedAndEncryptedFields(BrokerClientEntity entity, BrokerClientRequest request) {
         entity.setBrokerId(brokerRepository.findByCode(request.brokerCode()).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown broker")).getId());
-        entity.setLabel(request.label());
-        entity.setExternalAccountId(request.externalAccountId());
         entity.setEncryptedApiKey(AesGcmCipher.encrypt(request.apiKey(), masterEncryptionKey));
         entity.setEncryptedApiSecret(AesGcmCipher.encrypt(request.apiSecret(), masterEncryptionKey));
-        entity.setPaper(request.paper());
     }
 
     private BrokerClientView toView(BrokerClientEntity entity) {
         BrokerCode brokerCode = brokerRepository.findById(entity.getBrokerId())
                 .map(broker -> broker.getCode())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Broker not found"));
-        return mapper.toBrokerClientView(entity, brokerCode,
+        return mapper.toView(entity, brokerCode,
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiKey(), masterEncryptionKey)),
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiSecret(), masterEncryptionKey)));
     }

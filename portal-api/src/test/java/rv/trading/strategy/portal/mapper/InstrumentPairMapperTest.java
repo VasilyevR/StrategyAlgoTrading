@@ -4,34 +4,17 @@ import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
-import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.InstrumentSpecView;
 import rv.trading.strategy.portal.dto.request.InstrumentPairRequest;
-import rv.trading.strategy.portal.dto.request.IndicatorParameterRequest;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
-import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
-import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
-import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
-import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 
 import java.math.BigDecimal;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class PortalViewMapperTest {
-    private final PortalViewMapper mapper = Mappers.getMapper(PortalViewMapper.class);
-
-    @Test
-    void parsesAllowedValuesFromCommaSeparatedRequest() {
-        IndicatorParameterRequest request = Instancio.of(IndicatorParameterRequest.class)
-                .set(Select.field(IndicatorParameterRequest.class, "allowedValues"), " CROSS, , THRESHOLD, ")
-                .create();
-
-        IndicatorParameterEntity entity = mapper.toIndicatorParameterEntity(request);
-
-        assertThat(entity.getAllowedValues()).containsExactly("CROSS", "THRESHOLD");
-    }
+class InstrumentPairMapperTest {
+    private final InstrumentPairMapper mapper = Mappers.getMapper(InstrumentPairMapper.class);
 
     @Test
     void mapsInstrumentPairOrderLimitsToAndFromRequestAndView() {
@@ -44,8 +27,8 @@ class PortalViewMapperTest {
                 .set(Select.field(InstrumentPairRequest.class, "minNotionalValue"), minNotionalValue)
                 .create();
 
-        InstrumentPairEntity entity = mapper.toInstrumentPairEntity(request);
-        InstrumentPairView view = mapper.toInstrumentPairView(entity);
+        InstrumentPairEntity entity = mapper.toEntity(request);
+        InstrumentPairView view = mapper.toView(entity);
 
         assertThat(entity.getMinOrderQty()).isEqualByComparingTo(minOrderQty);
         assertThat(entity.getMaxOrderQty()).isEqualByComparingTo(maxOrderQty);
@@ -66,31 +49,39 @@ class PortalViewMapperTest {
                 .set(Select.field(InstrumentPairRequest.class, "minNotionalValue"), minNotionalValue)
                 .create();
         InstrumentPairEntity entity = Instancio.create(InstrumentPairEntity.class);
+        Long originalId = entity.getId();
 
-        mapper.updateInstrumentPair(request, entity);
+        mapper.updateEntity(request, entity);
 
+        assertThat(entity.getId()).isEqualTo(originalId);
         assertThat(entity.getMinOrderQty()).isEqualByComparingTo(minOrderQty);
         assertThat(entity.getMaxOrderQty()).isEqualByComparingTo(maxOrderQty);
         assertThat(entity.getMinNotionalValue()).isEqualByComparingTo(minNotionalValue);
     }
 
     @Test
-    void mapsInstrumentPairOrderLimitsIntoRuntimeConfig() {
-        BigDecimal minOrderQty = new BigDecimal("0.03");
-        BigDecimal maxOrderQty = new BigDecimal("30.00");
-        BigDecimal minNotionalValue = new BigDecimal("15.00");
-        InstrumentPairEntity pair = Instancio.of(InstrumentPairEntity.class)
-                .set(Select.field(InstrumentPairEntity.class, "minOrderQty"), minOrderQty)
-                .set(Select.field(InstrumentPairEntity.class, "maxOrderQty"), maxOrderQty)
-                .set(Select.field(InstrumentPairEntity.class, "minNotionalValue"), minNotionalValue)
+    void updatesFromSpecIgnoringNullOptionalFieldsAndProtectedFields() {
+        InstrumentPairEntity entity = Instancio.create(InstrumentPairEntity.class);
+        Long originalId = entity.getId();
+        String originalSymbol = entity.getSymbol();
+        BigDecimal originalMinOrderQty = entity.getMinOrderQty();
+        Integer originalMaxLeverage = entity.getMaxLeverage();
+        InstrumentSpecView spec = Instancio.of(InstrumentSpecView.class)
+                .set(Select.field(InstrumentSpecView.class, "tickSize"), new BigDecimal("0.0005"))
+                .set(Select.field(InstrumentSpecView.class, "stepSize"), new BigDecimal("0.01"))
+                .set(Select.field(InstrumentSpecView.class, "minOrderQty"), null)
+                .set(Select.field(InstrumentSpecView.class, "maxLeverage"), null)
                 .create();
 
-        AlgotradingRuntimeConfig config = mapper.toRuntimeConfig(
-                Instancio.create(AlgotradingEntity.class), pair,
-                Instancio.create(TimeframeEntity.class), Instancio.create(StrategyEntity.class), List.of());
+        mapper.updateFromSpec(spec, entity);
 
-        assertThat(config.minOrderQty()).isEqualByComparingTo(minOrderQty);
-        assertThat(config.maxOrderQty()).isEqualByComparingTo(maxOrderQty);
-        assertThat(config.minNotionalValue()).isEqualByComparingTo(minNotionalValue);
+        assertThat(entity.getId()).isEqualTo(originalId);
+        assertThat(entity.getSymbol()).isEqualTo(originalSymbol);
+        assertThat(entity.getTickSize()).isEqualByComparingTo(spec.tickSize());
+        assertThat(entity.getStepSize()).isEqualByComparingTo(spec.stepSize());
+        assertThat(entity.getMinOrderQty()).isEqualByComparingTo(originalMinOrderQty);
+        assertThat(entity.getMaxLeverage()).isEqualTo(originalMaxLeverage);
+        assertThat(entity.getMaxOrderQty()).isEqualByComparingTo(spec.maxOrderQty());
+        assertThat(entity.getMinNotionalValue()).isEqualByComparingTo(spec.minNotionalValue());
     }
 }

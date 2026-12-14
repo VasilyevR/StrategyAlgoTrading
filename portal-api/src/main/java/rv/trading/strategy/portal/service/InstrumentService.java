@@ -9,7 +9,7 @@ import rv.trading.strategy.portal.persistence.entity.InstrumentEntity;
 import rv.trading.strategy.portal.persistence.repository.InstrumentRepository;
 import rv.trading.strategy.portal.dto.request.InstrumentRequest;
 import rv.trading.strategy.portal.dto.view.InstrumentView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.InstrumentMapper;
 
 import java.util.List;
 
@@ -18,33 +18,33 @@ import java.util.List;
 public class InstrumentService {
     private final InstrumentRepository repository;
 
-    private final PortalViewMapper mapper;
+    private final InstrumentMapper mapper;
 
-    public InstrumentService(InstrumentRepository repository, PortalViewMapper mapper) {
+    public InstrumentService(InstrumentRepository repository, InstrumentMapper mapper) {
         this.repository = repository;
         this.mapper = mapper;
     }
 
     public List<InstrumentView> list() {
-        return repository.findAll().stream().map(mapper::toInstrumentView).toList();
+        return repository.findAll().stream().map(mapper::toView).toList();
     }
 
     public InstrumentView get(long id) {
-        return mapper.toInstrumentView(repository.findById(id).orElseThrow(InstrumentService::notFound));
+        return mapper.toView(repository.findById(id).orElseThrow(InstrumentService::notFound));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public InstrumentView create(InstrumentRequest request) {
-        return mapper.toInstrumentView(repository.save(mapper.toInstrumentEntity(request)));
+        return mapper.toView(repository.save(mapper.toEntity(request)));
     }
 
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public InstrumentView update(long id, InstrumentRequest request) {
         InstrumentEntity entity = repository.findById(id).orElseThrow(InstrumentService::notFound);
-        mapper.updateInstrument(request, entity);
-        return mapper.toInstrumentView(repository.save(entity));
+        mapper.updateEntity(request, entity);
+        return mapper.toView(repository.save(entity));
     }
 
     @Transactional

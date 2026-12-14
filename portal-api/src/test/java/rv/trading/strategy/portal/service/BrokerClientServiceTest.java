@@ -5,6 +5,7 @@ import org.instancio.Select;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -14,7 +15,7 @@ import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.BrokerClientMapper;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
@@ -27,8 +28,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
@@ -49,14 +48,11 @@ class BrokerClientServiceTest {
     @Mock
     private BrokerRepository brokerRepository;
 
-    @Mock
-    private PortalViewMapper mapper;
-
     private BrokerClientService service;
 
     @BeforeEach
     void setUp() {
-        service = new BrokerClientService(brokerClientRepository, brokerRepository, mapper,
+        service = new BrokerClientService(brokerClientRepository, brokerRepository, Mappers.getMapper(BrokerClientMapper.class),
                 Base64.getEncoder().encodeToString(MASTER_KEY));
         BrokerEntity broker = new BrokerEntity();
         broker.setId(BROKER_ID);
@@ -68,13 +64,6 @@ class BrokerClientServiceTest {
             entity.setId(CLIENT_ID);
             return entity;
         });
-        lenient().when(mapper.toBrokerClientView(any(BrokerClientEntity.class), eq(BrokerCode.BYBIT), anyString(), anyString()))
-                .thenAnswer(invocation -> {
-                    BrokerClientEntity entity = invocation.getArgument(0);
-                    return new BrokerClientView(entity.getId(), BrokerCode.BYBIT, entity.getLabel(),
-                            entity.getExternalAccountId(), invocation.getArgument(2), invocation.getArgument(3),
-                            entity.isPaper(), entity.getStatus().name());
-                });
     }
 
     @Test

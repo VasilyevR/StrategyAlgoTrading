@@ -3,27 +3,40 @@ package rv.trading.strategy.portal.service;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.server.ResponseStatusException;
+import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
+import rv.trading.strategy.contracts.validation.BusinessViolation;
+import rv.trading.strategy.portal.dto.request.StrategyFormRequest;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
+import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyShareEntity;
 import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
+import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyShareRepository;
 import rv.trading.strategy.portal.dto.request.StrategyRequest;
 import rv.trading.strategy.portal.dto.view.StrategyView;
-import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.mapper.PortalFormConstants;
+import rv.trading.strategy.portal.mapper.StrategyMapper;
+import rv.trading.strategy.portal.validation.PortalBusinessError;
 import rv.trading.strategy.portal.validation.StrategyExitModeConstraint;
 import rv.trading.strategy.portal.validation.StrategyExitModeUpdateContext;
+import rv.trading.strategy.portal.validation.StrategyFormRowCountsConstraint;
+import rv.trading.strategy.portal.validator.IndicatorParameterValidator;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -42,19 +55,27 @@ public class StrategyService {
 
     private final AlgotradingRepository algotradingRepository;
 
-    private final PortalViewMapper mapper;
+    private final IndicatorParameterRepository indicatorParameterRepository;
+
+    private final IndicatorParameterValidator indicatorParameterValidator;
+
+    private final StrategyMapper mapper;
 
     public StrategyService(StrategyRepository strategyRepository,
                            StrategyIndicatorRepository strategyIndicatorRepository,
                            StrategyShareRepository strategyShareRepository,
                            IndicatorRepository indicatorRepository,
                            AlgotradingRepository algotradingRepository,
-                           PortalViewMapper mapper) {
+                           IndicatorParameterRepository indicatorParameterRepository,
+                           IndicatorParameterValidator indicatorParameterValidator,
+                           StrategyMapper mapper) {
         this.strategyRepository = strategyRepository;
         this.strategyIndicatorRepository = strategyIndicatorRepository;
         this.strategyShareRepository = strategyShareRepository;
         this.indicatorRepository = indicatorRepository;
         this.algotradingRepository = algotradingRepository;
+        this.indicatorParameterRepository = indicatorParameterRepository;
+        this.indicatorParameterValidator = indicatorParameterValidator;
         this.mapper = mapper;
     }
 
@@ -73,12 +94,19 @@ public class StrategyService {
                 Objects.equals(strategy.getUserId(), userId))).toList();
     }
 
+    public StrategyView createFromForm(long userId, StrategyFormRequest formRequest) {
+        return create(userId, toStrategyRequest(formRequest));
+    }
+
+    public StrategyView updateFromForm(long userId, long strategyId, StrategyFormRequest formRequest) {
+        return update(userId, strategyId, toStrategyRequest(formRequest));
+    }
+
     public StrategyView create(long userId, StrategyRequest request) {
-        StrategyEntity entity = new StrategyEntity();
+        StrategyEntity entity = mapper.toEntity(request);
         entity.setUserId(userId);
         entity.setCreatedAt(Instant.now());
         entity.setUpdatedAt(entity.getCreatedAt());
-        apply(entity, request);
         StrategyEntity saved = strategyRepository.save(entity);
         saveIndicators(saved.getId(), request.indicators());
         return view(saved, userId, true);
@@ -90,7 +118,7 @@ public class StrategyService {
                 new StrategyExitModeUpdateContext(strategyId, request.exitMode()),
                 new StrategyExitModeConstraint(algotradingRepository)
         );
-        apply(entity, request);
+        mapper.updateEntity(request, entity);
         entity.setUpdatedAt(Instant.now());
         StrategyEntity saved = strategyRepository.save(entity);
         strategyIndicatorRepository.deleteAll(strategyIndicatorRepository.findByStrategyId(strategyId));
@@ -119,14 +147,7 @@ public class StrategyService {
         clone.setUpdatedAt(clone.getCreatedAt());
         clone = strategyRepository.save(clone);
         for (StrategyIndicatorEntity source : strategyIndicatorRepository.findByStrategyId(templateId)) {
-            StrategyIndicatorEntity indicator = new StrategyIndicatorEntity();
-            indicator.setStrategyId(clone.getId());
-            indicator.setIndicatorId(source.getIndicatorId());
-            indicator.setAlias(source.getAlias());
-            indicator.setRole(source.getRole());
-            indicator.setConditionGroup(source.getConditionGroup());
-            indicator.setParams(source.getParams());
-            strategyIndicatorRepository.save(indicator);
+            strategyIndicatorRepository.save(mapper.copyIndicatorEntity(clone.getId(), source));
         }
         return view(clone, userId, true);
     }
@@ -174,6 +195,65 @@ public class StrategyService {
         return strategy;
     }
 
+    private StrategyRequest toStrategyRequest(StrategyFormRequest formRequest) {
+        BusinessValidationChain.validate(formRequest, new StrategyFormRowCountsConstraint());
+        List<Long> ids = formRequest.indicatorIds() == null ? List.of() : formRequest.indicatorIds();
+        List<String> aliases = formRequest.aliases() == null ? List.of() : formRequest.aliases();
+        List<IndicatorRole> roles = formRequest.roles() == null ? List.of() : formRequest.roles();
+        List<Integer> groups = formRequest.conditionGroups() == null ? List.of() : formRequest.conditionGroups();
+        Map<Long, Map<String, IndicatorParameterEntity>> parametersByIndicator = loadParametersByIndicator(ids);
+        List<Map<String, Object>> validatedRowParams = new ArrayList<>(ids.size());
+        for (int row = 0; row < ids.size(); row++) {
+            Map<String, IndicatorParameterEntity> indicatorParameters =
+                    parametersByIndicator.getOrDefault(ids.get(row), Map.of());
+            validatedRowParams.add(parseAndValidateRowParameters(row, indicatorParameters, formRequest.form()));
+        }
+        List<StrategyRequest.IndicatorRequest> definitions = new ArrayList<>(ids.size());
+        for (int row = 0; row < ids.size(); row++) {
+            definitions.add(mapper.toIndicatorDefinition(
+                    ids.get(row), aliases.get(row), roles.get(row), groups.get(row), validatedRowParams.get(row)));
+        }
+        return mapper.toStrategyRequest(
+                formRequest.name(), formRequest.description(), formRequest.exitMode(), definitions);
+    }
+
+    private Map<Long, Map<String, IndicatorParameterEntity>> loadParametersByIndicator(List<Long> indicatorIds) {
+        if (indicatorIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Map<String, IndicatorParameterEntity>> byIndicator = new LinkedHashMap<>();
+        for (IndicatorParameterEntity parameter : indicatorParameterRepository.findByIndicatorIdIn(indicatorIds)) {
+            byIndicator.computeIfAbsent(parameter.getIndicatorId(), ignored -> new LinkedHashMap<>())
+                    .put(parameter.getParamKey(), parameter);
+        }
+        return byIndicator;
+    }
+
+    private Map<String, Object> parseAndValidateRowParameters(
+            int row,
+            Map<String, IndicatorParameterEntity> parameters,
+            MultiValueMap<String, String> form) {
+        if (form == null || form.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        String prefix = PortalFormConstants.PARAMETER_PREFIX + row + PortalFormConstants.PARAMETER_ROW_DELIMITER;
+        form.forEach((key, entries) -> {
+            if (key.startsWith(prefix) && !entries.isEmpty()) {
+                String parameterName = key.substring(prefix.length());
+                IndicatorParameterEntity parameter = parameters.get(parameterName);
+                if (parameter == null) {
+                    throw new BusinessValidationException(new BusinessViolation(
+                            PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER,
+                            PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER.messageTemplate().formatted(parameterName)
+                    ));
+                }
+                values.put(parameterName, indicatorParameterValidator.validateAndParse(parameter, entries.getFirst()));
+            }
+        });
+        return values;
+    }
+
     private StrategyEntity findOwned(long userId, long strategyId) {
         StrategyEntity entity = strategyRepository.findById(strategyId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
@@ -188,13 +268,7 @@ public class StrategyService {
             if (!indicatorRepository.existsById(definition.indicatorId())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indicator not found");
             }
-            StrategyIndicatorEntity entity = new StrategyIndicatorEntity();
-            entity.setStrategyId(strategyId);
-            entity.setIndicatorId(definition.indicatorId());
-            entity.setAlias(definition.alias());
-            entity.setRole(definition.role());
-            entity.setConditionGroup(definition.conditionGroup());
-            entity.setParams(definition.params());
+            StrategyIndicatorEntity entity = mapper.toIndicatorEntity(strategyId, definition);
             strategyIndicatorRepository.save(entity);
         }
     }
@@ -203,32 +277,18 @@ public class StrategyService {
         boolean copyAllowed = isPublic(entity) || Objects.equals(entity.getUserId(), userId)
                 || strategyShareRepository.findByStrategyIdAndUserId(entity.getId(), userId)
                 .map(StrategyShareEntity::isAllowCopy).orElse(false);
-        StrategyView base = mapper.toStrategyView(entity, editable, copyAllowed);
         List<StrategyView.IndicatorView> indicators = editable || isPublic(entity) || copyAllowed
                 ? strategyIndicatorRepository.findByStrategyId(entity.getId()).stream()
                 .map(this::toIndicatorView)
                 .toList()
                 : List.of();
-        return new StrategyView(base.id(), base.ownerId(), base.name(), base.description(), base.exitMode(),
-                base.createdAt(), base.updatedAt(), editable, copyAllowed, indicators);
+        return mapper.toView(entity, editable, copyAllowed, indicators);
     }
 
     private StrategyView.IndicatorView toIndicatorView(StrategyIndicatorEntity indicator) {
         IndicatorEntity indicatorEntity = indicatorRepository.findById(indicator.getIndicatorId())
                 .orElseThrow(() -> new IllegalStateException("Strategy indicator references an unknown indicator"));
-        return new StrategyView.IndicatorView(
-                indicator.getIndicatorId(),
-                indicatorEntity.getCode().name(),
-                indicator.getAlias(),
-                indicator.getRole(),
-                indicator.getConditionGroup(),
-                indicator.getParams());
-    }
-
-    private void apply(StrategyEntity entity, StrategyRequest request) {
-        entity.setName(request.name());
-        entity.setDescription(request.description());
-        entity.setExitMode(request.exitMode());
+        return mapper.toIndicatorView(indicator, indicatorEntity);
     }
 
     private static boolean isPublic(StrategyEntity strategy) {
