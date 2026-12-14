@@ -11,6 +11,17 @@ on:
       - 'trading-platform-parent/*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Services to deploy'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - portal-api
+          - market-collector
+          - trading-engine
 
 concurrency:
   group: trading-platform-${{ github.ref }}
@@ -53,7 +64,12 @@ jobs:
                 ;;
             esac
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            services="$all_services"
+            target="${{ inputs.target }}"
+            if [[ "$target" == "all" || -z "$target" ]]; then
+              services="$all_services"
+            else
+              services="$target"
+            fi
           fi
 
           echo "Target services: ${services:-none (CI only)}"
@@ -98,6 +114,9 @@ jobs:
     runs-on: self-hosted
     needs: build
     if: needs.build.outputs.services != ''
+    concurrency:
+      group: trading-platform-production-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
     env:
@@ -112,8 +131,18 @@ jobs:
       - name: Normalize GHCR namespace
         run: echo "IMAGE_NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
 
-      - name: Pull and recreate target application services
+      - name: Pull and recreate target application services in order
         run: |
-          echo "Deploying services: $SERVICES"
-          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml pull $SERVICES
-          docker compose -p trading-app --env-file "$ENV_FILE" -f deploy/docker-compose/docker-compose.app.yml up -d --no-deps $SERVICES
+          set -euo pipefail
+          compose="docker compose -p trading-app --env-file $ENV_FILE -f deploy/docker-compose/docker-compose.app.yml"
+          echo "Deploying services in order: $SERVICES"
+          for service in $SERVICES; do
+            echo "=== Pulling $service ==="
+            $compose pull "$service"
+            echo "=== Recreating $service (waiting for healthy) ==="
+            if ! $compose up -d --no-deps --wait --wait-timeout 120 "$service"; then
+              echo "=== Deployment failed for $service; recent logs ===" >&2
+              $compose logs --tail=60 "$service" >&2 || true
+              exit 1
+            fi
+          done
