@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
@@ -44,8 +45,10 @@ import java.util.Map;
 public class AlgotradingService {
     private static final String NOT_FOUND = "Algotrading not found";
 
-    private static final String EXECUTION_HISTORY_CLEANUP_UNAVAILABLE =
-            "Trading history could not be cleaned up because the trading engine is unavailable. Try again later.";
+    private static final String ARCHIVED_READ_ONLY = "Archived bot is read-only";
+
+    private static final String EXECUTION_SUMMARY_UNAVAILABLE =
+            "Bot execution state could not be verified because the trading engine is unavailable. Try again later.";
 
     private final AlgotradingRepository algotradingRepository;
 
@@ -103,47 +106,75 @@ public class AlgotradingService {
         entity.setStatus(AlgotradingStatus.STOPPED);
         entity.setCreatedAt(Instant.now());
         entity.setUpdatedAt(entity.getCreatedAt());
-        return mapper.toAlgotradingView(algotradingRepository.save(entity));
+        AlgotradingEntity saved = algotradingRepository.save(entity);
+        eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.STOP));
+        return mapper.toAlgotradingView(saved);
     }
 
     public AlgotradingView update(long userId, long id, AlgotradingRequest request) {
         AlgotradingEntity entity = findOwned(userId, id);
+        ensureNotArchived(entity);
+        boolean subscriptionChanged = isSubscriptionChanged(entity, request);
         ensureOwnedBrokerClient(userId, request.brokerClientId());
         ensureExecutableStrategy(userId, request.strategyId());
         requireInstrumentPair(request.instrumentPairId());
         requireTimeframe(request.timeframeId());
         apply(entity, request);
         entity.setUpdatedAt(Instant.now());
-        return mapper.toAlgotradingView(algotradingRepository.save(entity));
+        AlgotradingEntity saved = algotradingRepository.save(entity);
+        if (subscriptionChanged && saved.getStatus() != AlgotradingStatus.ACTIVE) {
+            eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.STOP));
+        }
+        return mapper.toAlgotradingView(saved);
+    }
+
+    public AlgotradingView archive(long userId, long id) {
+        AlgotradingEntity entity = findOwned(userId, id);
+        if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
+            return mapper.toAlgotradingView(entity);
+        }
+        ensureCanArchiveOrDelete(entity);
+        return archiveEntity(entity);
     }
 
     public void delete(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
-        if (entity.getStatus() == AlgotradingStatus.ACTIVE) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stop the bot before deleting it");
-        }
-        try {
-            tradingEngineClient.deleteExecutionHistory(id);
-        } catch (RestClientException exception) {
+        if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
             throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE,
-                    EXECUTION_HISTORY_CLEANUP_UNAVAILABLE,
-                    exception
+                    HttpStatus.CONFLICT,
+                    "Archived bot with execution history cannot be deleted"
             );
         }
+        BotExecutionSummaryView summary = ensureCanArchiveOrDelete(entity);
+        if (summary.hasHistory()) {
+            archiveEntity(entity);
+            return;
+        }
         algotradingRepository.delete(entity);
+        eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(id, BotControlCommand.STOP));
     }
 
     @Transactional(readOnly = true)
     public List<AlgotradingView> list(long userId) {
+        return list(userId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AlgotradingView> list(long userId, boolean includeArchived) {
         List<Long> clientIds = brokerClientRepository.findByUserId(userId).stream()
                 .map(client -> client.getId()).toList();
-        return clientIds.isEmpty() ? List.of() : algotradingRepository.findByBrokerClientIdIn(clientIds).stream()
-                .map(mapper::toAlgotradingView).toList();
+        if (clientIds.isEmpty()) {
+            return List.of();
+        }
+        List<AlgotradingEntity> bots = includeArchived
+                ? algotradingRepository.findByBrokerClientIdIn(clientIds)
+                : algotradingRepository.findByBrokerClientIdInAndStatusNot(clientIds, AlgotradingStatus.ARCHIVED);
+        return bots.stream().map(mapper::toAlgotradingView).toList();
     }
 
     public void start(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
+        ensureNotArchived(entity);
         ensureExecutableStrategy(userId, entity.getStrategyId());
         entity.setStatus(AlgotradingStatus.ACTIVE);
         entity.setErrorMessage(null);
@@ -152,12 +183,14 @@ public class AlgotradingService {
 
     public void stop(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
+        ensureNotArchived(entity);
         entity.setStatus(AlgotradingStatus.STOPPED);
         publish(entity, BotControlCommand.STOP);
     }
 
     public void reloadParameters(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
+        ensureNotArchived(entity);
         ensureExecutableStrategy(userId, entity.getStrategyId());
         publish(entity, BotControlCommand.RELOAD_PARAMS);
     }
@@ -168,6 +201,9 @@ public class AlgotradingService {
         }
         AlgotradingEntity entity = algotradingRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
+            return;
+        }
         entity.setStatus(status);
         entity.setErrorMessage(errorMessage);
         entity.setUpdatedAt(Instant.now());
@@ -188,7 +224,7 @@ public class AlgotradingService {
     @Transactional(readOnly = true)
     public List<MarketSubscription> activeSubscriptions() {
         Map<Long, SubscriptionBuilder> grouped = new LinkedHashMap<>();
-        for (AlgotradingEntity bot : algotradingRepository.findByStatus(AlgotradingStatus.ACTIVE)) {
+        for (AlgotradingEntity bot : algotradingRepository.findByStatusNot(AlgotradingStatus.ARCHIVED)) {
             InstrumentPairEntity pair = requireInstrumentPair(bot.getInstrumentPairId());
             BrokerEntity broker = brokerRepository.findById(pair.getBrokerId())
                     .orElseThrow(() -> new IllegalStateException("Instrument pair references an unknown broker"));
@@ -230,6 +266,51 @@ public class AlgotradingService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
         ensureOwnedBrokerClient(userId, entity.getBrokerClientId());
         return entity;
+    }
+
+    private static void ensureNotArchived(AlgotradingEntity entity) {
+        if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ARCHIVED_READ_ONLY);
+        }
+    }
+
+    private BotExecutionSummaryView ensureCanArchiveOrDelete(AlgotradingEntity entity) {
+        if (entity.getStatus() == AlgotradingStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stop the bot before archiving or deleting");
+        }
+        BotExecutionSummaryView summary;
+        try {
+            summary = tradingEngineClient.executionSummary(entity.getId());
+        } catch (RestClientException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    EXECUTION_SUMMARY_UNAVAILABLE,
+                    exception
+            );
+        }
+        if (summary.hasOpenPosition() || summary.hasActiveOrders()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Cannot archive or delete bot with an open position or active orders"
+            );
+        }
+        return summary;
+    }
+
+    private AlgotradingView archiveEntity(AlgotradingEntity entity) {
+        Instant now = Instant.now();
+        entity.setStatus(AlgotradingStatus.ARCHIVED);
+        entity.setArchivedAt(now);
+        entity.setErrorMessage(null);
+        entity.setUpdatedAt(now);
+        AlgotradingEntity saved = algotradingRepository.save(entity);
+        eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.STOP));
+        return mapper.toAlgotradingView(saved);
+    }
+
+    private static boolean isSubscriptionChanged(AlgotradingEntity entity, AlgotradingRequest request) {
+        return !entity.getInstrumentPairId().equals(request.instrumentPairId())
+                || !entity.getTimeframeId().equals(request.timeframeId());
     }
 
     private void ensureOwnedBrokerClient(long userId, long brokerClientId) {

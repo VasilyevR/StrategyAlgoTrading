@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
@@ -43,59 +45,86 @@ public class AlgotradingController {
     }
 
     @GetMapping("/bots")
-    public String bots(@AuthenticationPrincipal PortalUserPrincipal principal, Model model) {
-        populate(principal.id(), model);
+    public String bots(@AuthenticationPrincipal PortalUserPrincipal principal,
+                       @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
+                       Model model) {
+        populate(principal.id(), showArchived, model);
         return "bots";
     }
 
     @PostMapping("/bots")
     public String create(@AuthenticationPrincipal PortalUserPrincipal principal,
                          @Valid @ModelAttribute AlgotradingRequest request,
+                         @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
                          Model model) {
         algotradingService.create(principal.id(), request);
-        return refreshRows(principal.id(), model);
+        return refreshRows(principal.id(), showArchived, model);
     }
 
     @PostMapping("/bots/{id}")
     public String update(@AuthenticationPrincipal PortalUserPrincipal principal,
                          @PathVariable long id,
                          @Valid @ModelAttribute AlgotradingRequest request,
+                         @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
                          Model model) {
         algotradingService.update(principal.id(), id, request);
-        return refreshRows(principal.id(), model);
+        return refreshRows(principal.id(), showArchived, model);
     }
 
     @PostMapping("/bots/{id}/start")
-    public String start(@AuthenticationPrincipal PortalUserPrincipal principal, @PathVariable long id, Model model) {
+    public String start(@AuthenticationPrincipal PortalUserPrincipal principal,
+                        @PathVariable long id,
+                        @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
+                        Model model) {
         algotradingService.start(principal.id(), id);
-        return refreshRows(principal.id(), model);
+        return refreshRows(principal.id(), showArchived, model);
     }
 
     @PostMapping("/bots/{id}/stop")
-    public String stop(@AuthenticationPrincipal PortalUserPrincipal principal, @PathVariable long id, Model model) {
+    public String stop(@AuthenticationPrincipal PortalUserPrincipal principal,
+                       @PathVariable long id,
+                       @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
+                       Model model) {
         algotradingService.stop(principal.id(), id);
-        return refreshRows(principal.id(), model);
+        return refreshRows(principal.id(), showArchived, model);
     }
 
     @PostMapping("/bots/{id}/reload-params")
-    public String reload(@AuthenticationPrincipal PortalUserPrincipal principal, @PathVariable long id, Model model) {
+    public String reload(@AuthenticationPrincipal PortalUserPrincipal principal,
+                         @PathVariable long id,
+                         @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
+                         Model model) {
         algotradingService.reloadParameters(principal.id(), id);
-        return refreshRows(principal.id(), model);
+        return refreshRows(principal.id(), showArchived, model);
+    }
+
+    @PostMapping("/bots/{id}/archive")
+    public String archive(@AuthenticationPrincipal PortalUserPrincipal principal,
+                          @PathVariable long id,
+                          @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
+                          Model model) {
+        algotradingService.archive(principal.id(), id);
+        return refreshRows(principal.id(), showArchived, model);
     }
 
     @PostMapping("/bots/{id}/delete")
-    public String delete(@AuthenticationPrincipal PortalUserPrincipal principal, @PathVariable long id, Model model) {
+    public String delete(@AuthenticationPrincipal PortalUserPrincipal principal,
+                         @PathVariable long id,
+                         @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
+                         Model model) {
         algotradingService.delete(principal.id(), id);
-        return refreshRows(principal.id(), model);
+        return refreshRows(principal.id(), showArchived, model);
     }
 
-    private String refreshRows(long userId, Model model) {
-        populate(userId, model);
+    private String refreshRows(long userId, boolean showArchived, Model model) {
+        populate(userId, showArchived, model);
         return "bots :: botRows";
     }
 
-    private void populate(long userId, Model model) {
-        model.addAttribute("bots", algotradingService.list(userId));
+    private void populate(long userId, boolean showArchived, Model model) {
+        model.addAttribute("showArchived", showArchived);
+        model.addAttribute("archivedStatus", AlgotradingStatus.ARCHIVED);
+        model.addAttribute("bots", algotradingService.list(userId, showArchived));
         model.addAttribute("accounts", brokerClientService.list(userId));
         model.addAttribute("strategies", strategyService.list(userId));
         model.addAttribute("instrumentPairs", instrumentPairService.list().stream()

@@ -10,6 +10,7 @@ public record PositionView(
         Long id,
         Long brokerClientId,
         Long instrumentPairId,
+        Long algotradingId,
         PositionSide side,
         PositionStatus status,
         BigDecimal quantity,

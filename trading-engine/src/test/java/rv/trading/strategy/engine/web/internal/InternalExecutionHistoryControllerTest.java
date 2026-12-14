@@ -11,13 +11,17 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import rv.trading.strategy.contracts.InternalApiHeaders;
 import rv.trading.strategy.contracts.InternalApiPaths;
+import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.engine.security.InternalTokenAuthFilter;
 import rv.trading.strategy.engine.service.ExecutionHistoryCleanupService;
 import rv.trading.strategy.engine.web.GlobalExceptionHandler;
 
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(
@@ -37,6 +41,21 @@ class InternalExecutionHistoryControllerTest {
 
     @MockitoBean
     private ExecutionHistoryCleanupService cleanupService;
+
+    @Test
+    void returnsBotExecutionSummary() throws Exception {
+        String path = InternalApiPaths.ALGOTRADING_EXECUTION_SUMMARY
+                .replace("{id}", Long.toString(ALGOTRADING_ID));
+        given(cleanupService.executionSummary(ALGOTRADING_ID))
+                .willReturn(new BotExecutionSummaryView(ALGOTRADING_ID, true, true, false));
+
+        mockMvc.perform(get(path).header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.algotradingId").value(ALGOTRADING_ID))
+                .andExpect(jsonPath("$.hasHistory").value(true))
+                .andExpect(jsonPath("$.hasOpenPosition").value(true))
+                .andExpect(jsonPath("$.hasActiveOrders").value(false));
+    }
 
     @Test
     void deletesExecutionHistoryAndReturnsNoContent() throws Exception {

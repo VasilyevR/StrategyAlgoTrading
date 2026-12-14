@@ -6,8 +6,8 @@
             <h1>Bots</h1></div>
     </div>
     <section class="panel"><h2>Create a bot</h2>
-        <form class="form-grid" th:action="@{/bots}" method="post" hx-post="/bots" hx-target="#botRows"
-              hx-swap="outerHTML">
+        <form class="form-grid" th:action="@{/bots}" method="post" hx-target="#botRows"
+              th:hx-post="@{/bots(showArchived=${showArchived})}" hx-swap="outerHTML">
             <label>Broker account<select name="brokerClientId" required>
                 <option th:each="account : ${accounts}" th:value="${account.id}" th:text="${account.label}"></option>
             </select></label>
@@ -38,6 +38,10 @@
         <div class="section-heading">
             <div><p class="eyebrow">Your automation</p>
                 <h2>Bot instances</h2></div>
+            <div>
+                <a class="button button-small" th:href="@{/bots(showArchived=${!showArchived})}"
+                   th:text="${showArchived} ? 'Hide archived' : 'Show archived'">Show archived</a>
+            </div>
         </div>
         <div class="table-wrap">
             <table>
@@ -65,24 +69,33 @@
                     <td th:text="${bot.directionMode}"></td>
                     <td th:text="${bot.sizingMode}"></td>
                     <td th:text="${bot.orderVolume}"></td>
-                    <td><span class="status" th:text="${bot.status}"></span><span class="error-text"
-                                                                                  th:if="${bot.errorMessage}"
-                                                                                  th:text="${bot.errorMessage}"></span>
+                    <td>
+                        <span class="status" th:text="${bot.status}"></span>
+                        <span class="muted" th:if="${bot.archivedAt}"
+                              th:text="${#temporals.format(bot.archivedAt, 'yyyy-MM-dd HH:mm')}"></span>
+                        <span class="error-text" th:if="${bot.errorMessage}"
+                              th:text="${bot.errorMessage}"></span>
                     </td>
                     <td class="actions">
-                        <button class="button button-small" th:hx-post="@{/bots/{id}/start(id=${bot.id})}"
-                                hx-target="#botRows" hx-swap="outerHTML">Start
-                        </button>
-                        <button class="button button-small" th:hx-post="@{/bots/{id}/stop(id=${bot.id})}"
-                                hx-target="#botRows" hx-swap="outerHTML">Stop
-                        </button>
-                        <button class="button button-small" th:hx-post="@{/bots/{id}/reload-params(id=${bot.id})}"
-                                hx-target="#botRows" hx-swap="outerHTML">Reload params
-                        </button>
-                        <button class="button button-small button-danger"
-                                th:hx-post="@{/bots/{id}/delete(id=${bot.id})}" hx-target="#botRows"
-                                hx-swap="outerHTML">Delete
-                        </button>
+                        <th:block th:if="${bot.status != archivedStatus}">
+                            <button class="button button-small"
+                                    th:hx-post="@{/bots/{id}/start(id=${bot.id}, showArchived=${showArchived})}"
+                                    hx-target="#botRows" hx-swap="outerHTML">Start
+                            </button>
+                            <button class="button button-small"
+                                    th:hx-post="@{/bots/{id}/stop(id=${bot.id}, showArchived=${showArchived})}"
+                                    hx-target="#botRows" hx-swap="outerHTML">Stop
+                            </button>
+                            <button class="button button-small"
+                                    th:hx-post="@{/bots/{id}/reload-params(id=${bot.id}, showArchived=${showArchived})}"
+                                    hx-target="#botRows" hx-swap="outerHTML">Reload params
+                            </button>
+                            <button class="button button-small button-danger"
+                                    th:hx-post="@{/bots/{id}/delete(id=${bot.id}, showArchived=${showArchived})}"
+                                    hx-target="#botRows" hx-swap="outerHTML">Archive / Delete
+                            </button>
+                        </th:block>
+                        <span class="muted" th:if="${bot.status == archivedStatus}">Read-only</span>
                     </td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(bots)}">

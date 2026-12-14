@@ -438,6 +438,7 @@ class AlgotradingWorkerTest {
         ArgumentCaptor<PositionEntity> savedPositions = ArgumentCaptor.forClass(PositionEntity.class);
         verify(persistence, times(3)).savePosition(savedPositions.capture());
         assertThat(savedPositions.getAllValues().get(2).getSide()).isEqualTo(PositionSide.SHORT);
+        assertThat(savedPositions.getAllValues().get(2).getAlgotradingId()).isEqualTo(hybridConfig.algotradingId());
         assertThat(savedPositions.getAllValues().get(2).getCurrentStopLoss()).isEqualByComparingTo("110.1");
         verify(persistence).updateSignalStatus(any(SignalEntity.class), eq(SignalStatus.EXECUTED), eq(null));
     }

@@ -307,6 +307,7 @@ class TradingEnginePersistenceTest {
         position.setVersion(null);
         position.setBrokerClientId(brokerClientId);
         position.setInstrumentPairId(instrumentPairId);
+        position.setAlgotradingId(algotradingId);
         position.setSide(PositionSide.LONG);
         position.setStatus(status);
         position.setQuantity(new BigDecimal("2.50000000"));

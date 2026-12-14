@@ -61,4 +61,7 @@ public class AlgotradingEntity extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "sizing_mode", nullable = false, length = 24)
     private SizingMode sizingMode;
+
+    @Column(name = "archived_at")
+    private Instant archivedAt;
 }

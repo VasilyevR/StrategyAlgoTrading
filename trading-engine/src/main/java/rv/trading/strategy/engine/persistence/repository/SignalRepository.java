@@ -23,4 +23,6 @@ public interface SignalRepository extends JpaRepository<SignalEntity, Long> {
             long algotradingId,
             SignalStatus status
     );
+
+    boolean existsByAlgotradingId(long algotradingId);
 }

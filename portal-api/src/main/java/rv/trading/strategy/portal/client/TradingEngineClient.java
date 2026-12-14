@@ -7,6 +7,7 @@ import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
 import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
+import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.contracts.dto.internal.PositionView;
@@ -17,6 +18,9 @@ import java.util.List;
 
 @HttpExchange
 public interface TradingEngineClient {
+
+    @GetExchange(InternalApiPaths.ALGOTRADING_EXECUTION_SUMMARY)
+    BotExecutionSummaryView executionSummary(@PathVariable(InternalApiParams.ID_PATH_PARAM) long algotradingId);
 
     @DeleteExchange(InternalApiPaths.ALGOTRADING_EXECUTION_HISTORY)
     void deleteExecutionHistory(@PathVariable(InternalApiParams.ID_PATH_PARAM) long algotradingId);

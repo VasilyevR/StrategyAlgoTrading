@@ -198,6 +198,7 @@ class WorkerOrderExecutor {
         PositionEntity position = new PositionEntity();
         position.setBrokerClientId(config.brokerClientId());
         position.setInstrumentPairId(config.instrumentPairId());
+        position.setAlgotradingId(config.algotradingId());
         position.setSide(positionSide);
         position.setStatus(PositionStatus.OPEN);
         position.setQuantity(filledQuantity);

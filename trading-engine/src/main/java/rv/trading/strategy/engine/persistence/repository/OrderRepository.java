@@ -48,6 +48,10 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
             Collection<OrderStatus> statuses
     );
 
+    boolean existsByAlgotradingId(long algotradingId);
+
+    boolean existsByAlgotradingIdAndStatusIn(long algotradingId, Collection<OrderStatus> statuses);
+
     Optional<OrderEntity> findFirstByPositionIdAndOrderTypeAndStatusIn(
             Long positionId,
             OrderType orderType,

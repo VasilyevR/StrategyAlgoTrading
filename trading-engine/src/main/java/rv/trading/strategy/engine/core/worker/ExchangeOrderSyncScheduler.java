@@ -145,6 +145,7 @@ public class ExchangeOrderSyncScheduler {
         PositionEntity position = new PositionEntity();
         position.setBrokerClientId(order.getBrokerClientId());
         position.setInstrumentPairId(order.getInstrumentPairId());
+        position.setAlgotradingId(order.getAlgotradingId());
         position.setSide(order.getSide() == OrderSide.BUY ? PositionSide.LONG : PositionSide.SHORT);
         position.setStatus(PositionStatus.OPEN);
         BigDecimal filledQuantity = order.getFilledQuantity();

@@ -40,7 +40,8 @@ class SharedContractTypesTest {
                 AlgotradingStatus.ACTIVE,
                 AlgotradingStatus.PAUSED,
                 AlgotradingStatus.STOPPED,
-                AlgotradingStatus.ERROR
+                AlgotradingStatus.ERROR,
+                AlgotradingStatus.ARCHIVED
         );
         assertThat(DirectionMode.values()).containsExactly(
                 DirectionMode.LONG_ONLY, DirectionMode.SHORT_ONLY, DirectionMode.BOTH

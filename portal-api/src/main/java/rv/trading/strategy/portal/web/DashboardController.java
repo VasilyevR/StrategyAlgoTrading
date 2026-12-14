@@ -48,7 +48,7 @@ public class DashboardController {
         model.addAttribute("openPositions", dashboard.openPositions());
         model.addAttribute("closedPositions", dashboard.closedPositions());
         model.addAttribute("orders", dashboard.orders());
-        model.addAttribute("bots", algotradingService.list(userId));
+        model.addAttribute("bots", algotradingService.list(userId, true));
         model.addAttribute("selectedBotId", botId);
         model.addAttribute("signals", dashboard.signals());
         model.addAttribute("engineOffline", dashboard.engineOffline());

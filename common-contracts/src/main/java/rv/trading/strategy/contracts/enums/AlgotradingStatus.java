@@ -4,5 +4,6 @@ public enum AlgotradingStatus {
     ACTIVE,
     PAUSED,
     STOPPED,
-    ERROR
+    ERROR,
+    ARCHIVED
 }

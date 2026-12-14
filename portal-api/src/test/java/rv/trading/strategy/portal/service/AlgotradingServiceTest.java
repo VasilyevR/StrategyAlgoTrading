@@ -13,12 +13,15 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
+import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.InstrumentMarketType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
+import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.client.TradingEngineClient;
 import rv.trading.strategy.portal.mapper.PortalViewMapper;
@@ -43,7 +46,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -124,37 +126,129 @@ class AlgotradingServiceTest {
                 .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
                 .isEqualTo(HttpStatus.CONFLICT);
         verify(algotradingRepository, never()).delete(any(AlgotradingEntity.class));
-        verify(tradingEngineClient, never()).deleteExecutionHistory(BOT_ID);
+        verify(tradingEngineClient, never()).executionSummary(BOT_ID);
     }
 
     @Test
-    void deletesHistoryBeforeDeletingAStoppedBot() {
+    void archivesStoppedBotWhenExecutionHistoryExistsOnDelete() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
         when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, false));
 
         service.delete(USER_ID, BOT_ID);
 
-        InOrder deletionOrder = inOrder(tradingEngineClient, algotradingRepository);
-        deletionOrder.verify(tradingEngineClient).deleteExecutionHistory(BOT_ID);
-        deletionOrder.verify(algotradingRepository).delete(bot);
+        assertThat(bot.getStatus()).isEqualTo(AlgotradingStatus.ARCHIVED);
+        assertThat(bot.getArchivedAt()).isNotNull();
+        assertThat(bot.getErrorMessage()).isNull();
+        verify(algotradingRepository).save(bot);
+        verify(algotradingRepository, never()).delete(bot);
+        verify(tradingEngineClient, never()).deleteExecutionHistory(BOT_ID);
+        ArgumentCaptor<AlgotradingControlRequestedEvent> eventCaptor =
+                ArgumentCaptor.forClass(AlgotradingControlRequestedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().command()).isEqualTo(BotControlCommand.STOP);
     }
 
     @Test
-    void doesNotDeleteStoppedBotWhenHistoryCleanupIsUnavailable() {
+    void physicallyDeletesStoppedBotWhenNoExecutionHistoryExists() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
         when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        doThrow(new RestClientException("Trading engine is offline"))
-                .when(tradingEngineClient).deleteExecutionHistory(BOT_ID);
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, false, false, false));
+
+        service.delete(USER_ID, BOT_ID);
+
+        InOrder deletionOrder = inOrder(tradingEngineClient, algotradingRepository, eventPublisher);
+        deletionOrder.verify(tradingEngineClient).executionSummary(BOT_ID);
+        deletionOrder.verify(algotradingRepository).delete(bot);
+        deletionOrder.verify(eventPublisher).publishEvent(any(AlgotradingControlRequestedEvent.class));
+    }
+
+    @Test
+    void conflictsWhenArchivingOrDeletingBotWithOpenPositionOrActiveOrders() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, true, true, false));
 
         assertThatThrownBy(() -> service.delete(USER_ID, BOT_ID))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("Trading history could not be cleaned up")
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, true));
+
+        assertThatThrownBy(() -> service.archive(USER_ID, BOT_ID))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(algotradingRepository, never()).delete(bot);
+    }
+
+    @Test
+    void doesNotDeleteStoppedBotWhenExecutionSummaryIsUnavailable() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenThrow(new RestClientException("Trading engine is offline"));
+
+        assertThatThrownBy(() -> service.delete(USER_ID, BOT_ID))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("Bot execution state could not be verified")
                 .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
                 .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
 
         verify(algotradingRepository, never()).delete(bot);
+    }
+
+    @Test
+    void archivedBotRejectsMutationsAndControlCommands() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ARCHIVED, 3L, 4L);
+        AlgotradingRequest request = Instancio.create(AlgotradingRequest.class);
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+
+        assertThatThrownBy(() -> service.start(USER_ID, BOT_ID))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThatThrownBy(() -> service.update(USER_ID, BOT_ID, request))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThatThrownBy(() -> service.reloadParameters(USER_ID, BOT_ID))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        assertThatThrownBy(() -> service.delete(USER_ID, BOT_ID))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void listExcludesArchivedByDefaultAndIncludesWhenRequested() {
+        AlgotradingEntity active = bot(AlgotradingStatus.ACTIVE, 3L, 4L);
+        AlgotradingEntity archived = bot(AlgotradingStatus.ARCHIVED, 3L, 4L);
+        AlgotradingView activeView = Instancio.create(AlgotradingView.class);
+        AlgotradingView archivedView = Instancio.create(AlgotradingView.class);
+        when(brokerClientRepository.findByUserId(USER_ID)).thenReturn(List.of(client()));
+        when(algotradingRepository.findByBrokerClientIdInAndStatusNot(List.of(CLIENT_ID), AlgotradingStatus.ARCHIVED))
+                .thenReturn(List.of(active));
+        when(algotradingRepository.findByBrokerClientIdIn(List.of(CLIENT_ID)))
+                .thenReturn(List.of(active, archived));
+        when(mapper.toAlgotradingView(active)).thenReturn(activeView);
+        when(mapper.toAlgotradingView(archived)).thenReturn(archivedView);
+
+        assertThat(service.list(USER_ID)).containsExactly(activeView);
+        assertThat(service.list(USER_ID, true)).containsExactly(activeView, archivedView);
     }
 
     @Test
@@ -181,9 +275,10 @@ class AlgotradingServiceTest {
     @Test
     void groupsActiveSubscriptionsByInstrumentPairAndDeduplicatesTimeframes() {
         AlgotradingEntity first = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
-        AlgotradingEntity second = bot(AlgotradingStatus.ACTIVE, 8L, 4L);
-        AlgotradingEntity third = bot(AlgotradingStatus.ACTIVE, 9L, 4L);
-        when(algotradingRepository.findByStatus(AlgotradingStatus.ACTIVE)).thenReturn(List.of(first, second, third));
+        AlgotradingEntity second = bot(AlgotradingStatus.STOPPED, 8L, 4L);
+        AlgotradingEntity third = bot(AlgotradingStatus.ERROR, 9L, 4L);
+        when(algotradingRepository.findByStatusNot(AlgotradingStatus.ARCHIVED))
+                .thenReturn(List.of(first, second, third));
         InstrumentPairEntity pair = pair(8L);
         InstrumentPairEntity otherPair = pair(9L);
         when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(pair));

@@ -87,6 +87,7 @@ class ExchangeOrderSyncSchedulerTest {
         ArgumentCaptor<PositionEntity> positionCaptor = ArgumentCaptor.forClass(PositionEntity.class);
         verify(persistenceService).savePosition(positionCaptor.capture());
         PositionEntity createdPosition = positionCaptor.getValue();
+        assertThat(createdPosition.getAlgotradingId()).isEqualTo(ALGOTRADING_ID);
         assertThat(createdPosition.getSide()).isEqualTo(PositionSide.LONG);
         assertThat(createdPosition.getStatus()).isEqualTo(PositionStatus.OPEN);
         assertThat(createdPosition.getQuantity()).isEqualByComparingTo("2.5");

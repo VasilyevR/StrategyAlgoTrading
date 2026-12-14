@@ -36,6 +36,9 @@ public class PositionEntity {
     @Column(name = "instrument_pair_id", nullable = false)
     private Long instrumentPairId;
 
+    @Column(name = "algotrading_id")
+    private Long algotradingId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "side", nullable = false, length = 16)
     private PositionSide side;
