@@ -22,6 +22,8 @@ public class PositionSizer {
     public static final String ABOVE_MAX_ORDER_QTY_MESSAGE = "Calculated quantity exceeds the maximum order quantity";
     public static final String BELOW_MIN_NOTIONAL_MESSAGE = "Calculated order value is below the minimum notional value";
 
+    private static final BigDecimal BUYING_POWER_BUFFER = new BigDecimal("0.95");
+
     private final BrokerExecutionPort brokerExecutionPort;
     private final IndicatorRegistry indicatorRegistry;
 
@@ -62,7 +64,13 @@ public class PositionSizer {
             }
             BigDecimal riskAmount = balance.multiply(config.orderVolume()).divide(
                     BigDecimal.valueOf(100), 12, RoundingMode.HALF_UP);
-            quantity = floorToStep(riskAmount.divide(distance, 12, RoundingMode.HALF_UP), config.stepSize());
+            BigDecimal rawQty = riskAmount.divide(distance, 12, RoundingMode.HALF_UP);
+            int leverage = config.leverage() == null ? 1 : config.leverage();
+            BigDecimal maxNotional = balance.multiply(BigDecimal.valueOf(leverage))
+                    .multiply(BUYING_POWER_BUFFER);
+            BigDecimal maxBuyingPowerQty = maxNotional.divide(entryPrice, 12, RoundingMode.DOWN);
+            BigDecimal cappedQty = rawQty.min(maxBuyingPowerQty);
+            quantity = floorToStep(cappedQty, config.stepSize());
         } else {
             throw new OrderSizingException(ZERO_QUANTITY_MESSAGE);
         }

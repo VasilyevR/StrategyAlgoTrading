@@ -11,6 +11,7 @@ import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.InstrumentMarketType;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.Optional;
 
@@ -75,6 +76,9 @@ public class BybitInstrumentInfoClient {
         BigDecimal minNotionalValue = positiveDecimal(lotSizeFilter.path(BybitConstants.MIN_NOTIONAL_VALUE_KEY))
                 .or(() -> positiveDecimal(lotSizeFilter.path(BybitConstants.MIN_ORDER_AMT_KEY)))
                 .orElse(null);
+        Integer maxLeverage = positiveFlooredInt(instrument.path(BybitConstants.LEVERAGE_FILTER_KEY)
+                .path(BybitConstants.MAX_LEVERAGE_KEY))
+                .orElse(null);
 
         return tickSize.flatMap(tick -> stepSize.map(step -> new InstrumentSpecView(
                 BrokerCode.BYBIT,
@@ -84,8 +88,25 @@ public class BybitInstrumentInfoClient {
                 step,
                 minOrderQty,
                 maxOrderQty,
-                minNotionalValue
+                minNotionalValue,
+                maxLeverage
         )));
+    }
+
+    private Optional<Integer> positiveFlooredInt(JsonNode value) {
+        if (value.isMissingNode() || value.isNull()) {
+            return Optional.empty();
+        }
+        try {
+            String textValue = value.asString();
+            if (textValue == null || textValue.isBlank()) {
+                return Optional.empty();
+            }
+            int floored = new BigDecimal(textValue).setScale(0, RoundingMode.DOWN).intValueExact();
+            return floored >= 1 ? Optional.of(floored) : Optional.empty();
+        } catch (ArithmeticException | NumberFormatException exception) {
+            return Optional.empty();
+        }
     }
 
     private Optional<BigDecimal> positiveDecimal(JsonNode value) {

@@ -6,6 +6,7 @@ import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -31,6 +32,7 @@ public record AlgotradingRuntimeConfig(
         BigDecimal minOrderQty,
         BigDecimal maxOrderQty,
         BigDecimal minNotionalValue,
+        @Min(1) Integer leverage,
         @NotNull @Valid List<StrategyIndicatorConfig> indicators
 ) {
 }

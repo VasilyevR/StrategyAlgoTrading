@@ -125,6 +125,7 @@ class TradingViewSmaParityFunctionalTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "minOrderQty"), new BigDecimal("1.0"))
                 .set(Select.field(AlgotradingRuntimeConfig.class, "maxOrderQty"), new BigDecimal("10.0"))
                 .set(Select.field(AlgotradingRuntimeConfig.class, "minNotionalValue"), new BigDecimal("5.0"))
+                .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 1)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of(smaConfig))
                 .create();
 

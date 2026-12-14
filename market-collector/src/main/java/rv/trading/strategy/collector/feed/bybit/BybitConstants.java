@@ -16,6 +16,8 @@ public final class BybitConstants {
     public static final String LIST_KEY = "list";
     public static final String PRICE_FILTER_KEY = "priceFilter";
     public static final String LOT_SIZE_FILTER_KEY = "lotSizeFilter";
+    public static final String LEVERAGE_FILTER_KEY = "leverageFilter";
+    public static final String MAX_LEVERAGE_KEY = "maxLeverage";
     public static final String TICK_SIZE_KEY = "tickSize";
     public static final String QTY_STEP_KEY = "qtyStep";
     public static final String BASE_PRECISION_KEY = "basePrecision";

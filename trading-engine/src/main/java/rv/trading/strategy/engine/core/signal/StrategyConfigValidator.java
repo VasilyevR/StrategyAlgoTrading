@@ -6,93 +6,124 @@ import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.contracts.validation.BusinessConstraint;
+import rv.trading.strategy.contracts.validation.BusinessValidationChain;
+import rv.trading.strategy.contracts.validation.BusinessViolation;
 import rv.trading.strategy.engine.core.indicator.IndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
-import rv.trading.strategy.engine.core.indicator.exception.IndicatorConfigurationException;
+import rv.trading.strategy.engine.core.validation.TradingEngineBusinessError;
 
 import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 @Component
 public final class StrategyConfigValidator {
 
     private final IndicatorRegistry indicatorRegistry;
+    private final List<BusinessConstraint<AlgotradingRuntimeConfig>> configConstraints;
+    private final List<BusinessConstraint<List<StrategyIndicatorConfig>>> indicatorConstraints;
 
     public StrategyConfigValidator(IndicatorRegistry indicatorRegistry) {
         this.indicatorRegistry = indicatorRegistry;
+        this.configConstraints = List.of(
+                config -> config == null
+                        ? BusinessValidationChain.violation(TradingEngineBusinessError.CONFIG_REQUIRED)
+                        : Optional.empty(),
+                config -> isNonPositive(config.algotradingId())
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "algotradingId must be positive")
+                        : Optional.empty(),
+                config -> isNonPositive(config.brokerClientId())
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "brokerClientId must be positive")
+                        : Optional.empty(),
+                config -> isNonPositive(config.instrumentPairId())
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "instrumentPairId must be positive")
+                        : Optional.empty(),
+                config -> config.symbol() == null || config.symbol().isBlank()
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "symbol must not be blank")
+                        : Optional.empty(),
+                config -> config.timeframeCode() == null
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "timeframeCode must not be null")
+                        : Optional.empty(),
+                config -> config.directionMode() == null
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "directionMode must not be null")
+                        : Optional.empty(),
+                config -> config.exitMode() == null
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "exitMode must not be null")
+                        : Optional.empty(),
+                config -> config.sizingMode() == null
+                        ? BusinessValidationChain.violation(
+                                TradingEngineBusinessError.INVALID_REQUIRED_FIELD, "sizingMode must not be null")
+                        : Optional.empty(),
+                config -> validatePositive(config.orderVolume(), "orderVolume"),
+                config -> validatePositive(config.tickSize(), "tickSize"),
+                config -> validatePositive(config.stepSize(), "stepSize"),
+                config -> config.leverage() != null && config.leverage() < 1
+                        ? BusinessValidationChain.violation(TradingEngineBusinessError.LEVERAGE_MINIMUM_REQUIRED)
+                        : Optional.empty(),
+                config -> effectiveLeverage(config) > 1 && config.exitMode() == ExitMode.SIGNAL_MARKET
+                        ? BusinessValidationChain.violation(TradingEngineBusinessError.LEVERAGE_REQUIRES_PROTECTIVE_STOP)
+                        : Optional.empty(),
+                config -> {
+                    validateIndicators(config.indicators());
+                    return Optional.empty();
+                },
+                config -> requiresTrailingStop(config.exitMode()) && !hasTrailingStopIndicator(config.indicators())
+                        ? BusinessValidationChain.violation(TradingEngineBusinessError.TRAILING_STOP_INDICATOR_REQUIRED)
+                        : Optional.empty()
+        );
+        this.indicatorConstraints = List.of(
+                indicators -> indicators == null || indicators.isEmpty()
+                        ? BusinessValidationChain.violation(TradingEngineBusinessError.INDICATORS_REQUIRED)
+                        : Optional.empty(),
+                this::validateIndicatorEntries
+        );
     }
 
     public void validate(AlgotradingRuntimeConfig config) {
-        if (config == null) {
-            throw invalidConfig("Runtime config must not be null");
-        }
-        if (isNonPositive(config.algotradingId())) {
-            throw invalidConfig("algotradingId must be positive");
-        }
-        if (isNonPositive(config.brokerClientId())) {
-            throw invalidConfig("brokerClientId must be positive");
-        }
-        if (isNonPositive(config.instrumentPairId())) {
-            throw invalidConfig("instrumentPairId must be positive");
-        }
-        if (config.symbol() == null || config.symbol().isBlank()) {
-            throw invalidConfig("symbol must not be blank");
-        }
-        if (config.timeframeCode() == null) {
-            throw invalidConfig("timeframeCode must not be null");
-        }
-        if (config.directionMode() == null) {
-            throw invalidConfig("directionMode must not be null");
-        }
-        if (config.exitMode() == null) {
-            throw invalidConfig("exitMode must not be null");
-        }
-        if (config.sizingMode() == null) {
-            throw invalidConfig("sizingMode must not be null");
-        }
-        requirePositive(config.orderVolume(), "orderVolume");
-        requirePositive(config.tickSize(), "tickSize");
-        requirePositive(config.stepSize(), "stepSize");
-
-        validateIndicators(config.indicators());
-        if (requiresTrailingStop(config.exitMode()) && !hasTrailingStopIndicator(config.indicators())) {
-            throw invalidConfig("TRAILING_STOP or HYBRID exit mode requires a trailing-stop indicator");
-        }
+        BusinessValidationChain.validate(config, configConstraints);
     }
 
     public void validateIndicators(List<StrategyIndicatorConfig> indicators) {
-        if (indicators == null || indicators.isEmpty()) {
-            throw invalidConfig("At least one strategy indicator must be configured");
-        }
+        BusinessValidationChain.validate(indicators, indicatorConstraints);
+    }
 
+    private Optional<BusinessViolation> validateIndicatorEntries(List<StrategyIndicatorConfig> indicators) {
         Set<String> aliases = new HashSet<>();
         boolean hasDirectionalIndicator = false;
         for (StrategyIndicatorConfig indicator : indicators) {
             if (indicator == null) {
-                throw invalidConfig("Strategy indicator must not be null");
+                return BusinessValidationChain.violation(TradingEngineBusinessError.INDICATOR_REQUIRED);
             }
 
             IndicatorCode code = indicator.indicatorCode();
             if (code == null) {
-                throw invalidConfig("Indicator code must not be null");
+                return BusinessValidationChain.violation(TradingEngineBusinessError.INDICATOR_CODE_REQUIRED);
             }
             String alias = indicator.alias();
             if (alias == null || alias.isBlank()) {
-                throw new IndicatorConfigurationException(code, "Indicator alias must not be blank");
+                return BusinessValidationChain.violation(TradingEngineBusinessError.INDICATOR_ALIAS_REQUIRED);
             }
             if (indicator.role() == null) {
-                throw new IndicatorConfigurationException(code, "Indicator role must not be null");
+                return BusinessValidationChain.violation(TradingEngineBusinessError.INDICATOR_ROLE_REQUIRED);
             }
             if (isInvalidConditionGroup(indicator.conditionGroup())) {
-                throw new IndicatorConfigurationException(code, "Indicator conditionGroup must be at least 1");
+                return BusinessValidationChain.violation(TradingEngineBusinessError.INVALID_CONDITION_GROUP);
             }
             if (indicator.params() == null) {
-                throw new IndicatorConfigurationException(code, "Indicator params must not be null");
+                return BusinessValidationChain.violation(TradingEngineBusinessError.INDICATOR_PARAMS_REQUIRED);
             }
             if (!aliases.add(alias)) {
-                throw new IndicatorConfigurationException(code, "Indicator aliases must be unique: " + alias);
+                return BusinessValidationChain.violation(TradingEngineBusinessError.DUPLICATE_INDICATOR_ALIAS, alias);
             }
 
             IndicatorEvaluator evaluator = indicatorRegistry.getEvaluator(code.name());
@@ -103,8 +134,9 @@ public final class StrategyConfigValidator {
         }
 
         if (!hasDirectionalIndicator) {
-            throw invalidConfig("At least one TRIGGER or FILTER indicator must be configured");
+            return BusinessValidationChain.violation(TradingEngineBusinessError.TRIGGER_INDICATOR_REQUIRED);
         }
+        return Optional.empty();
     }
 
     private boolean hasTrailingStopIndicator(List<StrategyIndicatorConfig> indicators) {
@@ -122,10 +154,15 @@ public final class StrategyConfigValidator {
         return role == IndicatorRole.TRIGGER || role == IndicatorRole.FILTER;
     }
 
-    private static void requirePositive(BigDecimal value, String fieldName) {
+    private static int effectiveLeverage(AlgotradingRuntimeConfig config) {
+        return config.leverage() == null ? 1 : config.leverage();
+    }
+
+    private static Optional<BusinessViolation> validatePositive(BigDecimal value, String fieldName) {
         if (value == null || value.signum() <= 0) {
-            throw invalidConfig(fieldName + " must be positive");
+            return BusinessValidationChain.violation(TradingEngineBusinessError.NON_POSITIVE_NUMERIC_FIELD, fieldName);
         }
+        return Optional.empty();
     }
 
     private static boolean isNonPositive(long value) {
@@ -134,9 +171,5 @@ public final class StrategyConfigValidator {
 
     private static boolean isInvalidConditionGroup(int conditionGroup) {
         return conditionGroup < 1;
-    }
-
-    private static IndicatorConfigurationException invalidConfig(String message) {
-        return new IndicatorConfigurationException(null, message);
     }
 }

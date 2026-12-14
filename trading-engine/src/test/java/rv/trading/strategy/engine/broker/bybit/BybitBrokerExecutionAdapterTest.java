@@ -304,6 +304,49 @@ class BybitBrokerExecutionAdapterTest {
                 .hasMessageContaining(Long.toString(INSTRUMENT_PAIR_ID));
     }
 
+    @Test
+    void setsLeverageForLinearAndAcceptsNotModifiedIdempotently() {
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.SET_LEVERAGE.path()))
+                .willReturn(jsonResponse(exchangeResponse(SUCCESS_CODE, SUCCESS_MESSAGE))));
+
+        adapter.setLeverage(credentials(true), SYMBOL, 5);
+
+        JsonNode body = JSON_MAPPER.readTree(requestFor(demoServer, BybitV5Endpoint.SET_LEVERAGE).getBodyAsString());
+        assertThat(body.path(BybitProtocolConstants.CATEGORY_PARAM).asString()).isEqualTo(CATEGORY);
+        assertThat(body.path(SYMBOL_KEY).asString()).isEqualTo(SYMBOL);
+        assertThat(body.path(BybitProtocolConstants.BUY_LEVERAGE_KEY).asString()).isEqualTo("5");
+        assertThat(body.path(BybitProtocolConstants.SELL_LEVERAGE_KEY).asString()).isEqualTo("5");
+
+        demoServer.resetAll();
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.SET_LEVERAGE.path()))
+                .willReturn(jsonResponse(exchangeResponse(BybitApiValues.LEVERAGE_NOT_MODIFIED_RET_CODE, "leverage not modified"))));
+
+        adapter.setLeverage(credentials(true), SYMBOL, 5);
+    }
+
+    @Test
+    void skipsSetLeverageForSpotAndFailsOnOtherNonZeroRetCode() {
+        DecryptedBrokerCredentials spotCredentials = Instancio.of(DecryptedBrokerCredentials.class)
+                .set(Select.field(DecryptedBrokerCredentials.class, "brokerClientId"), 17L)
+                .set(Select.field(DecryptedBrokerCredentials.class, "brokerCode"), BrokerCode.BYBIT)
+                .set(Select.field(DecryptedBrokerCredentials.class, "apiKey"), API_KEY)
+                .set(Select.field(DecryptedBrokerCredentials.class, "apiSecret"), API_SECRET)
+                .set(Select.field(DecryptedBrokerCredentials.class, "paper"), true)
+                .set(Select.field(DecryptedBrokerCredentials.class, "marketCategory"), "spot")
+                .create();
+
+        adapter.setLeverage(spotCredentials, SYMBOL, 5);
+
+        assertThat(demoServer.getAllServeEvents()).isEmpty();
+
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.SET_LEVERAGE.path()))
+                .willReturn(jsonResponse(exchangeResponse(EXCHANGE_ERROR_CODE, "invalid leverage"))));
+
+        assertThatThrownBy(() -> adapter.setLeverage(credentials(true), SYMBOL, 5))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("invalid leverage");
+    }
+
     private static void assertSignature(LoggedRequest request, String payload) {
         String timestamp = request.getHeader(BybitProtocolConstants.X_BAPI_TIMESTAMP);
         assertThat(request.getHeader(BybitProtocolConstants.X_BAPI_API_KEY)).isEqualTo(API_KEY);

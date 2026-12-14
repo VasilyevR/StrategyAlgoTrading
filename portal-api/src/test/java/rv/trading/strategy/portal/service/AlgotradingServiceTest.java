@@ -18,8 +18,10 @@ import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
+import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.InstrumentMarketType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
@@ -29,6 +31,7 @@ import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
@@ -37,6 +40,7 @@ import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
+import rv.trading.strategy.portal.validation.PortalBusinessError;
 
 import java.util.List;
 import java.util.Optional;
@@ -99,7 +103,13 @@ class AlgotradingServiceTest {
                 instrumentPairRepository, timeframeRepository, strategyIndicatorRepository, indicatorRepository,
                 strategyService, eventPublisher, mapper, tradingEngineClient);
         lenient().when(algotradingRepository.save(any(AlgotradingEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+                .thenAnswer(invocation -> {
+                    AlgotradingEntity entity = invocation.getArgument(0);
+                    if (entity.getId() == null) {
+                        entity.setId(BOT_ID);
+                    }
+                    return entity;
+                });
     }
 
     @Test
@@ -122,9 +132,9 @@ class AlgotradingServiceTest {
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
 
         assertThatThrownBy(() -> service.delete(USER_ID, BOT_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_STOP_REQUIRED.code());
         verify(algotradingRepository, never()).delete(any(AlgotradingEntity.class));
         verify(tradingEngineClient, never()).executionSummary(BOT_ID);
     }
@@ -176,17 +186,17 @@ class AlgotradingServiceTest {
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, true, false));
 
         assertThatThrownBy(() -> service.delete(USER_ID, BOT_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_HAS_ACTIVE_EXECUTION.code());
 
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, true));
 
         assertThatThrownBy(() -> service.archive(USER_ID, BOT_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_HAS_ACTIVE_EXECUTION.code());
         verify(algotradingRepository, never()).delete(bot);
     }
 
@@ -215,21 +225,21 @@ class AlgotradingServiceTest {
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
 
         assertThatThrownBy(() -> service.start(USER_ID, BOT_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_ARCHIVED_READ_ONLY.code());
         assertThatThrownBy(() -> service.update(USER_ID, BOT_ID, request))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_ARCHIVED_READ_ONLY.code());
         assertThatThrownBy(() -> service.reloadParameters(USER_ID, BOT_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_ARCHIVED_READ_ONLY.code());
         assertThatThrownBy(() -> service.delete(USER_ID, BOT_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_ARCHIVED_CANNOT_DELETE.code());
         verify(eventPublisher, never()).publishEvent(any());
     }
 
@@ -297,6 +307,77 @@ class AlgotradingServiceTest {
         assertThat(subscriptions.getFirst().timeframes()).containsExactly(TimeframeCode.M1, TimeframeCode.M5);
     }
 
+    @Test
+    void createsValidLeveragedBotForLinearPerpetualWithProtectiveStop() {
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "brokerClientId"), CLIENT_ID)
+                .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
+                .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
+                .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), 5)
+                .create();
+        InstrumentPairEntity linearPair = pair(8L);
+        linearPair.setMarketType(InstrumentMarketType.LINEAR_PERPETUAL);
+        linearPair.setMaxLeverage(25);
+        StrategyEntity strategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .create();
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
+        when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
+        when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
+        when(mapper.toAlgotradingView(any(AlgotradingEntity.class)))
+                .thenReturn(Instancio.create(AlgotradingView.class));
+
+        service.create(USER_ID, request);
+
+        ArgumentCaptor<AlgotradingEntity> saved = ArgumentCaptor.forClass(AlgotradingEntity.class);
+        verify(algotradingRepository).save(saved.capture());
+        assertThat(saved.getValue().getLeverage()).isEqualTo(5);
+    }
+
+    @Test
+    void rejectsLeverageGreaterThanOneForSpotExceedingMaxLeverageOrSignalMarket() {
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
+        when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
+
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "brokerClientId"), CLIENT_ID)
+                .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
+                .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
+                .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), 5)
+                .create();
+
+        InstrumentPairEntity spotPair = pair(8L);
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(spotPair));
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.LEVERAGE_UNSUPPORTED_MARKET.code());
+
+        InstrumentPairEntity cappedLinearPair = pair(8L);
+        cappedLinearPair.setMarketType(InstrumentMarketType.LINEAR_PERPETUAL);
+        cappedLinearPair.setMaxLeverage(3);
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(cappedLinearPair));
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.LEVERAGE_EXCEEDS_PAIR_MAX.code());
+
+        cappedLinearPair.setMaxLeverage(25);
+        StrategyEntity signalMarketStrategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.SIGNAL_MARKET)
+                .create();
+        when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(signalMarketStrategy);
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.LEVERAGE_REQUIRES_PROTECTIVE_STOP.code());
+    }
+
     private static AlgotradingEntity bot(AlgotradingStatus status, long pairId, long timeframeId) {
         AlgotradingEntity entity = Instancio.of(AlgotradingEntity.class)
                 .set(Select.field(AlgotradingEntity.class, "brokerClientId"), CLIENT_ID)
@@ -304,6 +385,7 @@ class AlgotradingServiceTest {
                 .set(Select.field(AlgotradingEntity.class, "instrumentPairId"), pairId)
                 .set(Select.field(AlgotradingEntity.class, "timeframeId"), timeframeId)
                 .set(Select.field(AlgotradingEntity.class, "status"), status)
+                .set(Select.field(AlgotradingEntity.class, "leverage"), 1)
                 .create();
         entity.setId(BOT_ID);
         return entity;

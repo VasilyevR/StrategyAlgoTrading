@@ -29,6 +29,10 @@
                 <option th:each="mode : ${sizingModes}" th:value="${mode}" th:text="${mode}"></option>
             </select></label>
             <label>Order volume<input name="orderVolume" type="text" inputmode="decimal" placeholder="0.01" required></label>
+            <label>Leverage<select name="leverage">
+                <option th:each="lev : ${leverageOptions}" th:value="${lev}" th:text="${lev + 'x'}"
+                        th:selected="${lev == 1}"></option>
+            </select></label>
             <div class="form-actions">
                 <button class="button button-primary" type="submit">Create bot</button>
             </div>
@@ -55,6 +59,7 @@
                     <th>Direction</th>
                     <th>Sizing</th>
                     <th>Volume</th>
+                    <th>Leverage</th>
                     <th>Status</th>
                     <th>Actions</th>
                 </tr>
@@ -69,6 +74,7 @@
                     <td th:text="${bot.directionMode}"></td>
                     <td th:text="${bot.sizingMode}"></td>
                     <td th:text="${bot.orderVolume}"></td>
+                    <td th:text="${bot.leverage + 'x'}"></td>
                     <td>
                         <span class="status" th:text="${bot.status}"></span>
                         <span class="muted" th:if="${bot.archivedAt}"
@@ -99,7 +105,7 @@
                     </td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(bots)}">
-                    <td colspan="10" class="empty">No bots configured.</td>
+                    <td colspan="11" class="empty">No bots configured.</td>
                 </tr>
                 </tbody>
             </table>

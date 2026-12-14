@@ -27,4 +27,7 @@ public interface BrokerTradingAdapter {
     void cancelOrder(DecryptedBrokerCredentials credentials,
                      long instrumentPairId,
                      String exchangeOrderId);
+
+    default void setLeverage(DecryptedBrokerCredentials credentials, String symbol, int leverage) {
+    }
 }

@@ -8,5 +8,5 @@ public record InstrumentPairView(long id, long brokerId, long baseInstrumentId, 
                                  String symbol, InstrumentMarketType marketType, String externalContractId,
                                  String primaryExchange, BigDecimal tickSize, BigDecimal stepSize,
                                  BigDecimal minOrderQty, BigDecimal maxOrderQty, BigDecimal minNotionalValue,
-                                 boolean active) {
+                                 Integer maxLeverage, boolean active) {
 }

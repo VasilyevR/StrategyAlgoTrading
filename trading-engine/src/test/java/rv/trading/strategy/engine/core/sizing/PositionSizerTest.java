@@ -194,6 +194,36 @@ class PositionSizerTest {
                 .isExactlyInstanceOf(OrderSizingException.class);
     }
 
+    @Test
+    void riskPercentCapsQuantityByAvailableBuyingPowerAndRaisesCapWithLeverage() {
+        when(broker.getAvailableBalance(12L, 24L)).thenReturn(new BigDecimal("1000"));
+        when(trailingStop.calculateStopLoss(series, PositionSide.LONG, Map.of()))
+                .thenReturn(Optional.of(new BigDecimal("99")));
+
+        AlgotradingRuntimeConfig oneX = Instancio.of(AlgotradingRuntimeConfig.class)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "brokerClientId"), 12L)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "instrumentPairId"), 24L)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "sizingMode"), SizingMode.RISK_PERCENT)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "orderVolume"), new BigDecimal("5"))
+                .set(Select.field(AlgotradingRuntimeConfig.class, "stepSize"), new BigDecimal("0.01"))
+                .set(Select.field(AlgotradingRuntimeConfig.class, "minOrderQty"), null)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "maxOrderQty"), null)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "minNotionalValue"), null)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 1)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of(stopIndicator()))
+                .create();
+        AlgotradingRuntimeConfig threeX = new AlgotradingRuntimeConfig(
+                oneX.algotradingId(), oneX.brokerClientId(), oneX.instrumentPairId(), oneX.symbol(),
+                oneX.timeframeCode(), oneX.directionMode(), oneX.exitMode(), oneX.sizingMode(),
+                oneX.orderVolume(), oneX.tickSize(), oneX.stepSize(), oneX.minOrderQty(),
+                oneX.maxOrderQty(), oneX.minNotionalValue(), 3, oneX.indicators());
+
+        assertThat(sizer.calculateQuantity(oneX, series, PositionSide.LONG, new BigDecimal("100")))
+                .isEqualByComparingTo("9.50");
+        assertThat(sizer.calculateQuantity(threeX, series, PositionSide.LONG, new BigDecimal("100")))
+                .isEqualByComparingTo("28.50");
+    }
+
     private static StrategyIndicatorConfig stopIndicator() {
         return Instancio.of(StrategyIndicatorConfig.class)
                 .set(Select.field(StrategyIndicatorConfig.class, "indicatorCode"), IndicatorCode.SAR)
@@ -230,6 +260,7 @@ class PositionSizerTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "minOrderQty"), minOrderQty)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "maxOrderQty"), maxOrderQty)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "minNotionalValue"), minNotionalValue)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 1)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), indicators)
                 .create();
     }

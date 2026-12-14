@@ -10,11 +10,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.dto.request.StrategyRequest;
 import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyShareEntity;
@@ -22,6 +25,7 @@ import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyShareRepository;
+import rv.trading.strategy.portal.validation.PortalBusinessError;
 
 import java.time.Instant;
 import java.util.List;
@@ -56,6 +60,9 @@ class StrategyServiceTest {
     private IndicatorRepository indicatorRepository;
 
     @Mock
+    private AlgotradingRepository algotradingRepository;
+
+    @Mock
     private PortalViewMapper mapper;
 
     private StrategyService service;
@@ -63,7 +70,7 @@ class StrategyServiceTest {
     @BeforeEach
     void setUp() {
         service = new StrategyService(strategyRepository, strategyIndicatorRepository, strategyShareRepository,
-                indicatorRepository, mapper);
+                indicatorRepository, algotradingRepository, mapper);
         lenient().when(strategyRepository.save(any(StrategyEntity.class))).thenAnswer(invocation -> {
             StrategyEntity entity = invocation.getArgument(0);
             if (entity.getId() == null) {
@@ -112,6 +119,22 @@ class StrategyServiceTest {
         verify(strategyIndicatorRepository, org.mockito.Mockito.times(2)).save(captor.capture());
         assertThat(captor.getAllValues()).extracting(StrategyIndicatorEntity::getAlias)
                 .containsExactly("shared-alias", "shared-alias");
+    }
+
+    @Test
+    void rejectsSwitchingToSignalMarketWhenNonArchivedLeveragedBotUsesStrategy() {
+        StrategyEntity owned = ownedStrategy();
+        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(algotradingRepository.existsByStrategyIdAndStatusNotAndLeverageGreaterThan(
+                STRATEGY_ID, AlgotradingStatus.ARCHIVED, 1)).thenReturn(true);
+        StrategyRequest signalMarketRequest = new StrategyRequest(
+                "Strat", "desc", ExitMode.SIGNAL_MARKET, List.of(indicator(5L, "entry")));
+
+        assertThatThrownBy(() -> service.update(OWNER_ID, STRATEGY_ID, signalMarketRequest))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_SIGNAL_MARKET_BLOCKED_BY_LEVERAGED_BOT.code());
+        verify(strategyRepository, never()).save(any(StrategyEntity.class));
     }
 
     @Test

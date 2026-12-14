@@ -65,7 +65,7 @@ class InstrumentPairServiceTest {
         InstrumentPairRequest request = request(null, null);
         InstrumentSpecView spec = instrumentSpec(InstrumentMarketType.LINEAR_PERPETUAL,
                 new BigDecimal("0.01"), new BigDecimal("0.001"),
-                new BigDecimal("0.001"), new BigDecimal("100"), new BigDecimal("5"));
+                new BigDecimal("0.001"), new BigDecimal("100"), new BigDecimal("5"), 50);
         stubEntityMapping();
         when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
@@ -80,13 +80,14 @@ class InstrumentPairServiceTest {
         assertThat(savedPair.getValue().getMinOrderQty()).isEqualByComparingTo(spec.minOrderQty());
         assertThat(savedPair.getValue().getMaxOrderQty()).isEqualByComparingTo(spec.maxOrderQty());
         assertThat(savedPair.getValue().getMinNotionalValue()).isEqualByComparingTo(spec.minNotionalValue());
+        assertThat(savedPair.getValue().getMaxLeverage()).isEqualTo(50);
         verify(metadataService).find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL);
     }
 
     @Test
     void createUsesExplicitTickAndStepSizesWithoutCallingExchange() {
         InstrumentPairRequest request = request(new BigDecimal("0.5"), new BigDecimal("0.05"),
-                new BigDecimal("1"), new BigDecimal("20"), new BigDecimal("2"));
+                new BigDecimal("1"), new BigDecimal("20"), new BigDecimal("2"), 25);
         stubEntityMapping();
 
         service.create(request);
@@ -127,7 +128,7 @@ class InstrumentPairServiceTest {
         when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
         InstrumentSpecView spec = instrumentSpec(InstrumentMarketType.LINEAR_PERPETUAL,
                 new BigDecimal("0.01"), new BigDecimal("0.001"),
-                new BigDecimal("0.01"), new BigDecimal("100"), new BigDecimal("5"));
+                new BigDecimal("0.01"), new BigDecimal("100"), new BigDecimal("5"), 50);
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
                 .thenReturn(Optional.of(spec));
 
@@ -140,6 +141,7 @@ class InstrumentPairServiceTest {
         assertThat(mappedRequest.getValue().minOrderQty()).isEqualByComparingTo(spec.minOrderQty());
         assertThat(mappedRequest.getValue().maxOrderQty()).isEqualByComparingTo(spec.maxOrderQty());
         assertThat(mappedRequest.getValue().minNotionalValue()).isEqualByComparingTo(spec.minNotionalValue());
+        assertThat(mappedRequest.getValue().maxLeverage()).isEqualTo(50);
     }
 
     @Test
@@ -149,6 +151,7 @@ class InstrumentPairServiceTest {
         existing.setMinOrderQty(new BigDecimal("0.02"));
         existing.setMaxOrderQty(new BigDecimal("80"));
         existing.setMinNotionalValue(new BigDecimal("3"));
+        existing.setMaxLeverage(25);
         when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(existing));
         when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
@@ -163,6 +166,7 @@ class InstrumentPairServiceTest {
         assertThat(mappedRequest.getValue().minOrderQty()).isEqualByComparingTo(existing.getMinOrderQty());
         assertThat(mappedRequest.getValue().maxOrderQty()).isEqualByComparingTo(existing.getMaxOrderQty());
         assertThat(mappedRequest.getValue().minNotionalValue()).isEqualByComparingTo(existing.getMinNotionalValue());
+        assertThat(mappedRequest.getValue().maxLeverage()).isEqualTo(25);
     }
 
     @Test
@@ -175,7 +179,7 @@ class InstrumentPairServiceTest {
         BrokerEntity broker = broker();
         InstrumentSpecView spec = instrumentSpec(InstrumentMarketType.SPOT,
                 new BigDecimal("0.0001"), new BigDecimal("0.01"),
-                new BigDecimal("0.01"), new BigDecimal("50"), new BigDecimal("10"));
+                new BigDecimal("0.01"), new BigDecimal("50"), new BigDecimal("10"), 100);
         when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(existing));
         when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker));
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.SPOT))
@@ -189,14 +193,15 @@ class InstrumentPairServiceTest {
         assertThat(existing.getMinOrderQty()).isEqualByComparingTo(spec.minOrderQty());
         assertThat(existing.getMaxOrderQty()).isEqualByComparingTo(spec.maxOrderQty());
         assertThat(existing.getMinNotionalValue()).isEqualByComparingTo(spec.minNotionalValue());
+        assertThat(existing.getMaxLeverage()).isEqualTo(100);
     }
 
     private static InstrumentPairRequest request(BigDecimal tickSize, BigDecimal stepSize) {
-        return request(tickSize, stepSize, null, null, null);
+        return request(tickSize, stepSize, null, null, null, null);
     }
 
     private static InstrumentPairRequest request(BigDecimal tickSize, BigDecimal stepSize, BigDecimal minOrderQty,
-                                                 BigDecimal maxOrderQty, BigDecimal minNotionalValue) {
+                                                 BigDecimal maxOrderQty, BigDecimal minNotionalValue, Integer maxLeverage) {
         return Instancio.of(InstrumentPairRequest.class)
                 .set(Select.field(InstrumentPairRequest.class, "brokerId"), BROKER_ID)
                 .set(Select.field(InstrumentPairRequest.class, "symbol"), SYMBOL)
@@ -206,12 +211,13 @@ class InstrumentPairServiceTest {
                 .set(Select.field(InstrumentPairRequest.class, "minOrderQty"), minOrderQty)
                 .set(Select.field(InstrumentPairRequest.class, "maxOrderQty"), maxOrderQty)
                 .set(Select.field(InstrumentPairRequest.class, "minNotionalValue"), minNotionalValue)
+                .set(Select.field(InstrumentPairRequest.class, "maxLeverage"), maxLeverage)
                 .create();
     }
 
     private static InstrumentSpecView instrumentSpec(InstrumentMarketType marketType, BigDecimal tickSize,
                                                      BigDecimal stepSize, BigDecimal minOrderQty,
-                                                     BigDecimal maxOrderQty, BigDecimal minNotionalValue) {
+                                                     BigDecimal maxOrderQty, BigDecimal minNotionalValue, Integer maxLeverage) {
         return Instancio.of(InstrumentSpecView.class)
                 .set(Select.field(InstrumentSpecView.class, "brokerCode"), BrokerCode.BYBIT)
                 .set(Select.field(InstrumentSpecView.class, "symbol"), SYMBOL)
@@ -221,6 +227,7 @@ class InstrumentPairServiceTest {
                 .set(Select.field(InstrumentSpecView.class, "minOrderQty"), minOrderQty)
                 .set(Select.field(InstrumentSpecView.class, "maxOrderQty"), maxOrderQty)
                 .set(Select.field(InstrumentSpecView.class, "minNotionalValue"), minNotionalValue)
+                .set(Select.field(InstrumentSpecView.class, "maxLeverage"), maxLeverage)
                 .create();
     }
 
@@ -241,6 +248,7 @@ class InstrumentPairServiceTest {
         entity.setMinOrderQty(request.minOrderQty());
         entity.setMaxOrderQty(request.maxOrderQty());
         entity.setMinNotionalValue(request.minNotionalValue());
+        entity.setMaxLeverage(request.maxLeverage());
         return entity;
     }
 

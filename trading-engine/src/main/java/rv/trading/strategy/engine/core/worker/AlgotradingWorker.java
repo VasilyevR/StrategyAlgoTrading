@@ -55,6 +55,7 @@ public class AlgotradingWorker {
     private BarSeriesBuffer barSeriesBuffer;
     private StrategyConfigValidator configValidator;
     private MarketHistoryPort marketHistoryPort;
+    private BrokerExecutionPort brokerExecutionPort;
     private RuntimeConfigPort runtimeConfigPort;
     private WorkerPersistenceService persistenceService;
     private SignalBitMaskEvaluator signalEvaluator;
@@ -62,6 +63,7 @@ public class AlgotradingWorker {
     private WorkerOrderExecutor orderExecutor;
     private Optional<OrderSide> lastSignalDirection = Optional.empty();
     private boolean historyPending;
+    private boolean leveragePending;
     @Getter
     private volatile boolean stopped;
 
@@ -87,6 +89,7 @@ public class AlgotradingWorker {
         this.barSeriesBuffer = barSeriesBuffer;
         this.configValidator = configValidator;
         this.marketHistoryPort = marketHistoryPort;
+        this.brokerExecutionPort = brokerExecutionPort;
         this.runtimeConfigPort = runtimeConfigPort;
         this.persistenceService = persistenceService;
         this.signalEvaluator = signalEvaluator;
@@ -96,6 +99,7 @@ public class AlgotradingWorker {
                 config, barSeriesBuffer, brokerExecutionPort, persistenceService, positionSizer, stopLossManager);
         this.stopped = false;
         this.historyPending = false;
+        this.leveragePending = false;
         this.lastHistoryCatchUpAttemptAt = null;
     }
 
@@ -103,10 +107,15 @@ public class AlgotradingWorker {
         return historyPending;
     }
 
+    boolean isLeveragePending() {
+        return leveragePending;
+    }
+
     public void warmUp() {
         lock.lock();
         try {
             configValidator.validate(config);
+            syncLeverage();
             int loadedCount = 0;
             try {
                 List<CandleEvent> candles = marketHistoryPort.loadRecentCandles(
@@ -193,6 +202,11 @@ public class AlgotradingWorker {
 
             try {
                 for (SignalType action : evaluation.actions()) {
+                    if (leveragePending && (action == SignalType.BUY_OPEN || action == SignalType.SELL_OPEN)) {
+                        brokerExecutionPort.setLeverage(
+                                config.brokerClientId(), config.instrumentPairId(), config.symbol(), effectiveLeverage());
+                        leveragePending = false;
+                    }
                     orderExecutor.executeAction(action, tick.lastPrice(), signal);
                     if (signal.getStatus() == SignalStatus.IGNORED
                             || signal.getStatus() == SignalStatus.FAILED
@@ -314,6 +328,23 @@ public class AlgotradingWorker {
             log.warn("Failed to report ERROR status to portal-api: algotradingId={}, errorMessage={}, cause={}",
                     config.algotradingId(), errorMessage, exception.getMessage());
         }
+    }
+
+    private void syncLeverage() {
+        int leverage = effectiveLeverage();
+        try {
+            brokerExecutionPort.setLeverage(
+                    config.brokerClientId(), config.instrumentPairId(), config.symbol(), leverage);
+            leveragePending = false;
+        } catch (ResourceAccessException | HttpServerErrorException exception) {
+            leveragePending = true;
+            log.warn("Transient broker error syncing leverage during warm-up, keeping worker ACTIVE with pending leverage: algotradingId={}, leverage={}, error={}",
+                    config.algotradingId(), leverage, exception.getMessage());
+        }
+    }
+
+    private int effectiveLeverage() {
+        return config.leverage() == null ? 1 : config.leverage();
     }
 
     private void catchUpHistoryIfPending() {

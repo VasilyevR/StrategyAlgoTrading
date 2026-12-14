@@ -21,9 +21,13 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.INSUFFICIENT_FUNDS_RET_CODES;
+import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.LEVERAGE_NOT_MODIFIED_RET_CODE;
+import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.LINEAR;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.UNIFIED;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.USDT;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.EMPTY_BYBIT_RESPONSE;
+import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.EMPTY_ENDPOINT_RESPONSE_SUFFIX;
+import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.ENDPOINT_FAILURE_SEPARATOR;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.MISSING_INSTRUMENT_CONFIG;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ACCOUNT_TYPE_PARAM;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.AVAILABLE_TO_WITHDRAW_KEY;
@@ -151,6 +155,25 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
         JsonNode response = responseHandler.executeWithRetry(
                 () -> httpClient.post(credentials, BybitV5Endpoint.CANCEL_ORDER, payloadMapper.serialize(body)));
         responseHandler.requireSuccess(response, BybitV5Endpoint.CANCEL_ORDER);
+    }
+
+    @Override
+    public void setLeverage(DecryptedBrokerCredentials credentials, String symbol, int leverage) {
+        String category = payloadMapper.category(credentials);
+        if (!LINEAR.equalsIgnoreCase(category)) {
+            return;
+        }
+        ObjectNode body = payloadMapper.setLeveragePayload(category, symbol, leverage);
+        JsonNode response = responseHandler.executeWithRetry(
+                () -> httpClient.post(credentials, BybitV5Endpoint.SET_LEVERAGE, payloadMapper.serialize(body)));
+        if (response == null) {
+            throw new IllegalStateException(BybitV5Endpoint.SET_LEVERAGE + EMPTY_ENDPOINT_RESPONSE_SUFFIX);
+        }
+        int responseCode = response.path(RET_CODE_KEY).asInt(-1);
+        if (responseCode != 0 && responseCode != LEVERAGE_NOT_MODIFIED_RET_CODE) {
+            throw new IllegalStateException(BybitV5Endpoint.SET_LEVERAGE + ENDPOINT_FAILURE_SEPARATOR
+                    + response.path(RET_MSG_KEY).asString());
+        }
     }
 
     @Override

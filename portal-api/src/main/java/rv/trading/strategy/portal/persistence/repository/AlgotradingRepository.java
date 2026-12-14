@@ -14,4 +14,6 @@ public interface AlgotradingRepository extends JpaRepository<AlgotradingEntity, 
     List<AlgotradingEntity> findByBrokerClientIdIn(List<Long> brokerClientIds);
 
     List<AlgotradingEntity> findByBrokerClientIdInAndStatusNot(List<Long> brokerClientIds, AlgotradingStatus status);
+
+    boolean existsByStrategyIdAndStatusNotAndLeverageGreaterThan(Long strategyId, AlgotradingStatus status, int leverage);
 }

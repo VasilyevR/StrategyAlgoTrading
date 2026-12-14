@@ -17,4 +17,7 @@ public interface BrokerExecutionPort {
     void amendStopLoss(AmendStopLossCommand command);
 
     void cancelOrder(long brokerClientId, long instrumentPairId, String exchangeOrderId);
+
+    default void setLeverage(long brokerClientId, long instrumentPairId, String symbol, int leverage) {
+    }
 }

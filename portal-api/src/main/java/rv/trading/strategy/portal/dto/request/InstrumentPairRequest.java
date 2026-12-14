@@ -1,5 +1,6 @@
 package rv.trading.strategy.portal.dto.request;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
@@ -19,5 +20,6 @@ public record InstrumentPairRequest(@Positive long brokerId,
                                     @Positive BigDecimal minOrderQty,
                                     @Positive BigDecimal maxOrderQty,
                                     @Positive BigDecimal minNotionalValue,
+                                    @Min(1) Integer maxLeverage,
                                     boolean active) {
 }

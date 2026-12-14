@@ -21,6 +21,7 @@ import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.LIMIT_ORDER
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.MARKET_ORDER_TYPE;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.JSON_SERIALIZATION_ERROR;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.UNSUPPORTED_ORDER_TYPE;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.BUY_LEVERAGE_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.CATEGORY_PARAM;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ORDER_ID_PARAM;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ORDER_LINK_ID_KEY;
@@ -28,6 +29,7 @@ import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ORD
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.PRICE_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.QUANTITY_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.REDUCE_ONLY_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.SELL_LEVERAGE_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.SIDE_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.SYMBOL_PARAM;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TIME_IN_FORCE_KEY;
@@ -79,6 +81,16 @@ final class BybitPayloadMapper {
         body.put(CATEGORY_PARAM, category);
         body.put(SYMBOL_PARAM, symbol);
         body.put(ORDER_ID_PARAM, orderId);
+        return body;
+    }
+
+    ObjectNode setLeveragePayload(String category, String symbol, int leverage) {
+        ObjectNode body = newPayload();
+        body.put(CATEGORY_PARAM, category);
+        body.put(SYMBOL_PARAM, symbol);
+        String leverageValue = Integer.toString(leverage);
+        body.put(BUY_LEVERAGE_KEY, leverageValue);
+        body.put(SELL_LEVERAGE_KEY, leverageValue);
         return body;
     }
 

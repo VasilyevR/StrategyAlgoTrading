@@ -21,6 +21,8 @@ public final class BybitProtocolConstants {
     public static final String TRIGGER_DIRECTION_KEY = "triggerDirection";
     public static final String PRICE_KEY = "price";
     public static final String TIME_IN_FORCE_KEY = "timeInForce";
+    public static final String BUY_LEVERAGE_KEY = "buyLeverage";
+    public static final String SELL_LEVERAGE_KEY = "sellLeverage";
 
     public static final String RESULT_KEY = "result";
     public static final String RET_CODE_KEY = "retCode";

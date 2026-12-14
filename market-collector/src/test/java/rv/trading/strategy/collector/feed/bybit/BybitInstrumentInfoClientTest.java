@@ -52,7 +52,7 @@ class BybitInstrumentInfoClientTest {
 
         assertThat(result).contains(new InstrumentSpecView(BrokerCode.BYBIT, SYMBOL,
                 InstrumentMarketType.LINEAR_PERPETUAL, new BigDecimal("0.01"), new BigDecimal("0.001"),
-                new BigDecimal("0.01"), new BigDecimal("100").stripTrailingZeros(), new BigDecimal("5")));
+                new BigDecimal("0.01"), new BigDecimal("100").stripTrailingZeros(), new BigDecimal("5"), 75));
         WIRE_MOCK.verify(getRequestedFor(urlPathEqualTo(BybitConstants.REST_INSTRUMENTS_INFO_PATH))
                 .withQueryParam(BybitConstants.CATEGORY_KEY, equalTo(BybitConstants.LINEAR_CATEGORY))
                 .withQueryParam(BybitConstants.SYMBOL_KEY, equalTo(SYMBOL)));
@@ -70,7 +70,7 @@ class BybitInstrumentInfoClientTest {
 
         assertThat(result).contains(new InstrumentSpecView(BrokerCode.BYBIT, SYMBOL,
                 InstrumentMarketType.SPOT, new BigDecimal("0.1"), new BigDecimal("0.00001"),
-                new BigDecimal("0.0001"), new BigDecimal("2"), new BigDecimal("10").stripTrailingZeros()));
+                new BigDecimal("0.0001"), new BigDecimal("2"), new BigDecimal("10").stripTrailingZeros(), null));
         WIRE_MOCK.verify(getRequestedFor(urlPathEqualTo(BybitConstants.REST_INSTRUMENTS_INFO_PATH))
                 .withQueryParam(BybitConstants.CATEGORY_KEY, equalTo(BybitConstants.SPOT_CATEGORY))
                 .withQueryParam(BybitConstants.SYMBOL_KEY, equalTo(SYMBOL)));
@@ -101,7 +101,8 @@ class BybitInstrumentInfoClientTest {
         return """
                 {"retCode":0,"result":{"list":[{"priceFilter":{"tickSize":"0.010000"},
                 "lotSizeFilter":{"qtyStep":"0.001000","basePrecision":"0.1",
-                "minOrderQty":"0.010000","maxOrderQty":"100.000","minNotionalValue":"5.000"}}]}}
+                "minOrderQty":"0.010000","maxOrderQty":"100.000","minNotionalValue":"5.000"},
+                "leverageFilter":{"maxLeverage":"75.00"}}]}}
                 """;
     }
 

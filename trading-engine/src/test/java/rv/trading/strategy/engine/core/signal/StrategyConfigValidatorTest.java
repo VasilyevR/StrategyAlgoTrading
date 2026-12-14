@@ -10,11 +10,13 @@ import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.engine.core.indicator.IndicatorEvaluation;
 import rv.trading.strategy.engine.core.indicator.IndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
 import rv.trading.strategy.engine.core.indicator.TrailingStopIndicator;
 import rv.trading.strategy.engine.core.indicator.exception.IndicatorConfigurationException;
+import rv.trading.strategy.engine.core.validation.TradingEngineBusinessError;
 
 import org.ta4j.core.BarSeries;
 
@@ -52,6 +54,19 @@ class StrategyConfigValidatorTest {
         ));
 
         assertThatCode(() -> validator.validate(config)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsLeverageGreaterThanOneWithSignalMarketExitMode() {
+        AlgotradingRuntimeConfig config = runtimeConfig(1, 2, 3, SYMBOL, TimeframeCode.M1, DirectionMode.BOTH,
+                ExitMode.SIGNAL_MARKET, SizingMode.FIXED_VOLUME, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
+                3, List.of(indicator(IndicatorCode.SMA_CROSS, ALIAS_ENTRY, IndicatorRole.TRIGGER)));
+
+        assertThatThrownBy(() -> validator.validate(config))
+                .isInstanceOf(BusinessValidationException.class)
+                .hasMessage("Leverage greater than 1x requires TRAILING_STOP or HYBRID exit mode")
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(TradingEngineBusinessError.LEVERAGE_REQUIRES_PROTECTIVE_STOP.code());
     }
 
     @Test
@@ -114,7 +129,9 @@ class StrategyConfigValidatorTest {
         assertInvalidIndicators(List.of(
                 indicator(IndicatorCode.SMA_CROSS, ALIAS_ENTRY, IndicatorRole.TRIGGER),
                 indicator(IndicatorCode.MACD, ALIAS_ENTRY, IndicatorRole.FILTER)));
-        assertInvalidIndicators(List.of(indicator(IndicatorCode.CMF, ALIAS_ENTRY, IndicatorRole.TRIGGER)));
+        assertThatThrownBy(() -> validator.validateIndicators(
+                List.of(indicator(IndicatorCode.CMF, ALIAS_ENTRY, IndicatorRole.TRIGGER))))
+                .isInstanceOf(IndicatorConfigurationException.class);
     }
 
     @Test
@@ -138,12 +155,12 @@ class StrategyConfigValidatorTest {
     }
 
     private void assertInvalidConfig(AlgotradingRuntimeConfig config) {
-        assertThatThrownBy(() -> validator.validate(config)).isInstanceOf(IndicatorConfigurationException.class);
+        assertThatThrownBy(() -> validator.validate(config)).isInstanceOf(BusinessValidationException.class);
     }
 
     private void assertInvalidIndicators(List<StrategyIndicatorConfig> indicators) {
         assertThatThrownBy(() -> validator.validateIndicators(indicators))
-                .isInstanceOf(IndicatorConfigurationException.class);
+                .isInstanceOf(BusinessValidationException.class);
     }
 
     private static StrategyIndicatorConfig indicator(IndicatorCode code, String alias, IndicatorRole role) {
@@ -163,9 +180,20 @@ class StrategyConfigValidatorTest {
                                                           BigDecimal orderVolume, BigDecimal tickSize,
                                                           BigDecimal stepSize,
                                                           List<StrategyIndicatorConfig> indicators) {
+        return runtimeConfig(algotradingId, brokerClientId, instrumentPairId, symbol, timeframeCode,
+                directionMode, exitMode, sizingMode, orderVolume, tickSize, stepSize, 1, indicators);
+    }
+
+    private static AlgotradingRuntimeConfig runtimeConfig(long algotradingId, long brokerClientId,
+                                                          long instrumentPairId, String symbol,
+                                                          TimeframeCode timeframeCode, DirectionMode directionMode,
+                                                          ExitMode exitMode, SizingMode sizingMode,
+                                                          BigDecimal orderVolume, BigDecimal tickSize,
+                                                          BigDecimal stepSize, Integer leverage,
+                                                          List<StrategyIndicatorConfig> indicators) {
         return new AlgotradingRuntimeConfig(algotradingId, brokerClientId, instrumentPairId, symbol, timeframeCode,
                 directionMode, exitMode, sizingMode, orderVolume, tickSize, stepSize,
-                null, null, null, indicators);
+                null, null, null, leverage, indicators);
     }
 
     private static class TestIndicatorEvaluator implements IndicatorEvaluator {

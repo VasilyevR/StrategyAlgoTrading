@@ -84,6 +84,8 @@
                                        placeholder="Auto (from exchange)"></label>
             <label>Min notional value<input name="minNotionalValue" type="number" min="0.00000001"
                                             step="0.00000001" placeholder="Auto (from exchange)"></label>
+            <label>Max leverage<input name="maxLeverage" type="number" min="1" step="1"
+                                      placeholder="Auto (from exchange)"></label>
             <label class="check-field"><input name="active" type="checkbox" value="true" checked> Active</label>
             <button class="button button-primary">Add pair</button>
         </form>
@@ -96,6 +98,8 @@
                       th:text="${' · Max order qty: ' + item.maxOrderQty.stripTrailingZeros().toPlainString()}"></span>
                 <span th:if="${item.minNotionalValue != null}"
                       th:text="${' · Min notional value: ' + item.minNotionalValue.stripTrailingZeros().toPlainString()}"></span>
+                <span th:if="${item.maxLeverage != null}"
+                      th:text="${' · Max leverage: ' + item.maxLeverage + 'x'}"></span>
                 <span th:text="${' · Tick size: ' + item.tickSize.stripTrailingZeros().toPlainString()}"></span>
                 <span th:text="${' · Step size: ' + item.stepSize.stripTrailingZeros().toPlainString()}"></span>
                 <form th:action="@{/admin/instrument-pairs/{id}/refresh(id=${item.id})}" method="post">

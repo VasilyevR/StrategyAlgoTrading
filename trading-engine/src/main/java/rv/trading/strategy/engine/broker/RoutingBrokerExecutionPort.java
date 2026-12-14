@@ -54,6 +54,12 @@ public class RoutingBrokerExecutionPort implements BrokerExecutionPort {
         adapterFor(credentials).cancelOrder(credentials, instrumentPairId, exchangeOrderId);
     }
 
+    @Override
+    public void setLeverage(long brokerClientId, long instrumentPairId, String symbol, int leverage) {
+        DecryptedBrokerCredentials credentials = loadCredentials(brokerClientId);
+        adapterFor(credentials).setLeverage(credentials, symbol, leverage);
+    }
+
     private DecryptedBrokerCredentials loadCredentials(long brokerClientId) {
         return credentialsPort.loadCredentials(brokerClientId)
                 .orElseThrow(() -> new IllegalStateException("Broker credentials are not configured for client " + brokerClientId));

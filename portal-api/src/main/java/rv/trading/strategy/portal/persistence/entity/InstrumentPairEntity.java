@@ -55,6 +55,9 @@ public class InstrumentPairEntity extends BaseEntity {
     @Column(name = "min_notional_value", precision = 20, scale = 8)
     private BigDecimal minNotionalValue;
 
+    @Column(name = "max_leverage")
+    private Integer maxLeverage;
+
     @Column(name = "active", nullable = false)
     private boolean active;
 }

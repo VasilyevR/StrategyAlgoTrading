@@ -4,10 +4,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyShareEntity;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyRepository;
@@ -15,6 +17,8 @@ import rv.trading.strategy.portal.persistence.repository.StrategyShareRepository
 import rv.trading.strategy.portal.dto.request.StrategyRequest;
 import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.validation.StrategyExitModeConstraint;
+import rv.trading.strategy.portal.validation.StrategyExitModeUpdateContext;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -36,17 +40,21 @@ public class StrategyService {
 
     private final IndicatorRepository indicatorRepository;
 
+    private final AlgotradingRepository algotradingRepository;
+
     private final PortalViewMapper mapper;
 
     public StrategyService(StrategyRepository strategyRepository,
                            StrategyIndicatorRepository strategyIndicatorRepository,
                            StrategyShareRepository strategyShareRepository,
                            IndicatorRepository indicatorRepository,
+                           AlgotradingRepository algotradingRepository,
                            PortalViewMapper mapper) {
         this.strategyRepository = strategyRepository;
         this.strategyIndicatorRepository = strategyIndicatorRepository;
         this.strategyShareRepository = strategyShareRepository;
         this.indicatorRepository = indicatorRepository;
+        this.algotradingRepository = algotradingRepository;
         this.mapper = mapper;
     }
 
@@ -78,6 +86,10 @@ public class StrategyService {
 
     public StrategyView update(long userId, long strategyId, StrategyRequest request) {
         StrategyEntity entity = findOwned(userId, strategyId);
+        BusinessValidationChain.validate(
+                new StrategyExitModeUpdateContext(strategyId, request.exitMode()),
+                new StrategyExitModeConstraint(algotradingRepository)
+        );
         apply(entity, request);
         entity.setUpdatedAt(Instant.now());
         StrategyEntity saved = strategyRepository.save(entity);

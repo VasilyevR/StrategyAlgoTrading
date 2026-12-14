@@ -18,6 +18,7 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.InternalApiPaths;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
 
 import java.net.URI;
 import java.util.Objects;
@@ -37,7 +38,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({BindException.class, MethodArgumentNotValidException.class,
             ConstraintViolationException.class, IllegalArgumentException.class,
             DataIntegrityViolationException.class, ResponseStatusException.class,
-            MethodArgumentTypeMismatchException.class, TypeMismatchException.class})
+            MethodArgumentTypeMismatchException.class, TypeMismatchException.class,
+            BusinessValidationException.class})
     public Object handleException(Exception exception,
                                   HttpServletRequest request,
                                   HttpServletResponse response,
@@ -47,6 +49,9 @@ public class GlobalExceptionHandler {
         if (isInternalRequest(request)) {
             ProblemDetail problem = ProblemDetail.forStatus(status);
             problem.setDetail(message);
+            if (exception instanceof BusinessValidationException businessValidationException) {
+                problem.setProperty("errorCode", businessValidationException.getErrorCode());
+            }
             return ResponseEntity.status(status).body(problem);
         }
         if (request.getHeader(HTMX_REQUEST) != null) {
@@ -62,11 +67,17 @@ public class GlobalExceptionHandler {
 
     private boolean isInternalRequest(HttpServletRequest request) {
         String path = request.getServletPath();
-        return path.equals(InternalApiPaths.INTERNAL)
-                || path.startsWith(InternalApiPaths.INTERNAL + "/");
+        if (path == null || path.isEmpty()) {
+            path = request.getRequestURI();
+        }
+        return path != null && (path.equals(InternalApiPaths.INTERNAL)
+                || path.startsWith(InternalApiPaths.INTERNAL + "/"));
     }
 
     private HttpStatusCode status(Exception exception) {
+        if (exception instanceof BusinessValidationException) {
+            return HttpStatus.CONFLICT;
+        }
         if (exception instanceof ResponseStatusException responseStatusException) {
             return responseStatusException.getStatusCode();
         }

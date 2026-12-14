@@ -6,7 +6,8 @@ public enum BybitV5Endpoint {
     REALTIME_ORDER("/v5/order/realtime"),
     HISTORY_ORDER("/v5/order/history"),
     AMEND_ORDER("/v5/order/amend"),
-    CANCEL_ORDER("/v5/order/cancel");
+    CANCEL_ORDER("/v5/order/cancel"),
+    SET_LEVERAGE("/v5/position/set-leverage");
 
     private final String path;
 

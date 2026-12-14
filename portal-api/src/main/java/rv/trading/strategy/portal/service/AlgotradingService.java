@@ -14,6 +14,8 @@ import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.contracts.validation.BusinessConstraint;
+import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.portal.client.TradingEngineClient;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
@@ -33,6 +35,15 @@ import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.mapper.PortalViewMapper;
+import rv.trading.strategy.portal.validation.AlgotradingLeverageContext;
+import rv.trading.strategy.portal.validation.BotNoOpenExecutionConstraint;
+import rv.trading.strategy.portal.validation.BotNotActiveConstraint;
+import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
+import rv.trading.strategy.portal.validation.LeveragedExitModeConstraint;
+import rv.trading.strategy.portal.validation.LeveragedMarketTypeConstraint;
+import rv.trading.strategy.portal.validation.MaxPairLeverageConstraint;
+import rv.trading.strategy.portal.validation.MinimumLeverageConstraint;
+import rv.trading.strategy.portal.validation.PortalBusinessError;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,10 +56,15 @@ import java.util.Map;
 public class AlgotradingService {
     private static final String NOT_FOUND = "Algotrading not found";
 
-    private static final String ARCHIVED_READ_ONLY = "Archived bot is read-only";
-
     private static final String EXECUTION_SUMMARY_UNAVAILABLE =
             "Bot execution state could not be verified because the trading engine is unavailable. Try again later.";
+
+    private static final List<BusinessConstraint<AlgotradingLeverageContext>> LEVERAGE_CONSTRAINTS = List.of(
+            new MinimumLeverageConstraint(),
+            new LeveragedMarketTypeConstraint(),
+            new MaxPairLeverageConstraint(),
+            new LeveragedExitModeConstraint()
+    );
 
     private final AlgotradingRepository algotradingRepository;
 
@@ -99,8 +115,11 @@ public class AlgotradingService {
     public AlgotradingView create(long userId, AlgotradingRequest request) {
         ensureOwnedBrokerClient(userId, request.brokerClientId());
         ensureExecutableStrategy(userId, request.strategyId());
-        requireInstrumentPair(request.instrumentPairId());
+        InstrumentPairEntity pair = requireInstrumentPair(request.instrumentPairId());
         requireTimeframe(request.timeframeId());
+        int leverage = normalizeLeverage(request.leverage());
+        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
+        BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
         AlgotradingEntity entity = new AlgotradingEntity();
         apply(entity, request);
         entity.setStatus(AlgotradingStatus.STOPPED);
@@ -113,12 +132,15 @@ public class AlgotradingService {
 
     public AlgotradingView update(long userId, long id, AlgotradingRequest request) {
         AlgotradingEntity entity = findOwned(userId, id);
-        ensureNotArchived(entity);
+        BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         boolean subscriptionChanged = isSubscriptionChanged(entity, request);
         ensureOwnedBrokerClient(userId, request.brokerClientId());
         ensureExecutableStrategy(userId, request.strategyId());
-        requireInstrumentPair(request.instrumentPairId());
+        InstrumentPairEntity pair = requireInstrumentPair(request.instrumentPairId());
         requireTimeframe(request.timeframeId());
+        int leverage = normalizeLeverage(request.leverage());
+        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
+        BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
         apply(entity, request);
         entity.setUpdatedAt(Instant.now());
         AlgotradingEntity saved = algotradingRepository.save(entity);
@@ -139,12 +161,10 @@ public class AlgotradingService {
 
     public void delete(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
-        if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Archived bot with execution history cannot be deleted"
-            );
-        }
+        BusinessValidationChain.validate(
+                entity,
+                new BotNotArchivedConstraint(PortalBusinessError.BOT_ARCHIVED_CANNOT_DELETE)
+        );
         BotExecutionSummaryView summary = ensureCanArchiveOrDelete(entity);
         if (summary.hasHistory()) {
             archiveEntity(entity);
@@ -174,8 +194,12 @@ public class AlgotradingService {
 
     public void start(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
-        ensureNotArchived(entity);
+        BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
+        int leverage = normalizeLeverage(entity.getLeverage());
+        InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
+        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
+        BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
         entity.setStatus(AlgotradingStatus.ACTIVE);
         entity.setErrorMessage(null);
         publish(entity, BotControlCommand.START);
@@ -183,15 +207,19 @@ public class AlgotradingService {
 
     public void stop(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
-        ensureNotArchived(entity);
+        BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         entity.setStatus(AlgotradingStatus.STOPPED);
         publish(entity, BotControlCommand.STOP);
     }
 
     public void reloadParameters(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
-        ensureNotArchived(entity);
+        BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
+        int leverage = normalizeLeverage(entity.getLeverage());
+        InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
+        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
+        BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
         publish(entity, BotControlCommand.RELOAD_PARAMS);
     }
 
@@ -259,6 +287,11 @@ public class AlgotradingService {
         entity.setDirectionMode(request.directionMode());
         entity.setSizingMode(request.sizingMode());
         entity.setOrderVolume(request.orderVolume());
+        entity.setLeverage(normalizeLeverage(request.leverage()));
+    }
+
+    private static int normalizeLeverage(Integer leverage) {
+        return leverage == null ? 1 : leverage;
     }
 
     private AlgotradingEntity findOwned(long userId, long id) {
@@ -268,16 +301,8 @@ public class AlgotradingService {
         return entity;
     }
 
-    private static void ensureNotArchived(AlgotradingEntity entity) {
-        if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, ARCHIVED_READ_ONLY);
-        }
-    }
-
     private BotExecutionSummaryView ensureCanArchiveOrDelete(AlgotradingEntity entity) {
-        if (entity.getStatus() == AlgotradingStatus.ACTIVE) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Stop the bot before archiving or deleting");
-        }
+        BusinessValidationChain.validate(entity, new BotNotActiveConstraint());
         BotExecutionSummaryView summary;
         try {
             summary = tradingEngineClient.executionSummary(entity.getId());
@@ -288,12 +313,7 @@ public class AlgotradingService {
                     exception
             );
         }
-        if (summary.hasOpenPosition() || summary.hasActiveOrders()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Cannot archive or delete bot with an open position or active orders"
-            );
-        }
+        BusinessValidationChain.validate(summary, new BotNoOpenExecutionConstraint());
         return summary;
     }
 

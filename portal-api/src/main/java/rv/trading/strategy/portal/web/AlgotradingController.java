@@ -1,6 +1,7 @@
 package rv.trading.strategy.portal.web;
 
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -20,6 +21,8 @@ import rv.trading.strategy.portal.service.InstrumentPairService;
 import rv.trading.strategy.portal.service.StrategyService;
 import rv.trading.strategy.portal.service.TimeframeService;
 
+import java.util.List;
+
 @Controller
 public class AlgotradingController {
     private final AlgotradingService algotradingService;
@@ -32,16 +35,20 @@ public class AlgotradingController {
 
     private final TimeframeService timeframeService;
 
+    private final List<Integer> leverageOptions;
+
     public AlgotradingController(AlgotradingService algotradingService,
                                  BrokerClientService brokerClientService,
                                  StrategyService strategyService,
                                  InstrumentPairService instrumentPairService,
-                                 TimeframeService timeframeService) {
+                                 TimeframeService timeframeService,
+                                 @Value("${portal.trading.leverage-options:1,2,3,5,10}") List<Integer> leverageOptions) {
         this.algotradingService = algotradingService;
         this.brokerClientService = brokerClientService;
         this.strategyService = strategyService;
         this.instrumentPairService = instrumentPairService;
         this.timeframeService = timeframeService;
+        this.leverageOptions = leverageOptions;
     }
 
     @GetMapping("/bots")
@@ -132,5 +139,6 @@ public class AlgotradingController {
         model.addAttribute("timeframes", timeframeService.list());
         model.addAttribute("directionModes", DirectionMode.values());
         model.addAttribute("sizingModes", SizingMode.values());
+        model.addAttribute("leverageOptions", leverageOptions);
     }
 }

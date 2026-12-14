@@ -720,6 +720,41 @@ class AlgotradingWorkerTest {
         verify(runtimeConfigPort, never()).reportWorkerStatus(eq(config.algotradingId()), eq(AlgotradingStatus.ERROR), any());
     }
 
+    @Test
+    void warmUpKeepsWorkerActiveWhenSetLeverageFailsTransientlyAndRetriesBeforeOpening() {
+        when(marketHistoryPort.loadRecentCandles(
+                config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT))
+                .thenReturn(List.of());
+        when(persistence.loadLatestExecutedSignalDirection(config.algotradingId()))
+                .thenReturn(Optional.empty());
+        doThrow(new ResourceAccessException("bybit timeout"))
+                .doNothing()
+                .when(broker).setLeverage(config.brokerClientId(), config.instrumentPairId(), config.symbol(), 1);
+
+        worker.warmUp();
+
+        assertThat(worker.isStopped()).isFalse();
+        assertThat(worker.isLeveragePending()).isTrue();
+        verify(runtimeConfigPort).reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ACTIVE, null);
+        verify(runtimeConfigPort, never()).reportWorkerStatus(eq(config.algotradingId()), eq(AlgotradingStatus.ERROR), any());
+
+        stubSignalPersistence();
+        stubPositionPersistence();
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(config.brokerClientId(), config.instrumentPairId())).thenReturn(false);
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), DirectionBitMask.of(true, false)));
+        when(positionSizer.calculateQuantity(eq(config), any(BarSeries.class), eq(PositionSide.LONG), any()))
+                .thenReturn(QUANTITY);
+        when(broker.placeOrder(any())).thenReturn(receipt("open-order", QUANTITY, ENTRY_PRICE, BigDecimal.ZERO));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:00:00Z"), ENTRY_PRICE));
+
+        assertThat(worker.isLeveragePending()).isFalse();
+        verify(broker, times(2)).setLeverage(config.brokerClientId(), config.instrumentPairId(), config.symbol(), 1);
+    }
+
     private static Stream<Arguments> closeSignalDirections() {
         return Stream.of(
                 Arguments.of(SignalType.BUY_CLOSE, PositionSide.LONG, OrderSide.SELL),
@@ -782,6 +817,7 @@ class AlgotradingWorkerTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "orderVolume"), QUANTITY)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "tickSize"), new BigDecimal("0.1"))
                 .set(Select.field(AlgotradingRuntimeConfig.class, "stepSize"), new BigDecimal("0.1"))
+                .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 1)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of(stopIndicator))
                 .create();
     }

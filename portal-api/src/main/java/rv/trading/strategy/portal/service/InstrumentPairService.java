@@ -80,6 +80,9 @@ public class InstrumentPairService {
         if (metadata.minNotionalValue() != null) {
             entity.setMinNotionalValue(metadata.minNotionalValue());
         }
+        if (metadata.maxLeverage() != null) {
+            entity.setMaxLeverage(metadata.maxLeverage());
+        }
         return mapper.toInstrumentPairView(repository.save(entity));
     }
 
@@ -123,6 +126,7 @@ public class InstrumentPairService {
                 request.minOrderQty() == null ? metadata.minOrderQty() : request.minOrderQty(),
                 request.maxOrderQty() == null ? metadata.maxOrderQty() : request.maxOrderQty(),
                 request.minNotionalValue() == null ? metadata.minNotionalValue() : request.minNotionalValue(),
+                request.maxLeverage() == null ? metadata.maxLeverage() : request.maxLeverage(),
                 request.active()
         );
     }
@@ -132,7 +136,8 @@ public class InstrumentPairService {
                 && request.stepSize() != null
                 && request.minOrderQty() != null
                 && request.maxOrderQty() != null
-                && request.minNotionalValue() != null;
+                && request.minNotionalValue() != null
+                && request.maxLeverage() != null;
     }
 
     private InstrumentPairRequest preserveExistingOptionalMetadata(InstrumentPairRequest request,
@@ -150,6 +155,7 @@ public class InstrumentPairService {
                 request.minOrderQty() == null ? entity.getMinOrderQty() : request.minOrderQty(),
                 request.maxOrderQty() == null ? entity.getMaxOrderQty() : request.maxOrderQty(),
                 request.minNotionalValue() == null ? entity.getMinNotionalValue() : request.minNotionalValue(),
+                request.maxLeverage() == null ? entity.getMaxLeverage() : request.maxLeverage(),
                 request.active()
         );
     }

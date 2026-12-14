@@ -62,6 +62,9 @@ public class AlgotradingEntity extends BaseEntity {
     @Column(name = "sizing_mode", nullable = false, length = 24)
     private SizingMode sizingMode;
 
+    @Column(name = "leverage", nullable = false)
+    private Integer leverage = 1;
+
     @Column(name = "archived_at")
     private Instant archivedAt;
 }
