@@ -2,31 +2,74 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
       th:fragment="shell(title, content)">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <th:block th:replace="~{fragments/styles :: headAssets}"></th:block>
     <meta name="_csrf" th:content="${_csrf.token}">
     <meta name="_csrf_header" th:content="${_csrf.headerName}">
     <title th:text="${title} + ' · Strategy Trading'">Strategy Trading</title>
-    <link rel="stylesheet" th:href="@{/css/portal.css}">
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
-<body>
-<header class="topbar">
-    <a class="brand" th:href="@{/dashboard}">Strategy Trading</a>
-    <nav aria-label="Main navigation">
-        <a th:href="@{/dashboard}">Dashboard</a>
-        <a th:href="@{/bots}">Bots</a>
-        <a th:href="@{/strategies}">Strategies</a>
-        <a th:href="@{/accounts}">Accounts</a>
-        <a sec:authorize="hasAuthority('ROLE_ADMIN')" th:href="@{/admin}">Admin</a>
-    </nav>
-    <form th:action="@{/logout}" method="post">
-        <button class="button button-quiet" type="submit">Sign out</button>
-    </form>
-</header>
-<div id="global-error" th:fragment="errorAlert" class="notice notice-error" role="alert"
-     th:text="${errorMessage ?: ''}"></div>
-<main class="page" th:replace="${content}"></main>
+<body class="d-flex flex-column min-vh-100" hx-indicator="#global-htmx-indicator">
+<nav class="navbar navbar-expand-lg border-bottom shadow-sm portal-navbar" data-bs-theme="dark">
+    <div class="container-xxl">
+        <a class="navbar-brand fw-bold d-flex align-items-center gap-2" th:href="@{/dashboard}">
+            <i class="bi bi-graph-up-arrow text-primary"></i>
+            <span>Strategy Trading</span>
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#portalNavbar"
+                aria-controls="portalNavbar" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="portalNavbar">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-lg-1">
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${title == 'Dashboard' ? 'active fw-semibold' : ''}"
+                       th:href="@{/dashboard}">
+                        <i class="bi bi-speedometer2 me-1"></i>Dashboard
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${title == 'Bots' ? 'active fw-semibold' : ''}"
+                       th:href="@{/bots}">
+                        <i class="bi bi-cpu me-1"></i>Bots
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${title == 'Strategies' ? 'active fw-semibold' : ''}"
+                       th:href="@{/strategies}">
+                        <i class="bi bi-sliders me-1"></i>Strategies
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" th:classappend="${title == 'Accounts' ? 'active fw-semibold' : ''}"
+                       th:href="@{/accounts}">
+                        <i class="bi bi-wallet2 me-1"></i>Accounts
+                    </a>
+                </li>
+                <li class="nav-item" sec:authorize="hasAuthority('ROLE_ADMIN')">
+                    <a class="nav-link" th:classappend="${title == 'Admin' ? 'active fw-semibold' : ''}"
+                       th:href="@{/admin}">
+                        <i class="bi bi-shield-lock me-1"></i>Admin
+                    </a>
+                </li>
+            </ul>
+            <div class="d-flex align-items-center gap-3">
+                <div id="global-htmx-indicator" class="htmx-indicator spinner-border spinner-border-sm text-light"
+                     role="status" aria-label="Loading"></div>
+                <form th:action="@{/logout}" method="post" class="m-0">
+                    <button class="btn btn-outline-light btn-sm" type="submit">
+                        <i class="bi bi-box-arrow-right me-1"></i>Sign out
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</nav>
+<div class="container-xxl py-4 flex-grow-1">
+    <div id="global-error" th:fragment="errorAlert" class="alert alert-danger mb-4" role="alert"
+         th:text="${errorMessage ?: ''}"></div>
+    <main th:replace="${content}"></main>
+</div>
+<script th:src="@{/webjars/bootstrap/js/bootstrap.bundle.min.js}"></script>
 <script th:src="@{/js/portal.js}"></script>
 </body>
 </html>

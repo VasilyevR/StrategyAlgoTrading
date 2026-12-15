@@ -1,25 +1,38 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <th:block th:replace="~{fragments/styles :: headAssets}"></th:block>
     <title>Sign in · Strategy Trading</title>
-    <link rel="stylesheet" th:href="@{/css/portal.css}">
 </head>
-<body class="login-page">
-<main class="login-card">
-    <h1>Sign in</h1>
-    <p class="muted">Access your trading workspace.</p>
-    <div class="notice notice-error" th:if="${param.error}">Login or password is incorrect.</div>
-    <div class="notice notice-success" th:if="${param.logout}">You have been signed out.</div>
-    <form th:action="@{/login}" method="post" class="stack">
-        <label for="username">Login</label>
-        <input id="username" name="username" type="text" autocomplete="username" required autofocus>
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required>
-        <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
-        <button class="button button-primary" type="submit">Sign in</button>
-    </form>
+<body class="min-vh-100 d-flex align-items-center justify-content-center bg-body-secondary p-3">
+<main class="card portal-card shadow-sm w-100" style="max-width: 420px;">
+    <div class="card-body p-4 p-sm-5">
+        <div class="mb-4">
+            <div class="portal-eyebrow mb-1">Strategy Trading</div>
+            <h1 class="h3 fw-bold mb-1">Sign in</h1>
+            <p class="text-body-secondary small mb-0">Access your trading workspace.</p>
+        </div>
+        <div class="alert alert-danger py-2 small" role="alert" th:if="${param.error}">
+            <i class="bi bi-exclamation-triangle me-1"></i>Login or password is incorrect.
+        </div>
+        <div class="alert alert-success py-2 small" role="status" th:if="${param.logout}">
+            <i class="bi bi-check-circle me-1"></i>You have been signed out.
+        </div>
+        <form th:action="@{/login}" method="post" class="vstack gap-3">
+            <div>
+                <label class="form-label small fw-semibold" for="username">Login</label>
+                <input class="form-control" id="username" name="username" type="text" autocomplete="username" required
+                       autofocus>
+            </div>
+            <div>
+                <label class="form-label small fw-semibold" for="password">Password</label>
+                <input class="form-control" id="password" name="password" type="password" autocomplete="current-password"
+                       required>
+            </div>
+            <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+            <button class="btn btn-primary w-100 mt-1" type="submit">Sign in</button>
+        </form>
+    </div>
 </main>
 </body>
 </html>

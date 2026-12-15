@@ -1,79 +1,143 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{fragments/layout :: shell('Accounts', ~{::main})}">
 <main th:fragment="main">
-    <div class="page-heading">
-        <div><p class="eyebrow">Connections</p>
-            <h1>Broker accounts</h1></div>
+    <div class="mb-4">
+        <div class="portal-eyebrow mb-1">Connections</div>
+        <h1 class="h2 fw-bold mb-0">Broker accounts</h1>
     </div>
-    <section class="panel"><h2>Add broker account</h2>
-        <form class="form-grid" th:action="@{/accounts}" method="post" hx-post="/accounts" hx-target="#accountRows"
-              hx-swap="outerHTML">
-            <label>Broker<select name="brokerCode" required>
-                <option th:each="code : ${brokerCodes}" th:value="${code}" th:text="${code}"></option>
-            </select></label>
-            <label>Label<input name="label" maxlength="100" required></label>
-            <label>External account ID<input name="externalAccountId" maxlength="64"></label>
-            <label>API key<input name="apiKey" type="password" autocomplete="off" required></label>
-            <label>API secret<input name="apiSecret" type="password" autocomplete="new-password" required></label>
-            <label class="check-field"><input name="paper" type="checkbox" value="true"> Bybit demo / paper
-                trading</label>
-            <div class="form-actions">
-                <button class="button button-primary" type="submit">Save account</button>
-            </div>
-        </form>
+
+    <section class="card portal-card mb-4">
+        <div class="card-header py-3">
+            <h2 class="h5 fw-bold mb-0">Add broker account</h2>
+        </div>
+        <div class="card-body">
+            <form class="row g-3 align-items-end" th:action="@{/accounts}" method="post" hx-post="/accounts"
+                  hx-target="#accountRows" hx-swap="outerHTML">
+                <div class="col-sm-6 col-lg-2">
+                    <label class="form-label small fw-semibold" for="accountBroker">Broker</label>
+                    <select id="accountBroker" class="form-select" name="brokerCode" required>
+                        <option th:each="code : ${brokerCodes}" th:value="${code}" th:text="${code}"></option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label small fw-semibold" for="accountLabel">Label</label>
+                    <input id="accountLabel" class="form-control" name="label" maxlength="100" required>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label small fw-semibold" for="accountExternalId">External account ID</label>
+                    <input id="accountExternalId" class="form-control" name="externalAccountId" maxlength="64">
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label class="form-label small fw-semibold" for="accountApiKey">API key</label>
+                    <input id="accountApiKey" class="form-control" name="apiKey" type="password" autocomplete="off"
+                           required>
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label class="form-label small fw-semibold" for="accountApiSecret">API secret</label>
+                    <input id="accountApiSecret" class="form-control" name="apiSecret" type="password"
+                           autocomplete="new-password" required>
+                </div>
+                <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="form-check">
+                        <input id="accountPaper" class="form-check-input" name="paper" type="checkbox" value="true">
+                        <label class="form-check-label small fw-semibold" for="accountPaper">
+                            Bybit demo / paper trading
+                        </label>
+                    </div>
+                    <button class="btn btn-primary" type="submit">Save account</button>
+                </div>
+            </form>
+        </div>
     </section>
-    <section class="panel"><h2>Connected accounts</h2>
-        <div class="table-wrap">
-            <table>
-                <thead>
-                <tr>
-                    <th>Broker</th>
-                    <th>Label</th>
-                    <th>Account</th>
-                    <th>API key</th>
-                    <th>API secret</th>
-                    <th>Mode</th>
-                    <th>Actions</th>
-                </tr>
-                </thead>
-                <tbody id="accountRows" th:fragment="accountRows">
-                <tr th:each="account : ${accounts}">
-                    <td th:text="${account.brokerCode}"></td>
-                    <td th:text="${account.label}"></td>
-                    <td th:text="${account.externalAccountId}"></td>
-                    <td th:text="${account.apiKeySuffix}"></td>
-                    <td th:text="${account.apiSecretSuffix}"></td>
-                    <td th:text="${account.paper ? 'Demo' : 'Live'}"></td>
-                    <td class="actions">
-                        <details>
-                            <summary class="button button-small">Edit</summary>
-                            <form class="edit-form" th:action="@{/accounts/{id}(id=${account.id})}" method="post"
-                                  th:hx-post="@{/accounts/{id}(id=${account.id})}" hx-target="#accountRows"
-                                  hx-swap="outerHTML">
-                                <input type="hidden" name="brokerCode"
-                                       th:value="${account.brokerCode}"><label>Label<input name="label"
-                                                                                           th:value="${account.label}"
-                                                                                           required></label>
-                                <label>External account ID<input name="externalAccountId"
-                                                                 th:value="${account.externalAccountId}"></label><label>New
-                                API key<input name="apiKey" type="password" required></label>
-                                <label>New API secret<input name="apiSecret" type="password" required></label><label
-                                    class="check-field"><input name="paper" type="checkbox" value="true"
-                                                               th:checked="${account.paper}"> Demo / paper</label>
-                                <button class="button button-small" type="submit">Update</button>
-                            </form>
-                        </details>
-                        <button class="button button-small button-danger"
-                                th:hx-post="@{/accounts/{id}/delete(id=${account.id})}" hx-target="#accountRows"
-                                hx-swap="outerHTML">Delete
-                        </button>
-                    </td>
-                </tr>
-                <tr th:if="${#lists.isEmpty(accounts)}">
-                    <td colspan="7" class="empty">No broker accounts connected.</td>
-                </tr>
-                </tbody>
-            </table>
+
+    <section class="card portal-card">
+        <div class="card-header py-3">
+            <h2 class="h5 fw-bold mb-0">Connected accounts</h2>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 portal-table">
+                    <thead>
+                    <tr>
+                        <th>Broker</th>
+                        <th>Label</th>
+                        <th>Account</th>
+                        <th>API key</th>
+                        <th>API secret</th>
+                        <th>Mode</th>
+                        <th>Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody id="accountRows" th:fragment="accountRows">
+                    <tr th:each="account : ${accounts}">
+                        <td class="fw-semibold" th:text="${account.brokerCode}"></td>
+                        <td th:text="${account.label}"></td>
+                        <td class="num-col" th:text="${account.externalAccountId}"></td>
+                        <td class="num-col text-body-secondary" th:text="${account.apiKeySuffix}"></td>
+                        <td class="num-col text-body-secondary" th:text="${account.apiSecretSuffix}"></td>
+                        <td>
+                            <span class="badge rounded-pill border fw-semibold"
+                                  th:classappend="${account.paper} ? 'bg-warning-subtle text-warning-emphasis border-warning-subtle' : 'bg-success-subtle text-success-emphasis border-success-subtle'"
+                                  th:text="${account.paper ? 'Demo' : 'Live'}"></span>
+                        </td>
+                        <td>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse"
+                                        th:data-bs-target="${'#editAccount-' + account.id}" aria-expanded="false">
+                                    Edit
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger"
+                                        th:hx-post="@{/accounts/{id}/delete(id=${account.id})}"
+                                        hx-target="#accountRows" hx-swap="outerHTML">Delete
+                                </button>
+                            </div>
+                            <div class="collapse mt-2" th:id="${'editAccount-' + account.id}">
+                                <form class="border rounded p-3 bg-light-subtle row g-2 align-items-end"
+                                      style="min-width: 360px;"
+                                      th:action="@{/accounts/{id}(id=${account.id})}" method="post"
+                                      th:hx-post="@{/accounts/{id}(id=${account.id})}" hx-target="#accountRows"
+                                      hx-swap="outerHTML">
+                                    <input type="hidden" name="brokerCode" th:value="${account.brokerCode}">
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold">Label</label>
+                                        <input class="form-control form-control-sm" name="label"
+                                               th:value="${account.label}" required>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold">External account ID</label>
+                                        <input class="form-control form-control-sm" name="externalAccountId"
+                                               th:value="${account.externalAccountId}">
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold">New API key</label>
+                                        <input class="form-control form-control-sm" name="apiKey" type="password"
+                                               required>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold">New API secret</label>
+                                        <input class="form-control form-control-sm" name="apiSecret" type="password"
+                                               required>
+                                    </div>
+                                    <div class="col-12 d-flex align-items-center justify-content-between gap-2">
+                                        <div class="form-check mb-0">
+                                            <input class="form-check-input" th:id="${'editPaper-' + account.id}"
+                                                   name="paper" type="checkbox" value="true"
+                                                   th:checked="${account.paper}">
+                                            <label class="form-check-label small"
+                                                   th:for="${'editPaper-' + account.id}">Demo / paper</label>
+                                        </div>
+                                        <button class="btn btn-sm btn-primary" type="submit">Update</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    <th:block th:if="${#lists.isEmpty(accounts)}">
+                        <tr th:replace="~{fragments/ui :: emptyRow(7, 'No broker accounts connected.')}"></tr>
+                    </th:block>
+                    </tbody>
+                </table>
+            </div>
         </div>
     </section>
 </main>

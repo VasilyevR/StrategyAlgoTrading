@@ -18,6 +18,7 @@ import java.util.List;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
@@ -69,6 +70,13 @@ class PortalSecurityWebTest {
     void rendersLoginView() throws Exception {
         mockMvc.perform(get("/login"))
                 .andExpect(status().isOk())
-                .andExpect(view().name("login"));
+                .andExpect(view().name("login"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("/webjars/bootstrap/css/bootstrap.min.css")));
+    }
+
+    @Test
+    void permitsUnauthenticatedAccessToBootstrapWebjars() throws Exception {
+        mockMvc.perform(get("/webjars/bootstrap/css/bootstrap.min.css"))
+                .andExpect(status().isOk());
     }
 }

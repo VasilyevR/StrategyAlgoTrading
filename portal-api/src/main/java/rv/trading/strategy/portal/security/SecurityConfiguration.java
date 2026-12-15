@@ -38,7 +38,7 @@ public class SecurityConfiguration {
         return http
                 .csrf(csrf -> csrf.ignoringRequestMatchers(InternalApiPaths.INTERNAL + "/**"))
                 .authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers("/login", "/css/**", "/js/**").permitAll()
+                        .requestMatchers("/login", "/css/**", "/js/**", "/webjars/**").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(InternalApiPaths.INTERNAL + "/**")
                         .hasAuthority(PortalSecurityAuthorities.ROLE_INTERNAL)

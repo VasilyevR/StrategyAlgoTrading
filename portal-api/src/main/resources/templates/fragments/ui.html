@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<span th:fragment="statusBadge(status)"
+      th:with="s=${status != null ? #strings.toUpperCase(status.toString()) : ''}"
+      class="badge rounded-pill border fw-semibold"
+      th:classappend="${s == 'ACTIVE' or s == 'FILLED' or s == 'EXECUTED' or s == 'LONG' or s == 'BUY'} ? 'bg-success-subtle text-success-emphasis border-success-subtle' :
+                      (${s == 'OPEN'} ? 'bg-primary-subtle text-primary-emphasis border-primary-subtle' :
+                      (${s == 'STOPPED' or s == 'CLOSED' or s == 'IGNORED' or s == 'CANCELED'} ? 'bg-secondary-subtle text-secondary-emphasis border-secondary-subtle' :
+                      (${s == 'ERROR' or s == 'REJECTED' or s == 'FAILED'} ? 'bg-danger-subtle text-danger-emphasis border-danger-subtle' :
+                      (${s == 'PAUSED' or s == 'DETECTED' or s == 'PARTIALLY_FILLED' or s == 'SHORT' or s == 'SELL'} ? 'bg-warning-subtle text-warning-emphasis border-warning-subtle' :
+                      (${s == 'ARCHIVED'} ? 'bg-dark-subtle text-dark-emphasis border-dark-subtle' : 'bg-light text-secondary border')))))"
+      th:text="${status}"></span>
+
+<tr th:fragment="emptyRow(colspan, message)">
+    <td th:attr="colspan=${colspan}" class="text-center text-body-secondary py-4" th:text="${message}"></td>
+</tr>
+</html>

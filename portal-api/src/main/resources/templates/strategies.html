@@ -1,142 +1,263 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{fragments/layout :: shell('Strategies', ~{::main})}">
 <main th:fragment="main">
-    <div class="page-heading">
-        <div><p class="eyebrow">Strategy builder</p>
-            <h1>Strategies</h1></div>
+    <div class="mb-4">
+        <div class="portal-eyebrow mb-1">Strategy builder</div>
+        <h1 class="h2 fw-bold mb-0">Strategies</h1>
     </div>
-    <section class="panel"><h2>Create a strategy</h2>
-        <form class="stack" th:action="@{/strategies}" method="post">
-            <div class="form-grid"><label>Name<input name="name" maxlength="128" required></label>
-                <label>Exit mode<select name="exitMode">
-                    <option th:each="mode : ${exitModes}" th:value="${mode}" th:text="${mode}"></option>
-                </select></label>
-                <label class="wide">Description<textarea name="description" rows="2"></textarea></label></div>
-            <div id="newIndicatorRows" class="stack">
-                <div class="indicator-row" data-row="0">
-                    <label>Indicator<select name="indicatorId" class="indicator-select"
-                                            hx-get="/strategies/indicator-parameters" hx-trigger="change"
-                                            hx-target="next .parameter-fields"
-                                            hx-swap="outerHTML" hx-vals='{"row":0}'>
-                        <option th:each="indicator : ${indicators}" th:value="${indicator.id}"
-                                th:text="${indicator.name}"></option>
-                    </select></label>
-                    <label>Alias<input name="alias" maxlength="64" required></label>
-                    <label>Role<select name="role">
-                        <option th:each="role : ${indicatorRoles}" th:value="${role}" th:text="${role}"></option>
-                    </select></label>
-                    <label>Condition group<input name="conditionGroup" type="number" min="1" value="1" required></label>
-                    <div class="parameter-fields">
-                        <label th:each="parameter : ${initialParameters}"><span
-                                th:text="${parameter.paramKey}"></span>
-                            <select th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
-                                    th:name="${'params.0.' + parameter.paramKey}" required>
-                                <option th:each="option : ${parameter.allowedValues}" th:value="${option}"
-                                        th:selected="${option == parameter.defaultValue}" th:text="${option}"></option>
-                            </select>
-                            <input th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
-                                   th:name="${'params.0.' + parameter.paramKey}"
-                                   th:value="${parameter.defaultValue}" required>
-                        </label>
+
+    <section class="card portal-card mb-4">
+        <div class="card-header py-3">
+            <h2 class="h5 fw-bold mb-0">Create a strategy</h2>
+        </div>
+        <div class="card-body">
+            <form th:action="@{/strategies}" method="post">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="strategyName">Name</label>
+                        <input id="strategyName" class="form-control" name="name" maxlength="128" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="strategyExitMode">Exit mode</label>
+                        <select id="strategyExitMode" class="form-select" name="exitMode">
+                            <option th:each="mode : ${exitModes}" th:value="${mode}" th:text="${mode}"></option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold" for="strategyDescription">Description</label>
+                        <textarea id="strategyDescription" class="form-control" name="description" rows="2"></textarea>
                     </div>
                 </div>
-            </div>
-            <div class="form-actions">
-                <button class="button" type="button" data-add-indicator>Add indicator</button>
-                <button class="button button-primary" type="submit">Save strategy</button>
-            </div>
-        </form>
-    </section>
-    <section class="panel"><h2>Visible strategies</h2>
-        <div class="strategy-list">
-            <article class="strategy-card" th:each="strategy : ${strategies}">
-                <div class="section-heading">
-                    <div><h3 th:text="${strategy.name}"></h3>
-                        <p class="muted" th:text="${strategy.description}"></p></div>
-                    <span class="status"
-                          th:text="${strategy.editable ? 'Owned' : (strategy.ownerId == null ? 'System template' : 'Shared')}"></span>
+
+                <div id="newIndicatorRows" class="vstack gap-3 mb-3">
+                    <div class="indicator-row" data-row="0">
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold">Indicator</label>
+                                <select name="indicatorId" class="form-select indicator-select"
+                                        hx-get="/strategies/indicator-parameters" hx-trigger="change"
+                                        hx-target="next .parameter-fields"
+                                        hx-swap="outerHTML" hx-vals='{"row":0}'>
+                                    <option th:each="indicator : ${indicators}" th:value="${indicator.id}"
+                                            th:text="${indicator.name}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold">Alias</label>
+                                <input class="form-control" name="alias" maxlength="64" required>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold">Role</label>
+                                <select class="form-select" name="role">
+                                    <option th:each="role : ${indicatorRoles}" th:value="${role}"
+                                            th:text="${role}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-semibold">Condition group</label>
+                                <input class="form-control num-col" name="conditionGroup" type="number" min="1" value="1"
+                                       required>
+                            </div>
+                        </div>
+                        <div class="parameter-fields row g-2 mt-2">
+                            <div class="col-sm-6 col-md-3" th:each="parameter : ${initialParameters}">
+                                <label class="form-label small fw-semibold" th:text="${parameter.paramKey}"></label>
+                                <select class="form-select form-select-sm"
+                                        th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                        th:name="${'params.0.' + parameter.paramKey}" required>
+                                    <option th:each="option : ${parameter.allowedValues}" th:value="${option}"
+                                            th:selected="${option == parameter.defaultValue}" th:text="${option}"></option>
+                                </select>
+                                <input class="form-control form-control-sm num-col"
+                                       th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                       th:name="${'params.0.' + parameter.paramKey}"
+                                       th:value="${parameter.defaultValue}" required>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <p class="muted" th:text="${'Exit mode: ' + strategy.exitMode}"></p>
-                <div th:if="${strategy.editable}" class="strategy-actions">
-                    <details>
-                        <summary class="button button-small">Edit builder</summary>
-                        <form class="stack edit-form" th:action="@{/strategies/{id}(id=${strategy.id})}" method="post">
-                            <label>Name<input name="name" th:value="${strategy.name}" required></label>
-                            <label>Description<textarea name="description" th:text="${strategy.description}"></textarea></label>
-                            <label>Exit mode<select name="exitMode">
-                                <option th:each="mode : ${exitModes}" th:value="${mode}"
-                                        th:selected="${mode == strategy.exitMode}" th:text="${mode}"></option>
-                            </select></label>
-                            <div class="indicator-row" th:each="indicator, state : ${strategy.indicators}">
-                                <label>Indicator<select name="indicatorId"
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-secondary" type="button" data-add-indicator>
+                        <i class="bi bi-plus-lg me-1"></i>Add indicator
+                    </button>
+                    <button class="btn btn-primary" type="submit">Save strategy</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card portal-card">
+        <div class="card-header py-3">
+            <h2 class="h5 fw-bold mb-0">Visible strategies</h2>
+        </div>
+        <div class="card-body">
+            <div class="row g-3" th:if="${!#lists.isEmpty(strategies)}">
+                <div class="col-12" th:each="strategy : ${strategies}">
+                    <article class="card border h-100">
+                        <div class="card-body">
+                            <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+                                <div>
+                                    <h3 class="h5 fw-bold mb-1" th:text="${strategy.name}"></h3>
+                                    <p class="text-body-secondary small mb-0" th:text="${strategy.description}"></p>
+                                </div>
+                                <span class="badge rounded-pill border fw-semibold"
+                                      th:classappend="${strategy.editable} ? 'bg-primary-subtle text-primary-emphasis border-primary-subtle' :
+                                                      (${strategy.ownerId == null} ? 'bg-secondary-subtle text-secondary-emphasis border-secondary-subtle' : 'bg-info-subtle text-info-emphasis border-info-subtle')"
+                                      th:text="${strategy.editable ? 'Owned' : (strategy.ownerId == null ? 'System template' : 'Shared')}"></span>
+                            </div>
+
+                            <p class="text-body-secondary small mb-2" th:text="${'Exit mode: ' + strategy.exitMode}"></p>
+
+                            <div class="d-flex flex-wrap gap-2 mb-3"
+                                 th:if="${strategy.editable or strategy.copyAllowed}">
+                                <span class="badge bg-light text-dark border fw-normal"
+                                      th:each="indicator : ${strategy.indicators}"
+                                      th:text="${indicator.alias + ' · ' + indicator.indicatorCode + ' · ' + indicator.role}"></span>
+                            </div>
+
+                            <div th:if="${strategy.editable}" class="d-flex flex-wrap align-items-end gap-2">
+                                <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse"
+                                        th:data-bs-target="${'#editStrategy-' + strategy.id}" aria-expanded="false">
+                                    <i class="bi bi-pencil me-1"></i>Edit builder
+                                </button>
+                                <form class="d-flex flex-wrap align-items-center gap-2"
+                                      th:action="@{/strategies/{id}/shares(id=${strategy.id})}" method="post">
+                                    <input class="form-control form-control-sm" style="width: 150px;" name="recipientId"
+                                           type="number" min="1" placeholder="Share user ID" required>
+                                    <div class="form-check mb-0">
+                                        <input class="form-check-input" th:id="${'allowCopy-' + strategy.id}"
+                                               name="allowCopy" type="checkbox" value="true">
+                                        <label class="form-check-label small" th:for="${'allowCopy-' + strategy.id}">
+                                            Allow cloning
+                                        </label>
+                                    </div>
+                                    <button class="btn btn-sm btn-outline-secondary" type="submit">Share</button>
+                                </form>
+                                <form th:action="@{/strategies/{id}/delete(id=${strategy.id})}" method="post">
+                                    <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                                </form>
+                            </div>
+
+                            <div th:if="${strategy.editable}" class="collapse mt-3"
+                                 th:id="${'editStrategy-' + strategy.id}">
+                                <form class="border rounded p-3 bg-light-subtle vstack gap-3"
+                                      th:action="@{/strategies/{id}(id=${strategy.id})}" method="post">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold">Name</label>
+                                            <input class="form-control form-control-sm" name="name"
+                                                   th:value="${strategy.name}" required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold">Exit mode</label>
+                                            <select class="form-select form-select-sm" name="exitMode">
+                                                <option th:each="mode : ${exitModes}" th:value="${mode}"
+                                                        th:selected="${mode == strategy.exitMode}"
+                                                        th:text="${mode}"></option>
+                                            </select>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label small fw-semibold">Description</label>
+                                            <textarea class="form-control form-control-sm" name="description" rows="2"
+                                                      th:text="${strategy.description}"></textarea>
+                                        </div>
+                                    </div>
+                                    <div class="indicator-row" th:each="indicator, state : ${strategy.indicators}">
+                                        <div class="row g-2 align-items-end">
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold">Indicator</label>
+                                                <select class="form-select form-select-sm" name="indicatorId"
                                                         hx-get="/strategies/indicator-parameters"
                                                         hx-trigger="change"
                                                         hx-target="next .parameter-fields"
                                                         hx-swap="outerHTML"
                                                         th:hx-vals='|{"row":${state.index}}|'>
-                                    <option th:each="option : ${indicators}" th:value="${option.id}"
-                                            th:selected="${option.id == indicator.indicatorId}"
-                                            th:text="${option.name}"></option>
-                                </select></label>
-                                <label>Alias<input name="alias" th:value="${indicator.alias}" required></label>
-                                <label>Role<select name="role">
-                                    <option th:each="role : ${indicatorRoles}" th:value="${role}"
-                                            th:selected="${role == indicator.role}" th:text="${role}"></option>
-                                </select></label>
-                                <label>Condition group<input name="conditionGroup" type="number" min="1"
-                                                             th:value="${indicator.conditionGroup}" required></label>
-                                <div class="parameter-fields">
-                                    <label th:each="parameter : ${parametersByIndicatorId[indicator.indicatorId]}"
-                                           th:with="currentValue=${indicator.params[parameter.paramKey] ?: parameter.defaultValue}">
-                                        <span th:text="${parameter.paramKey}"></span>
-                                        <select th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
-                                                th:name="${'params.' + state.index + '.' + parameter.paramKey}" required>
-                                            <option th:each="option : ${parameter.allowedValues}" th:value="${option}"
-                                                    th:selected="${option == currentValue}" th:text="${option}"></option>
-                                        </select>
-                                        <input th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
-                                               th:name="${'params.' + state.index + '.' + parameter.paramKey}"
-                                               th:value="${currentValue}" required>
-                                    </label>
-                                </div>
+                                                    <option th:each="option : ${indicators}" th:value="${option.id}"
+                                                            th:selected="${option.id == indicator.indicatorId}"
+                                                            th:text="${option.name}"></option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold">Alias</label>
+                                                <input class="form-control form-control-sm" name="alias"
+                                                       th:value="${indicator.alias}" required>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold">Role</label>
+                                                <select class="form-select form-select-sm" name="role">
+                                                    <option th:each="role : ${indicatorRoles}" th:value="${role}"
+                                                            th:selected="${role == indicator.role}"
+                                                            th:text="${role}"></option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-3">
+                                                <label class="form-label small fw-semibold">Condition group</label>
+                                                <input class="form-control form-control-sm num-col"
+                                                       name="conditionGroup" type="number" min="1"
+                                                       th:value="${indicator.conditionGroup}" required>
+                                            </div>
+                                        </div>
+                                        <div class="parameter-fields row g-2 mt-2">
+                                            <div class="col-sm-6 col-md-3"
+                                                 th:each="parameter : ${parametersByIndicatorId[indicator.indicatorId]}"
+                                                 th:with="currentValue=${indicator.params[parameter.paramKey] ?: parameter.defaultValue}">
+                                                <label class="form-label small fw-semibold"
+                                                       th:text="${parameter.paramKey}"></label>
+                                                <select class="form-select form-select-sm"
+                                                        th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                                        th:name="${'params.' + state.index + '.' + parameter.paramKey}"
+                                                        required>
+                                                    <option th:each="option : ${parameter.allowedValues}"
+                                                            th:value="${option}"
+                                                            th:selected="${option == currentValue}"
+                                                            th:text="${option}"></option>
+                                                </select>
+                                                <input class="form-control form-control-sm num-col"
+                                                       th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+                                                       th:name="${'params.' + state.index + '.' + parameter.paramKey}"
+                                                       th:value="${currentValue}" required>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <button class="btn btn-sm btn-primary" type="submit">Update strategy</button>
+                                    </div>
+                                </form>
                             </div>
-                            <button class="button button-primary" type="submit">Update strategy</button>
-                        </form>
-                    </details>
-                    <form class="inline-form" th:action="@{/strategies/{id}/shares(id=${strategy.id})}" method="post">
-                        <label>Share with user ID<input name="recipientId" type="number" min="1" required></label>
-                        <label class="check-field"><input name="allowCopy" type="checkbox" value="true"> Allow
-                            cloning</label>
-                        <button class="button button-small" type="submit">Share</button>
-                    </form>
-                    <form th:action="@{/strategies/{id}/delete(id=${strategy.id})}" method="post">
-                        <button class="button button-small button-danger" type="submit">Delete</button>
-                    </form>
+
+                            <div th:if="${!strategy.editable and strategy.copyAllowed}" class="mt-2">
+                                <form class="d-flex flex-wrap align-items-center gap-2"
+                                      th:action="@{/strategies/{id}/copy(id=${strategy.id})}" method="post">
+                                    <input class="form-control form-control-sm" style="max-width: 220px;" name="name"
+                                           maxlength="128" placeholder="Clone name" required>
+                                    <button class="btn btn-sm btn-outline-primary" type="submit">Clone template</button>
+                                </form>
+                            </div>
+                        </div>
+                    </article>
                 </div>
-                <div th:if="${!strategy.editable and strategy.copyAllowed}">
-                    <form class="inline-form" th:action="@{/strategies/{id}/copy(id=${strategy.id})}" method="post">
-                        <label>Clone name<input name="name" maxlength="128" required></label>
-                        <button class="button button-small" type="submit">Clone template</button>
-                    </form>
-                </div>
-                <ul class="indicator-summary" th:if="${strategy.editable or strategy.copyAllowed}">
-                    <li th:each="indicator : ${strategy.indicators}"
-                        th:text="${indicator.alias + ' · ' + indicator.indicatorCode + ' · ' + indicator.role}"></li>
-                </ul>
-            </article>
-            <p class="empty" th:if="${#lists.isEmpty(strategies)}">No visible strategies.</p></div>
+            </div>
+            <p class="text-center text-body-secondary py-4 mb-0" th:if="${#lists.isEmpty(strategies)}">
+                No visible strategies.
+            </p>
+        </div>
     </section>
 </main>
-<div xmlns:th="http://www.thymeleaf.org" th:fragment="indicatorParameters" class="parameter-fields">
-    <label th:each="parameter : ${parameters}"><span th:text="${parameter.paramKey}"></span>
-        <select th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="indicatorParameters" class="parameter-fields row g-2 mt-2">
+    <div class="col-sm-6 col-md-3" th:each="parameter : ${parameters}">
+        <label class="form-label small fw-semibold" th:text="${parameter.paramKey}"></label>
+        <select class="form-select form-select-sm"
+                th:if="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
                 th:name="${'params.' + row + '.' + parameter.paramKey}" required>
             <option th:each="option : ${parameter.allowedValues}" th:value="${option}"
                     th:selected="${option == parameter.defaultValue}" th:text="${option}"></option>
         </select>
-        <input th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
+        <input class="form-control form-control-sm num-col"
+               th:unless="${parameter.allowedValues != null and !#lists.isEmpty(parameter.allowedValues)}"
                th:name="${'params.' + row + '.' + parameter.paramKey}"
                th:value="${parameter.defaultValue}" required>
-    </label>
+    </div>
 </div>
 </html>

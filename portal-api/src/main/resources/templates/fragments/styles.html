@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<th:block th:fragment="headAssets">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap/css/bootstrap.min.css}">
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap-icons/font/bootstrap-icons.min.css}">
+    <style>
+        :root {
+            --portal-bg: #f1f5f9;
+            --portal-nav-bg: #0f172a;
+            --portal-nav-border: #1e293b;
+            --portal-card-border: #e2e8f0;
+            --portal-muted: #64748b;
+        }
+
+        body {
+            background-color: var(--portal-bg);
+            color: #0f172a;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .portal-navbar {
+            background-color: var(--portal-nav-bg);
+            border-bottom-color: var(--portal-nav-border) !important;
+        }
+
+        .portal-navbar .nav-link {
+            color: #cbd5e1;
+            border-radius: 0.375rem;
+            padding: 0.45rem 0.75rem;
+            transition: color 0.15s ease, background-color 0.15s ease;
+        }
+
+        .portal-navbar .nav-link:hover {
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.08);
+        }
+
+        .portal-navbar .nav-link.active {
+            color: #ffffff;
+            background-color: rgba(59, 130, 246, 0.2);
+        }
+
+        .portal-eyebrow {
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--portal-muted);
+        }
+
+        .portal-card {
+            border-color: var(--portal-card-border);
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }
+
+        .portal-card .card-header {
+            background-color: #ffffff;
+            border-bottom-color: var(--portal-card-border);
+        }
+
+        .portal-table thead th {
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: var(--portal-muted);
+            background-color: #f8fafc;
+            border-bottom-color: var(--portal-card-border);
+            white-space: nowrap;
+        }
+
+        .portal-table td {
+            white-space: nowrap;
+        }
+
+        .num-col {
+            font-family: var(--bs-font-monospace);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .kpi-value {
+            font-family: var(--bs-font-monospace);
+            font-variant-numeric: tabular-nums;
+            font-size: 1.5rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+
+        .indicator-row {
+            background-color: #f8fafc;
+            border: 1px solid var(--portal-card-border);
+            border-radius: 0.5rem;
+            padding: 1rem;
+        }
+
+        #global-error:empty {
+            display: none;
+        }
+
+        .htmx-indicator {
+            opacity: 0;
+            transition: opacity 0.2s ease-in;
+        }
+
+        .htmx-request .htmx-indicator,
+        .htmx-request.htmx-indicator {
+            opacity: 1;
+        }
+    </style>
+</th:block>
+</html>

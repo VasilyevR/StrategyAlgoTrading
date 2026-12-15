@@ -1,169 +1,378 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org" th:replace="~{fragments/layout :: shell('Admin', ~{::main})}">
 <main th:fragment="main">
-    <div class="page-heading">
-        <div><p class="eyebrow">Administration</p>
-            <h1>Reference dictionaries</h1></div>
+    <div class="mb-4">
+        <div class="portal-eyebrow mb-1">Administration</div>
+        <h1 class="h2 fw-bold mb-0">Reference dictionaries</h1>
     </div>
-    <section class="panel"><h2>Users</h2>
-        <form class="form-grid" th:action="@{/admin/users}" method="post">
-            <label>Login<input name="login" type="text" autocomplete="username" required></label>
-            <label>Password<input name="password" type="password" autocomplete="new-password" required></label>
-            <label>Role<select name="role">
-                <option th:each="role : ${userRoles}" th:value="${role}"
-                        th:text="${role}"></option>
-            </select></label>
-            <button class="button button-primary" type="submit">Create user</button>
-        </form>
-        <div class="reference-list">
-            <div class="reference-row" th:each="user : ${users}">
-                <span th:text="${user.login + ' · ' + user.role + ' · ' + (user.enabled ? 'Enabled' : 'Disabled')}"></span>
-                <form th:action="@{/admin/users/{id}/toggle-enabled(id=${user.id})}" method="post">
-                    <input type="hidden" name="enabled" th:value="${!user.enabled}">
-                    <button class="button button-small" type="submit"
-                            th:text="${user.enabled ? 'Disable' : 'Enable'}"></button>
-                </form>
+
+    <div class="vstack gap-4">
+        <section class="card portal-card">
+            <div class="card-header py-3">
+                <h2 class="h5 fw-bold mb-0">Users</h2>
             </div>
-        </div>
-    </section>
-    <section class="panel"><h2>Brokers</h2>
-        <form class="form-grid" th:action="@{/admin/brokers}" method="post"><label>Code<select name="code">
-            <option th:each="code : ${brokerCodes}" th:value="${code}" th:text="${code}"></option>
-        </select></label><label>Name<input name="name" required></label>
-            <button class="button button-primary" type="submit">Add broker</button>
-        </form>
-        <div class="reference-list">
-            <div class="reference-row" th:each="item : ${brokers}"><span
-                    th:text="${item.code + ' · ' + item.name}"></span>
-                <form th:action="@{/admin/brokers/{id}/delete(id=${item.id})}" method="post">
-                    <button class="button button-small button-danger">Delete</button>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" th:action="@{/admin/users}" method="post">
+                    <div class="col-sm-6 col-md-4">
+                        <label class="form-label small fw-semibold">Login</label>
+                        <input class="form-control form-control-sm" name="login" type="text" autocomplete="username"
+                               required>
+                    </div>
+                    <div class="col-sm-6 col-md-4">
+                        <label class="form-label small fw-semibold">Password</label>
+                        <input class="form-control form-control-sm" name="password" type="password"
+                               autocomplete="new-password" required>
+                    </div>
+                    <div class="col-sm-6 col-md-2">
+                        <label class="form-label small fw-semibold">Role</label>
+                        <select class="form-select form-select-sm" name="role">
+                            <option th:each="role : ${userRoles}" th:value="${role}" th:text="${role}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-md-2 d-grid">
+                        <button class="btn btn-sm btn-primary" type="submit">Create user</button>
+                    </div>
                 </form>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                        th:each="user : ${users}">
+                        <span class="small"
+                              th:text="${user.login + ' · ' + user.role + ' · ' + (user.enabled ? 'Enabled' : 'Disabled')}"></span>
+                        <form th:action="@{/admin/users/{id}/toggle-enabled(id=${user.id})}" method="post">
+                            <input type="hidden" name="enabled" th:value="${!user.enabled}">
+                            <button class="btn btn-sm btn-outline-secondary" type="submit"
+                                    th:text="${user.enabled ? 'Disable' : 'Enable'}"></button>
+                        </form>
+                    </li>
+                </ul>
             </div>
-        </div>
-    </section>
-    <section class="panel"><h2>Instruments</h2>
-        <form class="form-grid" th:action="@{/admin/instruments}" method="post"><label>Symbol<input name="symbol"
-                                                                                                    required></label><label>Name<input
-                name="name" required></label><label>Asset type<select name="assetType">
-            <option th:each="type : ${assetTypes}" th:value="${type}" th:text="${type}"></option>
-        </select></label>
-            <button class="button button-primary">Add instrument</button>
-        </form>
-        <div class="reference-list">
-            <div class="reference-row" th:each="item : ${instruments}"><span
-                    th:text="${item.symbol + ' · ' + item.name + ' · ' + item.assetType}"></span>
-                <form th:action="@{/admin/instruments/{id}/delete(id=${item.id})}" method="post">
-                    <button class="button button-small button-danger">Delete</button>
-                </form>
+        </section>
+
+        <section class="card portal-card">
+            <div class="card-header py-3">
+                <h2 class="h5 fw-bold mb-0">Brokers</h2>
             </div>
-        </div>
-    </section>
-    <section class="panel"><h2>Instrument pairs</h2>
-        <form class="form-grid" th:action="@{/admin/instrument-pairs}" method="post">
-            <label>Broker<select name="brokerId">
-                <option th:each="item : ${brokers}" th:value="${item.id}" th:text="${item.code}"></option>
-            </select></label>
-            <label>Base instrument<select name="baseInstrumentId">
-                <option th:each="item : ${instruments}" th:value="${item.id}" th:text="${item.symbol}"></option>
-            </select></label>
-            <label>Quote instrument<select name="quoteInstrumentId">
-                <option th:each="item : ${instruments}" th:value="${item.id}" th:text="${item.symbol}"></option>
-            </select></label>
-            <label>Symbol<input name="symbol" required></label><label>Market type<select name="marketType">
-            <option th:each="type : ${marketTypes}" th:value="${type}" th:text="${type}"></option>
-        </select></label>
-            <label>Contract ID<input name="externalContractId"></label><label>Primary exchange<input
-                name="primaryExchange"></label>
-            <label>Tick size<input name="tickSize" type="number" min="0" step="any"
-                                   placeholder="Auto (from exchange)"></label><label>Step
-            size<input name="stepSize" type="number" min="0" step="any"
-                       placeholder="Auto (from exchange)"></label>
-            <label>Min order qty<input name="minOrderQty" type="number" min="0.00000001" step="0.00000001"
-                                       placeholder="Auto (from exchange)"></label>
-            <label>Max order qty<input name="maxOrderQty" type="number" min="0.00000001" step="0.00000001"
-                                       placeholder="Auto (from exchange)"></label>
-            <label>Min notional value<input name="minNotionalValue" type="number" min="0.00000001"
-                                            step="0.00000001" placeholder="Auto (from exchange)"></label>
-            <label>Max leverage<input name="maxLeverage" type="number" min="1" step="1"
-                                      placeholder="Auto (from exchange)"></label>
-            <label class="check-field"><input name="active" type="checkbox" value="true" checked> Active</label>
-            <button class="button button-primary">Add pair</button>
-        </form>
-        <div class="reference-list">
-            <div class="reference-row" th:each="item : ${instrumentPairs}"><span
-                    th:text="${item.symbol + ' · ' + item.marketType}"></span>
-                <span th:if="${item.minOrderQty != null}"
-                      th:text="${' · Min order qty: ' + item.minOrderQty.stripTrailingZeros().toPlainString()}"></span>
-                <span th:if="${item.maxOrderQty != null}"
-                      th:text="${' · Max order qty: ' + item.maxOrderQty.stripTrailingZeros().toPlainString()}"></span>
-                <span th:if="${item.minNotionalValue != null}"
-                      th:text="${' · Min notional value: ' + item.minNotionalValue.stripTrailingZeros().toPlainString()}"></span>
-                <span th:if="${item.maxLeverage != null}"
-                      th:text="${' · Max leverage: ' + item.maxLeverage + 'x'}"></span>
-                <span th:text="${' · Tick size: ' + item.tickSize.stripTrailingZeros().toPlainString()}"></span>
-                <span th:text="${' · Step size: ' + item.stepSize.stripTrailingZeros().toPlainString()}"></span>
-                <form th:action="@{/admin/instrument-pairs/{id}/refresh(id=${item.id})}" method="post">
-                    <button class="button button-small" type="submit">Refresh</button>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" th:action="@{/admin/brokers}" method="post">
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold">Code</label>
+                        <select class="form-select form-select-sm" name="code">
+                            <option th:each="code : ${brokerCodes}" th:value="${code}" th:text="${code}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-5">
+                        <label class="form-label small fw-semibold">Name</label>
+                        <input class="form-control form-control-sm" name="name" required>
+                    </div>
+                    <div class="col-sm-3 d-grid">
+                        <button class="btn btn-sm btn-primary" type="submit">Add broker</button>
+                    </div>
                 </form>
-                <form th:action="@{/admin/instrument-pairs/{id}/delete(id=${item.id})}" method="post">
-                    <button class="button button-small button-danger">Delete</button>
-                </form>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                        th:each="item : ${brokers}">
+                        <span class="small" th:text="${item.code + ' · ' + item.name}"></span>
+                        <form th:action="@{/admin/brokers/{id}/delete(id=${item.id})}" method="post">
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                        </form>
+                    </li>
+                </ul>
             </div>
-        </div>
-    </section>
-    <section class="panel"><h2>Timeframes</h2>
-        <form class="form-grid" th:action="@{/admin/timeframes}" method="post"><label>Code<select name="code">
-            <option th:each="code : ${timeframeCodes}" th:value="${code}" th:text="${code}"></option>
-        </select></label><label>Duration (seconds)<input name="durationSeconds" type="number" min="1" required></label>
-            <button class="button button-primary">Add timeframe</button>
-        </form>
-        <div class="reference-list">
-            <div class="reference-row" th:each="item : ${timeframes}"><span
-                    th:text="${item.code + ' · ' + item.durationSeconds + ' seconds'}"></span>
-                <form th:action="@{/admin/timeframes/{id}/delete(id=${item.id})}" method="post">
-                    <button class="button button-small button-danger">Delete</button>
-                </form>
+        </section>
+
+        <section class="card portal-card">
+            <div class="card-header py-3">
+                <h2 class="h5 fw-bold mb-0">Instruments</h2>
             </div>
-        </div>
-    </section>
-    <section class="panel"><h2>Indicators</h2>
-        <form class="form-grid" th:action="@{/admin/indicators}" method="post"><label>Code<select name="code">
-            <option th:each="code : ${indicatorCodes}" th:value="${code}" th:text="${code}"></option>
-        </select></label><label>Name<input name="name" required></label><label>Description<input
-                name="description"></label>
-            <button class="button button-primary">Add indicator</button>
-        </form>
-        <div class="reference-list">
-            <div class="reference-row" th:each="item : ${indicators}"><span
-                    th:text="${item.code + ' · ' + item.name}"></span>
-                <form th:action="@{/admin/indicators/{id}/delete(id=${item.id})}" method="post">
-                    <button class="button button-small button-danger">Delete</button>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" th:action="@{/admin/instruments}" method="post">
+                    <div class="col-sm-3">
+                        <label class="form-label small fw-semibold">Symbol</label>
+                        <input class="form-control form-control-sm" name="symbol" required>
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold">Name</label>
+                        <input class="form-control form-control-sm" name="name" required>
+                    </div>
+                    <div class="col-sm-3">
+                        <label class="form-label small fw-semibold">Asset type</label>
+                        <select class="form-select form-select-sm" name="assetType">
+                            <option th:each="type : ${assetTypes}" th:value="${type}" th:text="${type}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-2 d-grid">
+                        <button class="btn btn-sm btn-primary" type="submit">Add instrument</button>
+                    </div>
                 </form>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                        th:each="item : ${instruments}">
+                        <span class="small" th:text="${item.symbol + ' · ' + item.name + ' · ' + item.assetType}"></span>
+                        <form th:action="@{/admin/instruments/{id}/delete(id=${item.id})}" method="post">
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                        </form>
+                    </li>
+                </ul>
             </div>
-        </div>
-    </section>
-    <section class="panel"><h2>Indicator parameters</h2>
-        <form class="form-grid" th:action="@{/admin/indicator-parameters}" method="post"><label>Indicator<select
-                name="indicatorId">
-            <option th:each="item : ${indicators}" th:value="${item.id}" th:text="${item.name}"></option>
-        </select></label><label>Parameter key<input name="paramKey" required></label><label>Data type<select
-                name="dataType">
-            <option th:each="type : ${parameterTypes}" th:value="${type}" th:text="${type}"></option>
-        </select></label><label>Default value<input name="defaultValue" required></label><label>Description<input
-                name="description"></label><label>Allowed values (comma-separated)<input name="allowedValues"
-                                                                                         placeholder="CROSS, THRESHOLD"></label>
-            <button class="button button-primary">Add parameter</button>
-        </form>
-        <div class="reference-list">
-            <div class="reference-row" th:each="item : ${indicatorParameters}"><span
-                    th:text="${item.paramKey + ' · ' + item.dataType + ' · ' + item.defaultValue}"></span>
-                <span th:if="${!#lists.isEmpty(item.allowedValues)}"
-                      th:text="${' · Allowed: ' + #strings.listJoin(item.allowedValues, ', ')}"></span>
-                <form th:action="@{/admin/indicator-parameters/{id}/delete(id=${item.id})}" method="post">
-                    <button class="button button-small button-danger">Delete</button>
+        </section>
+
+        <section class="card portal-card">
+            <div class="card-header py-3">
+                <h2 class="h5 fw-bold mb-0">Instrument pairs</h2>
+            </div>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" th:action="@{/admin/instrument-pairs}" method="post">
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Broker</label>
+                        <select class="form-select form-select-sm" name="brokerId">
+                            <option th:each="item : ${brokers}" th:value="${item.id}" th:text="${item.code}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Base instrument</label>
+                        <select class="form-select form-select-sm" name="baseInstrumentId">
+                            <option th:each="item : ${instruments}" th:value="${item.id}"
+                                    th:text="${item.symbol}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Quote instrument</label>
+                        <select class="form-select form-select-sm" name="quoteInstrumentId">
+                            <option th:each="item : ${instruments}" th:value="${item.id}"
+                                    th:text="${item.symbol}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Symbol</label>
+                        <input class="form-control form-control-sm" name="symbol" required>
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Market type</label>
+                        <select class="form-select form-select-sm" name="marketType">
+                            <option th:each="type : ${marketTypes}" th:value="${type}" th:text="${type}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Contract ID</label>
+                        <input class="form-control form-control-sm" name="externalContractId">
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Primary exchange</label>
+                        <input class="form-control form-control-sm" name="primaryExchange">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Tick size</label>
+                        <input class="form-control form-control-sm num-col" name="tickSize" type="number" min="0"
+                               step="any" placeholder="Auto (from exchange)">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Step size</label>
+                        <input class="form-control form-control-sm num-col" name="stepSize" type="number" min="0"
+                               step="any" placeholder="Auto (from exchange)">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Min order qty</label>
+                        <input class="form-control form-control-sm num-col" name="minOrderQty" type="number"
+                               min="0.00000001" step="0.00000001" placeholder="Auto (from exchange)">
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Max order qty</label>
+                        <input class="form-control form-control-sm num-col" name="maxOrderQty" type="number"
+                               min="0.00000001" step="0.00000001" placeholder="Auto (from exchange)">
+                    </div>
+                    <div class="col-sm-6 col-lg-3">
+                        <label class="form-label small fw-semibold">Min notional value</label>
+                        <input class="form-control form-control-sm num-col" name="minNotionalValue" type="number"
+                               min="0.00000001" step="0.00000001" placeholder="Auto (from exchange)">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Max leverage</label>
+                        <input class="form-control form-control-sm num-col" name="maxLeverage" type="number" min="1"
+                               step="1" placeholder="Auto (from exchange)">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <div class="form-check mb-1">
+                            <input id="pairActive" class="form-check-input" name="active" type="checkbox" value="true"
+                                   checked>
+                            <label class="form-check-label small fw-semibold" for="pairActive">Active</label>
+                        </div>
+                    </div>
+                    <div class="col-sm-6 col-lg-2 d-grid">
+                        <button class="btn btn-sm btn-primary" type="submit">Add pair</button>
+                    </div>
                 </form>
+
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 portal-table">
+                        <thead>
+                        <tr>
+                            <th>Symbol</th>
+                            <th>Market</th>
+                            <th>Min / Max Qty</th>
+                            <th>Min Notional</th>
+                            <th>Max Leverage</th>
+                            <th>Tick / Step</th>
+                            <th>Actions</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="item : ${instrumentPairs}">
+                            <td class="fw-semibold" th:text="${item.symbol}"></td>
+                            <td th:text="${item.marketType}"></td>
+                            <td class="num-col small">
+                                <span th:if="${item.minOrderQty != null}"
+                                      th:text="${item.minOrderQty.stripTrailingZeros().toPlainString()}"></span>
+                                <span th:if="${item.minOrderQty != null and item.maxOrderQty != null}"> / </span>
+                                <span th:if="${item.maxOrderQty != null}"
+                                      th:text="${item.maxOrderQty.stripTrailingZeros().toPlainString()}"></span>
+                            </td>
+                            <td class="num-col small"
+                                th:text="${item.minNotionalValue != null ? item.minNotionalValue.stripTrailingZeros().toPlainString() : '—'}"></td>
+                            <td class="num-col small"
+                                th:text="${item.maxLeverage != null ? item.maxLeverage + 'x' : '—'}"></td>
+                            <td class="num-col small"
+                                th:text="${item.tickSize.stripTrailingZeros().toPlainString() + ' / ' + item.stepSize.stripTrailingZeros().toPlainString()}"></td>
+                            <td>
+                                <div class="d-flex gap-1">
+                                    <form th:action="@{/admin/instrument-pairs/{id}/refresh(id=${item.id})}"
+                                          method="post">
+                                        <button class="btn btn-sm btn-outline-secondary" type="submit">Refresh</button>
+                                    </form>
+                                    <form th:action="@{/admin/instrument-pairs/{id}/delete(id=${item.id})}"
+                                          method="post">
+                                        <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
-        </div>
-    </section>
+        </section>
+
+        <section class="card portal-card">
+            <div class="card-header py-3">
+                <h2 class="h5 fw-bold mb-0">Timeframes</h2>
+            </div>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" th:action="@{/admin/timeframes}" method="post">
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold">Code</label>
+                        <select class="form-select form-select-sm" name="code">
+                            <option th:each="code : ${timeframeCodes}" th:value="${code}" th:text="${code}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-5">
+                        <label class="form-label small fw-semibold">Duration (seconds)</label>
+                        <input class="form-control form-control-sm num-col" name="durationSeconds" type="number" min="1"
+                               required>
+                    </div>
+                    <div class="col-sm-3 d-grid">
+                        <button class="btn btn-sm btn-primary" type="submit">Add timeframe</button>
+                    </div>
+                </form>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                        th:each="item : ${timeframes}">
+                        <span class="small" th:text="${item.code + ' · ' + item.durationSeconds + ' seconds'}"></span>
+                        <form th:action="@{/admin/timeframes/{id}/delete(id=${item.id})}" method="post">
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                        </form>
+                    </li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="card portal-card">
+            <div class="card-header py-3">
+                <h2 class="h5 fw-bold mb-0">Indicators</h2>
+            </div>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" th:action="@{/admin/indicators}" method="post">
+                    <div class="col-sm-3">
+                        <label class="form-label small fw-semibold">Code</label>
+                        <select class="form-select form-select-sm" name="code">
+                            <option th:each="code : ${indicatorCodes}" th:value="${code}" th:text="${code}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-3">
+                        <label class="form-label small fw-semibold">Name</label>
+                        <input class="form-control form-control-sm" name="name" required>
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small fw-semibold">Description</label>
+                        <input class="form-control form-control-sm" name="description">
+                    </div>
+                    <div class="col-sm-2 d-grid">
+                        <button class="btn btn-sm btn-primary" type="submit">Add indicator</button>
+                    </div>
+                </form>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                        th:each="item : ${indicators}">
+                        <span class="small" th:text="${item.code + ' · ' + item.name}"></span>
+                        <form th:action="@{/admin/indicators/{id}/delete(id=${item.id})}" method="post">
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                        </form>
+                    </li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="card portal-card">
+            <div class="card-header py-3">
+                <h2 class="h5 fw-bold mb-0">Indicator parameters</h2>
+            </div>
+            <div class="card-body">
+                <form class="row g-2 align-items-end mb-3" th:action="@{/admin/indicator-parameters}" method="post">
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Indicator</label>
+                        <select class="form-select form-select-sm" name="indicatorId">
+                            <option th:each="item : ${indicators}" th:value="${item.id}" th:text="${item.name}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Parameter key</label>
+                        <input class="form-control form-control-sm" name="paramKey" required>
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Data type</label>
+                        <select class="form-select form-select-sm" name="dataType">
+                            <option th:each="type : ${parameterTypes}" th:value="${type}" th:text="${type}"></option>
+                        </select>
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Default value</label>
+                        <input class="form-control form-control-sm" name="defaultValue" required>
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Description</label>
+                        <input class="form-control form-control-sm" name="description">
+                    </div>
+                    <div class="col-sm-6 col-lg-2">
+                        <label class="form-label small fw-semibold">Allowed values</label>
+                        <input class="form-control form-control-sm" name="allowedValues" placeholder="CROSS, THRESHOLD">
+                    </div>
+                    <div class="col-12 d-flex justify-content-end">
+                        <button class="btn btn-sm btn-primary" type="submit">Add parameter</button>
+                    </div>
+                </form>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2"
+                        th:each="item : ${indicatorParameters}">
+                        <span class="small">
+                            <span th:text="${item.paramKey + ' · ' + item.dataType + ' · ' + item.defaultValue}"></span>
+                            <span class="text-body-secondary" th:if="${!#lists.isEmpty(item.allowedValues)}"
+                                  th:text="${' · Allowed: ' + #strings.listJoin(item.allowedValues, ', ')}"></span>
+                        </span>
+                        <form th:action="@{/admin/indicator-parameters/{id}/delete(id=${item.id})}" method="post">
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Delete</button>
+                        </form>
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </div>
 </main>
 </html>
