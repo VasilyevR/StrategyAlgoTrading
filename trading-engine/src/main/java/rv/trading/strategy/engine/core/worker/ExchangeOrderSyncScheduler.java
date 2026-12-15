@@ -120,16 +120,18 @@ public class ExchangeOrderSyncScheduler {
                     : position.getAvgEntryPrice().subtract(exitPrice).multiply(position.getQuantity());
         }
         BigDecimal fee = nonNullOrZero(commission);
-        position.setStatus(PositionStatus.CLOSED);
-        position.setClosedAt(Instant.now());
-        position.setRealizedPnl(realizedPnl);
         BigDecimal prevCommission = position.getTotalCommission() == null
                 ? BigDecimal.ZERO
                 : position.getTotalCommission();
-        position.setTotalCommission(prevCommission.add(fee));
+        BigDecimal totalCommission = prevCommission.add(fee);
+        BigDecimal netRealizedPnl = realizedPnl.subtract(totalCommission);
+        position.setStatus(PositionStatus.CLOSED);
+        position.setClosedAt(Instant.now());
+        position.setTotalCommission(totalCommission);
+        position.setRealizedPnl(netRealizedPnl);
         persistenceService.savePosition(position);
         log.info("Position closed by exchange order: positionId={}, side={}, exitPrice={}, realizedPnl={}",
-                position.getId(), position.getSide(), exitPrice, realizedPnl);
+                position.getId(), position.getSide(), exitPrice, netRealizedPnl);
     }
 
     private void openPositionForDeferredOrder(OrderEntity order, String symbol) {

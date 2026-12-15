@@ -157,10 +157,11 @@ class WorkerOrderExecutor {
                 ? receipt.avgFillPrice()
                 : triggerPrice;
         BigDecimal realizedPnl = calculateRealizedPnl(position, closePrice);
+        BigDecimal totalCommission = nonNullOrZero(position.getTotalCommission()).add(nonNullOrZero(order.getCommission()));
         position.setStatus(PositionStatus.CLOSED);
         position.setClosedAt(Instant.now());
-        position.setRealizedPnl(realizedPnl);
-        position.setTotalCommission(nonNullOrZero(position.getTotalCommission()).add(order.getCommission()));
+        position.setTotalCommission(totalCommission);
+        position.setRealizedPnl(realizedPnl.subtract(totalCommission));
         persistenceService.savePosition(position);
         markSignalExecuted(signal);
     }

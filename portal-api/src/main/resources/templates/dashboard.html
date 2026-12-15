@@ -121,6 +121,7 @@
             <th>Quantity</th>
             <th>Entry</th>
             <th>P&amp;L</th>
+            <th>Fee</th>
             <th>Opened</th>
         </tr>
         </thead>
@@ -128,13 +129,14 @@
         <tr th:each="position : ${positions}">
             <td class="num-col" th:text="${position.instrumentPairId}"></td>
             <td><span th:replace="~{fragments/ui :: statusBadge(${position.side})}"></span></td>
-            <td class="num-col" th:text="${position.quantity}"></td>
-            <td class="num-col" th:text="${position.avgEntryPrice}"></td>
-            <td class="num-col fw-semibold" th:text="${position.realizedPnl}"></td>
-            <td class="text-body-secondary small" th:text="${position.openedAt}"></td>
+            <td class="num-col" th:text="${@fmt.qty(position.quantity)}"></td>
+            <td class="num-col" th:text="${@fmt.price(position.avgEntryPrice)}"></td>
+            <td class="num-col fw-semibold" th:text="${@fmt.pnl(position.realizedPnl)}"></td>
+            <td class="num-col text-body-secondary" th:text="${@fmt.pnl(position.totalCommission)}"></td>
+            <td class="text-body-secondary small" th:text="${@fmt.timestamp(position.openedAt)}"></td>
         </tr>
         <th:block th:if="${#lists.isEmpty(positions)}">
-            <tr th:replace="~{fragments/ui :: emptyRow(6, 'No positions to display.')}"></tr>
+            <tr th:replace="~{fragments/ui :: emptyRow(7, 'No positions to display.')}"></tr>
         </th:block>
         </tbody>
     </table>
@@ -155,11 +157,11 @@
             </thead>
             <tbody>
             <tr th:each="order : ${orders.content}">
-                <td class="text-body-secondary small" th:text="${order.createdAt}"></td>
+                <td class="text-body-secondary small" th:text="${@fmt.timestamp(order.createdAt)}"></td>
                 <td class="num-col" th:text="${order.instrumentPairId}"></td>
                 <td><span th:replace="~{fragments/ui :: statusBadge(${order.side})}"></span></td>
                 <td th:text="${order.orderType}"></td>
-                <td class="num-col" th:text="${order.quantity}"></td>
+                <td class="num-col" th:text="${@fmt.qty(order.quantity)}"></td>
                 <td><span th:replace="~{fragments/ui :: statusBadge(${order.status})}"></span></td>
             </tr>
             <th:block th:if="${#lists.isEmpty(orders.content)}">
@@ -192,10 +194,10 @@
         </thead>
         <tbody>
         <tr th:each="signal : ${signals.content}">
-            <td class="text-body-secondary small" th:text="${signal.createdAt}"></td>
+            <td class="text-body-secondary small" th:text="${@fmt.timestamp(signal.createdAt)}"></td>
             <td th:text="${signal.signalType}"></td>
             <td><span th:replace="~{fragments/ui :: statusBadge(${signal.status})}"></span></td>
-            <td class="num-col" th:text="${signal.triggerPrice}"></td>
+            <td class="num-col" th:text="${@fmt.price(signal.triggerPrice)}"></td>
             <td class="text-body-secondary small" th:text="${signal.errorMessage}"></td>
         </tr>
         <th:block th:if="${#lists.isEmpty(signals.content)}">

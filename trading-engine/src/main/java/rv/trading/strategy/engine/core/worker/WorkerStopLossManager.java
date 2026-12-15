@@ -184,11 +184,12 @@ class WorkerStopLossManager {
                 : entry.subtract(closePrice).multiply(freshPosition.getQuantity());
         BigDecimal exitFee = nonNullOrZero(stopReceipt.commission());
         BigDecimal prevCommission = nonNullOrZero(freshPosition.getTotalCommission());
+        BigDecimal totalCommission = prevCommission.add(exitFee);
 
         freshPosition.setStatus(PositionStatus.CLOSED);
         freshPosition.setClosedAt(Instant.now());
-        freshPosition.setRealizedPnl(realizedPnl);
-        freshPosition.setTotalCommission(prevCommission.add(exitFee));
+        freshPosition.setTotalCommission(totalCommission);
+        freshPosition.setRealizedPnl(realizedPnl.subtract(totalCommission));
         persistenceService.savePosition(freshPosition);
         return StopReconciliation.CLOSED_BY_STOP;
     }

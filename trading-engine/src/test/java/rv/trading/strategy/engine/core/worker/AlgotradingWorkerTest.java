@@ -437,13 +437,65 @@ class AlgotradingWorkerTest {
         verify(broker).cancelOrder(hybridConfig.brokerClientId(), hybridConfig.instrumentPairId(),
                 EXCHANGE_STOP_ORDER_ID);
         assertThat(longPosition.getStatus()).isEqualTo(PositionStatus.CLOSED);
-        assertThat(longPosition.getRealizedPnl()).isEqualByComparingTo("25.0");
+        assertThat(longPosition.getTotalCommission()).isEqualByComparingTo("0.5");
+        assertThat(longPosition.getRealizedPnl()).isEqualByComparingTo("24.5");
         ArgumentCaptor<PositionEntity> savedPositions = ArgumentCaptor.forClass(PositionEntity.class);
         verify(persistence, times(3)).savePosition(savedPositions.capture());
         assertThat(savedPositions.getAllValues().get(2).getSide()).isEqualTo(PositionSide.SHORT);
         assertThat(savedPositions.getAllValues().get(2).getAlgotradingId()).isEqualTo(hybridConfig.algotradingId());
         assertThat(savedPositions.getAllValues().get(2).getCurrentStopLoss()).isEqualByComparingTo("110.1");
         verify(persistence).updateSignalStatus(any(SignalEntity.class), eq(SignalStatus.EXECUTED), eq(null));
+    }
+
+    @Test
+    void closePositionSubtractsEntryAndExitCommissionFromRealizedPnl() {
+        stubSignalPersistence();
+        stubOrderPersistence();
+        stubPositionPersistence();
+        PositionEntity longPosition = position(PositionSide.LONG, null);
+        longPosition.setTotalCommission(new BigDecimal("0.3"));
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.of(longPosition));
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_CLOSE), DirectionBitMask.empty()));
+        when(broker.placeOrder(any()))
+                .thenReturn(receipt("close-order", QUANTITY, new BigDecimal("110"), new BigDecimal("0.5")));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), new BigDecimal("110")));
+
+        assertThat(longPosition.getStatus()).isEqualTo(PositionStatus.CLOSED);
+        assertThat(longPosition.getTotalCommission()).isEqualByComparingTo("0.8");
+        assertThat(longPosition.getRealizedPnl()).isEqualByComparingTo("24.2");
+    }
+
+    @Test
+    void closePositionFromFilledStopSubtractsEntryAndExitCommissionFromRealizedPnl() {
+        stubSignalPersistence();
+        stubOrderPersistence();
+        stubPositionPersistence();
+        AlgotradingRuntimeConfig hybridConfig = config(ExitMode.HYBRID);
+        worker.initialize(hybridConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        PositionEntity longPosition = position(PositionSide.LONG, new BigDecimal("95"));
+        longPosition.setTotalCommission(new BigDecimal("0.2"));
+        persistence.savePosition(longPosition);
+        OrderEntity existingStop = Instancio.create(OrderEntity.class);
+        existingStop.setId(38L);
+        existingStop.setExternalOrderId(EXCHANGE_STOP_ORDER_ID);
+        when(persistence.loadOpenPosition(hybridConfig.brokerClientId(), hybridConfig.instrumentPairId()))
+                .thenReturn(Optional.of(longPosition));
+        when(persistence.loadStopOrder(longPosition.getId())).thenReturn(Optional.of(existingStop));
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(hybridConfig), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_CLOSE), DirectionBitMask.empty()));
+        when(broker.fetchOrderReceipt(hybridConfig.brokerClientId(), hybridConfig.instrumentPairId(), SYMBOL,
+                EXCHANGE_STOP_ORDER_ID)).thenReturn(Optional.of(
+                receipt(EXCHANGE_STOP_ORDER_ID, QUANTITY, new BigDecimal("110"), new BigDecimal("0.4"))));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), new BigDecimal("110")));
+
+        assertThat(longPosition.getStatus()).isEqualTo(PositionStatus.CLOSED);
+        assertThat(longPosition.getTotalCommission()).isEqualByComparingTo("0.6");
+        assertThat(longPosition.getRealizedPnl()).isEqualByComparingTo("24.4");
     }
 
     @Test

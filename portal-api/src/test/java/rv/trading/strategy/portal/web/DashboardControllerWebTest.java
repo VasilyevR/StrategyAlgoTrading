@@ -18,12 +18,14 @@ import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.TradingEngineDashboardService;
+import rv.trading.strategy.portal.web.format.PortalFormatHelper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -32,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(controllers = DashboardController.class)
-@Import(SecurityConfiguration.class)
+@Import({SecurityConfiguration.class, PortalFormatHelper.class})
 @TestPropertySource(properties = "services.internal-token=test-internal-token")
 class DashboardControllerWebTest {
     private static final long USER_ID = 11L;
@@ -48,21 +50,33 @@ class DashboardControllerWebTest {
 
     @Test
     void rendersDashboardWithPreservedHtmxTargetsAndFormattedTotalPnl() throws Exception {
+        PositionView openPosition = new PositionView(
+                2L, 2L, 3L, 4L,
+                PositionSide.LONG, PositionStatus.OPEN,
+                new BigDecimal("0.01000000"),
+                new BigDecimal("50000.00000000"),
+                null,
+                new BigDecimal("0.00000000"),
+                new BigDecimal("0.00000000"),
+                "USDT",
+                1L,
+                Instant.parse("2026-12-15T10:00:00Z"),
+                null);
         PositionView closedPosition = new PositionView(
                 1L, 2L, 3L, 4L,
                 PositionSide.LONG, PositionStatus.CLOSED,
                 new BigDecimal("1.00000000"),
                 new BigDecimal("50000.00000000"),
                 null,
-                new BigDecimal("12.34567890"),
-                BigDecimal.ZERO,
+                new BigDecimal("23.13080000"),
+                new BigDecimal("0.50000000"),
                 "USDT",
                 1L,
-                Instant.now(),
-                Instant.now());
+                Instant.parse("2026-12-15T10:00:00Z"),
+                Instant.parse("2026-12-15T11:00:00Z"));
 
         TradingEngineDashboardService.DashboardData data = new TradingEngineDashboardService.DashboardData(
-                List.of(),
+                List.of(openPosition),
                 List.of(closedPosition),
                 new PageResponse<>(List.of(), 0, 20, 0, 0),
                 new PageResponse<>(List.of(), 0, 20, 0, 0),
@@ -78,7 +92,9 @@ class DashboardControllerWebTest {
                 .andExpect(content().string(containsString("id=\"closedPositions\"")))
                 .andExpect(content().string(containsString("id=\"ordersTable\"")))
                 .andExpect(content().string(containsString("id=\"signalsTable\"")))
-                .andExpect(content().string(containsString("12.35")));
+                .andExpect(content().string(not(containsString("0E-8"))))
+                .andExpect(content().string(containsString("23.1308")))
+                .andExpect(content().string(containsString("23.13")));
     }
 
     private static PortalUserPrincipal principal() {

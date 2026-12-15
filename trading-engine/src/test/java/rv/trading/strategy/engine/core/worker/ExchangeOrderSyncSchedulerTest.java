@@ -114,9 +114,28 @@ class ExchangeOrderSyncSchedulerTest {
 
         verify(persistenceService).savePosition(position);
         assertThat(position.getStatus()).isEqualTo(PositionStatus.CLOSED);
-        assertThat(position.getRealizedPnl()).isEqualByComparingTo("25.0");
+        assertThat(position.getRealizedPnl()).isEqualByComparingTo("24.5");
         assertThat(position.getTotalCommission()).isEqualByComparingTo("0.5");
         verify(persistenceService).markSignalExecuted(order.getSignalId());
+        verify(workerManager, never()).ensureStopLossForOpenPosition(any(), any());
+    }
+
+    @Test
+    void filledStopOrderClosesLinkedOpenPositionWithNetRealizedPnl() {
+        PositionEntity position = position();
+        OrderEntity stopOrder = order(OrderType.STOP, OrderStatus.OPEN, position.getId());
+        when(persistenceService.loadActiveOrders()).thenReturn(List.of(stopOrder));
+        when(persistenceService.loadPositionById(position.getId())).thenReturn(Optional.of(position));
+        when(brokerExecutionPort.fetchOrderReceipt(BROKER_CLIENT_ID, INSTRUMENT_PAIR_ID, SYMBOL,
+                stopOrder.getExternalOrderId())).thenReturn(Optional.of(receipt(
+                OrderStatus.FILLED, new BigDecimal("2.5"), new BigDecimal("95"), new BigDecimal("0.4"))));
+
+        scheduler.syncActiveOrders();
+
+        verify(persistenceService).savePosition(position);
+        assertThat(position.getStatus()).isEqualTo(PositionStatus.CLOSED);
+        assertThat(position.getTotalCommission()).isEqualByComparingTo("0.6");
+        assertThat(position.getRealizedPnl()).isEqualByComparingTo("-13.1");
         verify(workerManager, never()).ensureStopLossForOpenPosition(any(), any());
     }
 

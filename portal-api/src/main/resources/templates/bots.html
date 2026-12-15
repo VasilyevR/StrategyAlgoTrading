@@ -108,7 +108,7 @@
                         <td class="num-col" th:text="${bot.timeframeId}"></td>
                         <td th:text="${bot.directionMode}"></td>
                         <td th:text="${bot.sizingMode}"></td>
-                        <td class="num-col" th:text="${bot.orderVolume}"></td>
+                        <td class="num-col" th:text="${@fmt.qty(bot.orderVolume)}"></td>
                         <td class="num-col" th:text="${bot.leverage + 'x'}"></td>
                         <td>
                             <div class="d-flex flex-column gap-1">
