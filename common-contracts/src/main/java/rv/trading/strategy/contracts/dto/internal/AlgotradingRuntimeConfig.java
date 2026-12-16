@@ -33,6 +33,7 @@ public record AlgotradingRuntimeConfig(
         BigDecimal maxOrderQty,
         BigDecimal minNotionalValue,
         @Min(1) Integer leverage,
-        @NotNull @Valid List<StrategyIndicatorConfig> indicators
+        @NotNull @Valid List<StrategyIndicatorConfig> indicators,
+        @Valid OrchestratorRuntimeConfig orchestrator
 ) {
 }

@@ -127,6 +127,7 @@ class TradingViewSmaParityFunctionalTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "minNotionalValue"), new BigDecimal("5.0"))
                 .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 1)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of(smaConfig))
+                .set(Select.field(AlgotradingRuntimeConfig.class, "orchestrator"), null)
                 .create();
 
         MarketHistoryPort marketHistory = (instrumentPairId, timeframeCode, limit) -> candles.subList(0, 18)

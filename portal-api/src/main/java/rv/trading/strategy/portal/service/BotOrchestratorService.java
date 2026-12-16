@@ -1,0 +1,467 @@
+package rv.trading.strategy.portal.service;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorConditionConfig;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.BotControlCommand;
+import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.contracts.validation.BusinessConstraint;
+import rv.trading.strategy.contracts.validation.BusinessValidationChain;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
+import rv.trading.strategy.contracts.validation.BusinessViolation;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorRuleRequest;
+import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
+import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
+import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
+import rv.trading.strategy.portal.mapper.BotOrchestratorMapper;
+import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
+import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
+import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
+import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
+import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
+import rv.trading.strategy.portal.persistence.repository.BotOrchestratorConditionRepository;
+import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleRepository;
+import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTimeframeRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
+import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
+import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
+import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
+import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
+import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
+import rv.trading.strategy.portal.validation.OrchestratorConditionsConstraint;
+import rv.trading.strategy.portal.validation.OrchestratorRuleContext;
+import rv.trading.strategy.portal.validation.OrchestratorRuleNotDuplicateConstraint;
+import rv.trading.strategy.portal.validation.OrchestratorTimeframesConstraint;
+import rv.trading.strategy.portal.validation.PortalBusinessError;
+import rv.trading.strategy.portal.validator.IndicatorParameterValidator;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@Transactional
+public class BotOrchestratorService {
+
+    private static final List<BusinessConstraint<OrchestratorRuleContext>> RULE_CONSTRAINTS = List.of(
+            new OrchestratorRuleNotDuplicateConstraint(),
+            new OrchestratorTimeframesConstraint(),
+            new OrchestratorConditionsConstraint()
+    );
+
+    private final BotOrchestratorRuleRepository ruleRepository;
+
+    private final BotOrchestratorTimeframeRepository timeframeLinkRepository;
+
+    private final BotOrchestratorConditionRepository conditionRepository;
+
+    private final AlgotradingRepository algotradingRepository;
+
+    private final BrokerClientRepository brokerClientRepository;
+
+    private final InstrumentPairRepository instrumentPairRepository;
+
+    private final TimeframeRepository timeframeRepository;
+
+    private final IndicatorRepository indicatorRepository;
+
+    private final IndicatorParameterRepository indicatorParameterRepository;
+
+    private final IndicatorParameterValidator indicatorParameterValidator;
+
+    private final BotOrchestratorMapper mapper;
+
+    private final ApplicationEventPublisher eventPublisher;
+
+    public BotOrchestratorService(BotOrchestratorRuleRepository ruleRepository,
+                                  BotOrchestratorTimeframeRepository timeframeLinkRepository,
+                                  BotOrchestratorConditionRepository conditionRepository,
+                                  AlgotradingRepository algotradingRepository,
+                                  BrokerClientRepository brokerClientRepository,
+                                  InstrumentPairRepository instrumentPairRepository,
+                                  TimeframeRepository timeframeRepository,
+                                  IndicatorRepository indicatorRepository,
+                                  IndicatorParameterRepository indicatorParameterRepository,
+                                  IndicatorParameterValidator indicatorParameterValidator,
+                                  BotOrchestratorMapper mapper,
+                                  ApplicationEventPublisher eventPublisher) {
+        this.ruleRepository = ruleRepository;
+        this.timeframeLinkRepository = timeframeLinkRepository;
+        this.conditionRepository = conditionRepository;
+        this.algotradingRepository = algotradingRepository;
+        this.brokerClientRepository = brokerClientRepository;
+        this.instrumentPairRepository = instrumentPairRepository;
+        this.timeframeRepository = timeframeRepository;
+        this.indicatorRepository = indicatorRepository;
+        this.indicatorParameterRepository = indicatorParameterRepository;
+        this.indicatorParameterValidator = indicatorParameterValidator;
+        this.mapper = mapper;
+        this.eventPublisher = eventPublisher;
+    }
+
+    @Transactional(readOnly = true)
+    public List<BotOrchestratorRuleView> listRules(long userId) {
+        List<Long> clientIds = brokerClientRepository.findByUserId(userId).stream()
+                .map(client -> client.getId())
+                .toList();
+        if (clientIds.isEmpty()) {
+            return List.of();
+        }
+        List<AlgotradingEntity> bots = algotradingRepository.findByBrokerClientIdInAndStatusNot(
+                clientIds, AlgotradingStatus.ARCHIVED);
+        if (bots.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, AlgotradingEntity> botsById = bots.stream()
+                .collect(Collectors.toMap(AlgotradingEntity::getId, Function.identity()));
+        List<BotOrchestratorRuleEntity> rules = ruleRepository.findByAlgotradingIdIn(botsById.keySet());
+        if (rules.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ruleIds = rules.stream().map(BotOrchestratorRuleEntity::getId).toList();
+        Map<Long, List<BotOrchestratorTimeframeEntity>> tfLinksByRule = timeframeLinkRepository.findByRuleIdIn(ruleIds)
+                .stream().collect(Collectors.groupingBy(BotOrchestratorTimeframeEntity::getRuleId));
+        Map<Long, List<BotOrchestratorConditionEntity>> conditionsByRule = conditionRepository
+                .findByRuleIdInOrderBySortOrderAscIdAsc(ruleIds)
+                .stream().collect(Collectors.groupingBy(BotOrchestratorConditionEntity::getRuleId));
+        Map<Long, TimeframeEntity> timeframesById = timeframeRepository.findAll().stream()
+                .collect(Collectors.toMap(TimeframeEntity::getId, Function.identity()));
+        Map<Long, IndicatorEntity> indicatorsById = indicatorRepository.findAll().stream()
+                .collect(Collectors.toMap(IndicatorEntity::getId, Function.identity()));
+        Map<Long, InstrumentPairEntity> pairsById = instrumentPairRepository.findAll().stream()
+                .collect(Collectors.toMap(InstrumentPairEntity::getId, Function.identity()));
+
+        List<BotOrchestratorRuleView> views = new ArrayList<>(rules.size());
+        for (BotOrchestratorRuleEntity rule : rules) {
+            AlgotradingEntity bot = botsById.get(rule.getAlgotradingId());
+            InstrumentPairEntity pair = pairsById.get(bot.getInstrumentPairId());
+            TimeframeEntity activeTf = timeframesById.get(bot.getTimeframeId());
+            List<TimeframeCode> orderedTimeframes = orderedTimeframeCodes(
+                    tfLinksByRule.getOrDefault(rule.getId(), List.of()), timeframesById);
+            List<BotOrchestratorConditionView> conditionViews = conditionsByRule
+                    .getOrDefault(rule.getId(), List.of())
+                    .stream()
+                    .map(cond -> toConditionView(cond, indicatorsById))
+                    .toList();
+            views.add(mapper.toRuleView(rule, bot, pair, activeTf, orderedTimeframes, conditionViews));
+        }
+        return views;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<OrchestratorRuntimeConfig> findEnabledRuntimeConfig(long algotradingId) {
+        Optional<BotOrchestratorRuleEntity> maybeRule = ruleRepository.findByAlgotradingId(algotradingId);
+        if (maybeRule.isEmpty() || !maybeRule.get().isEnabled()) {
+            return Optional.empty();
+        }
+        BotOrchestratorRuleEntity rule = maybeRule.get();
+        List<BotOrchestratorTimeframeEntity> tfLinks = timeframeLinkRepository.findByRuleId(rule.getId());
+        Map<Long, TimeframeEntity> timeframesById = timeframeRepository.findAll().stream()
+                .collect(Collectors.toMap(TimeframeEntity::getId, Function.identity()));
+        List<TimeframeCode> orderedTimeframes = orderedTimeframeCodes(tfLinks, timeframesById);
+
+        List<BotOrchestratorConditionEntity> conditionEntities =
+                conditionRepository.findByRuleIdOrderBySortOrderAscIdAsc(rule.getId());
+        Map<Long, IndicatorEntity> indicatorsById = indicatorRepository.findAll().stream()
+                .collect(Collectors.toMap(IndicatorEntity::getId, Function.identity()));
+        List<OrchestratorConditionConfig> conditionConfigs = conditionEntities.stream()
+                .map(cond -> toConditionConfig(cond, indicatorsById))
+                .toList();
+
+        return Optional.of(mapper.toRuntimeConfig(rule, orderedTimeframes, conditionConfigs));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, List<TimeframeCode>> findEnabledTimeframesByBotIds(Collection<Long> botIds) {
+        if (botIds == null || botIds.isEmpty()) {
+            return Map.of();
+        }
+        List<BotOrchestratorRuleEntity> enabledRules = ruleRepository.findByAlgotradingIdIn(botIds).stream()
+                .filter(BotOrchestratorRuleEntity::isEnabled)
+                .toList();
+        if (enabledRules.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ruleIds = enabledRules.stream().map(BotOrchestratorRuleEntity::getId).toList();
+        Map<Long, List<BotOrchestratorTimeframeEntity>> tfLinksByRule = timeframeLinkRepository.findByRuleIdIn(ruleIds)
+                .stream().collect(Collectors.groupingBy(BotOrchestratorTimeframeEntity::getRuleId));
+        Map<Long, TimeframeEntity> timeframesById = timeframeRepository.findAll().stream()
+                .collect(Collectors.toMap(TimeframeEntity::getId, Function.identity()));
+
+        Map<Long, List<TimeframeCode>> result = new LinkedHashMap<>();
+        for (BotOrchestratorRuleEntity rule : enabledRules) {
+            List<TimeframeCode> codes = orderedTimeframeCodes(
+                    tfLinksByRule.getOrDefault(rule.getId(), List.of()), timeframesById);
+            result.put(rule.getAlgotradingId(), codes);
+        }
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public Set<Long> findEnabledBotIds(Collection<Long> botIds) {
+        if (botIds == null || botIds.isEmpty()) {
+            return Set.of();
+        }
+        return ruleRepository.findByAlgotradingIdIn(botIds).stream()
+                .filter(BotOrchestratorRuleEntity::isEnabled)
+                .map(BotOrchestratorRuleEntity::getAlgotradingId)
+                .collect(Collectors.toSet());
+    }
+
+    public BotOrchestratorRuleView create(long userId, BotOrchestratorRuleRequest request) {
+        AlgotradingEntity bot = findOwnedBot(userId, request.algotradingId());
+        BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
+
+        List<TimeframeEntity> resolvedTimeframes = resolveTimeframes(request.timeframeIds());
+        Map<Long, IndicatorEntity> indicatorsById = resolveIndicators(request.conditions());
+        boolean exists = ruleRepository.existsByAlgotradingId(bot.getId());
+
+        OrchestratorRuleContext context = new OrchestratorRuleContext(
+                request, bot, true, exists, resolvedTimeframes, indicatorsById);
+        BusinessValidationChain.validate(context, RULE_CONSTRAINTS);
+
+        Map<Long, Map<String, IndicatorParameterEntity>> paramsByIndicator =
+                loadParametersByIndicator(indicatorsById.keySet());
+
+        Instant now = Instant.now();
+        BotOrchestratorRuleEntity rule = new BotOrchestratorRuleEntity();
+        rule.setAlgotradingId(bot.getId());
+        rule.setEnabled(request.enabled());
+        rule.setCreatedAt(now);
+        rule.setUpdatedAt(now);
+        BotOrchestratorRuleEntity savedRule = ruleRepository.save(rule);
+
+        saveTimeframes(savedRule.getId(), resolvedTimeframes);
+        List<BotOrchestratorConditionEntity> savedConditions =
+                saveConditions(savedRule.getId(), request.conditions(), paramsByIndicator);
+
+        publishReloadIfActive(bot);
+        return buildSingleRuleView(savedRule, bot, resolvedTimeframes, savedConditions, indicatorsById);
+    }
+
+    public void toggleEnabled(long userId, long ruleId) {
+        BotOrchestratorRuleEntity rule = ruleRepository.findById(ruleId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Orchestrator rule not found"));
+        AlgotradingEntity bot = findOwnedBot(userId, rule.getAlgotradingId());
+        BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
+
+        rule.setEnabled(!rule.isEnabled());
+        rule.setUpdatedAt(Instant.now());
+        ruleRepository.save(rule);
+        publishReloadIfActive(bot);
+    }
+
+    public void delete(long userId, long ruleId) {
+        BotOrchestratorRuleEntity rule = ruleRepository.findById(ruleId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Orchestrator rule not found"));
+        AlgotradingEntity bot = findOwnedBot(userId, rule.getAlgotradingId());
+        BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
+
+        ruleRepository.delete(rule);
+        publishReloadIfActive(bot);
+    }
+
+    private AlgotradingEntity findOwnedBot(long userId, long algotradingId) {
+        AlgotradingEntity bot = algotradingRepository.findById(algotradingId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Algotrading not found"));
+        brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Broker account is not owned"));
+        return bot;
+    }
+
+    private List<TimeframeEntity> resolveTimeframes(List<Long> timeframeIds) {
+        if (timeframeIds == null || timeframeIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> distinctIds = new LinkedHashSet<>(timeframeIds);
+        return timeframeRepository.findAllById(distinctIds);
+    }
+
+    private Map<Long, IndicatorEntity> resolveIndicators(List<BotOrchestratorConditionRequest> conditions) {
+        if (conditions == null || conditions.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> indicatorIds = new LinkedHashSet<>();
+        for (BotOrchestratorConditionRequest condition : conditions) {
+            if (condition.leftIndicatorId() != null) {
+                indicatorIds.add(condition.leftIndicatorId());
+            }
+            if (condition.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
+                    && condition.rightIndicatorId() != null) {
+                indicatorIds.add(condition.rightIndicatorId());
+            }
+        }
+        if (indicatorIds.isEmpty()) {
+            return Map.of();
+        }
+        return indicatorRepository.findAllById(indicatorIds).stream()
+                .collect(Collectors.toMap(IndicatorEntity::getId, Function.identity()));
+    }
+
+    private Map<Long, Map<String, IndicatorParameterEntity>> loadParametersByIndicator(Collection<Long> indicatorIds) {
+        if (indicatorIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Map<String, IndicatorParameterEntity>> byIndicator = new LinkedHashMap<>();
+        for (IndicatorParameterEntity parameter : indicatorParameterRepository.findByIndicatorIdIn(indicatorIds)) {
+            byIndicator.computeIfAbsent(parameter.getIndicatorId(), ignored -> new LinkedHashMap<>())
+                    .put(parameter.getParamKey(), parameter);
+        }
+        return byIndicator;
+    }
+
+    private void saveTimeframes(long ruleId, List<TimeframeEntity> timeframes) {
+        List<BotOrchestratorTimeframeEntity> entities = new ArrayList<>(timeframes.size());
+        for (TimeframeEntity timeframe : timeframes) {
+            BotOrchestratorTimeframeEntity link = new BotOrchestratorTimeframeEntity();
+            link.setRuleId(ruleId);
+            link.setTimeframeId(timeframe.getId());
+            entities.add(link);
+        }
+        timeframeLinkRepository.saveAll(entities);
+    }
+
+    private List<BotOrchestratorConditionEntity> saveConditions(
+            long ruleId,
+            List<BotOrchestratorConditionRequest> requests,
+            Map<Long, Map<String, IndicatorParameterEntity>> paramsByIndicator) {
+        List<BotOrchestratorConditionEntity> entities = new ArrayList<>(requests.size());
+        for (int i = 0; i < requests.size(); i++) {
+            BotOrchestratorConditionRequest req = requests.get(i);
+            Map<String, Object> parsedLeftParams = parseIndicatorParams(
+                    req.leftParams(),
+                    paramsByIndicator.getOrDefault(req.leftIndicatorId(), Map.of())
+            );
+            Map<String, Object> parsedRightParams = Map.of();
+            if (req.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC) {
+                parsedRightParams = parseIndicatorParams(
+                        req.rightParams(),
+                        paramsByIndicator.getOrDefault(req.rightIndicatorId(), Map.of())
+                );
+            }
+
+            BotOrchestratorConditionEntity entity = new BotOrchestratorConditionEntity();
+            entity.setRuleId(ruleId);
+            entity.setLeftIndicatorId(req.leftIndicatorId());
+            entity.setLeftParams(parsedLeftParams);
+            entity.setLeftMetricKey(req.leftMetricKey());
+            entity.setOperator(req.operator());
+            entity.setRightOperandType(req.rightOperandType());
+            entity.setRightThreshold(req.rightOperandType() == OrchestratorRightOperandType.THRESHOLD
+                    ? req.rightThreshold()
+                    : null);
+            entity.setRightIndicatorId(req.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
+                    ? req.rightIndicatorId()
+                    : null);
+            entity.setRightParams(parsedRightParams);
+            entity.setRightMetricKey(req.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
+                    ? req.rightMetricKey()
+                    : null);
+            entity.setSortOrder(i);
+            entities.add(entity);
+        }
+        return conditionRepository.saveAll(entities);
+    }
+
+    private Map<String, Object> parseIndicatorParams(Map<String, String> rawParams,
+                                                     Map<String, IndicatorParameterEntity> parameterDefs) {
+        if (rawParams == null || rawParams.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> parsed = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : rawParams.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (value == null || value.isBlank()) {
+                continue;
+            }
+            IndicatorParameterEntity paramDef = parameterDefs.get(key);
+            if (paramDef == null) {
+                throw new BusinessValidationException(new BusinessViolation(
+                        PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER,
+                        PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER.messageTemplate().formatted(key)
+                ));
+            }
+            parsed.put(key, indicatorParameterValidator.validateAndParse(paramDef, value));
+        }
+        return parsed;
+    }
+
+    private void publishReloadIfActive(AlgotradingEntity bot) {
+        if (bot.getStatus() == AlgotradingStatus.ACTIVE) {
+            eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(bot.getId(), BotControlCommand.RELOAD_PARAMS));
+        }
+    }
+
+    private List<TimeframeCode> orderedTimeframeCodes(List<BotOrchestratorTimeframeEntity> links,
+                                                      Map<Long, TimeframeEntity> timeframesById) {
+        return links.stream()
+                .map(link -> timeframesById.get(link.getTimeframeId()))
+                .filter(tf -> tf != null)
+                .sorted(Comparator.comparingInt(TimeframeEntity::getDurationSeconds).reversed())
+                .map(TimeframeEntity::getCode)
+                .toList();
+    }
+
+    private OrchestratorConditionConfig toConditionConfig(BotOrchestratorConditionEntity cond,
+                                                          Map<Long, IndicatorEntity> indicatorsById) {
+        IndicatorEntity left = indicatorsById.get(cond.getLeftIndicatorId());
+        IndicatorEntity right = cond.getRightIndicatorId() != null
+                ? indicatorsById.get(cond.getRightIndicatorId())
+                : null;
+        return mapper.toConditionConfig(cond, left, right);
+    }
+
+    private BotOrchestratorConditionView toConditionView(BotOrchestratorConditionEntity cond,
+                                                         Map<Long, IndicatorEntity> indicatorsById) {
+        IndicatorEntity left = indicatorsById.get(cond.getLeftIndicatorId());
+        IndicatorEntity right = cond.getRightIndicatorId() != null
+                ? indicatorsById.get(cond.getRightIndicatorId())
+                : null;
+        return mapper.toConditionView(
+                cond,
+                left != null ? left.getCode() : null,
+                right != null ? right.getCode() : null
+        );
+    }
+
+    private BotOrchestratorRuleView buildSingleRuleView(BotOrchestratorRuleEntity rule,
+                                                        AlgotradingEntity bot,
+                                                        List<TimeframeEntity> resolvedTimeframes,
+                                                        List<BotOrchestratorConditionEntity> conditions,
+                                                        Map<Long, IndicatorEntity> indicatorsById) {
+        InstrumentPairEntity pair = instrumentPairRepository.findById(bot.getInstrumentPairId()).orElse(null);
+        TimeframeEntity activeTf = timeframeRepository.findById(bot.getTimeframeId()).orElse(null);
+        List<TimeframeCode> orderedTimeframes = resolvedTimeframes.stream()
+                .sorted(Comparator.comparingInt(TimeframeEntity::getDurationSeconds).reversed())
+                .map(TimeframeEntity::getCode)
+                .toList();
+        List<BotOrchestratorConditionView> conditionViews = conditions.stream()
+                .map(cond -> toConditionView(cond, indicatorsById))
+                .toList();
+        return mapper.toRuleView(rule, bot, pair, activeTf, orderedTimeframes, conditionViews);
+    }
+}

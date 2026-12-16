@@ -16,6 +16,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import rv.trading.strategy.contracts.enums.SignalStatus;
 import rv.trading.strategy.contracts.enums.SignalType;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -35,6 +36,10 @@ public class SignalEntity {
 
     @Column(name = "algotrading_id", nullable = false)
     private Long algotradingId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "timeframe_code", nullable = false, length = 16)
+    private TimeframeCode timeframeCode;
 
     @Column(name = "candle_open_time", nullable = false)
     private Instant candleOpenTime;

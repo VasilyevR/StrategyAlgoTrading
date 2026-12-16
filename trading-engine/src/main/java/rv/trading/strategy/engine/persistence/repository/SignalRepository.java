@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import rv.trading.strategy.contracts.enums.SignalStatus;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 
 import java.util.Optional;
@@ -21,6 +22,12 @@ public interface SignalRepository extends JpaRepository<SignalEntity, Long> {
 
     Optional<SignalEntity> findFirstByAlgotradingIdAndStatusOrderByCreatedAtDesc(
             long algotradingId,
+            SignalStatus status
+    );
+
+    Optional<SignalEntity> findFirstByAlgotradingIdAndTimeframeCodeAndStatusOrderByCreatedAtDesc(
+            long algotradingId,
+            TimeframeCode timeframeCode,
             SignalStatus status
     );
 

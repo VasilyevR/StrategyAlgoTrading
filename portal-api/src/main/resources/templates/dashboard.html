@@ -186,6 +186,7 @@
         <thead>
         <tr>
             <th>Time</th>
+            <th>TF</th>
             <th>Signal</th>
             <th>Status</th>
             <th>Trigger price</th>
@@ -195,13 +196,14 @@
         <tbody>
         <tr th:each="signal : ${signals.content}">
             <td class="text-body-secondary small" th:text="${@fmt.timestamp(signal.createdAt)}"></td>
+            <td class="num-col fw-semibold" th:text="${signal.timeframeCode}"></td>
             <td th:text="${signal.signalType}"></td>
             <td><span th:replace="~{fragments/ui :: statusBadge(${signal.status})}"></span></td>
             <td class="num-col" th:text="${@fmt.price(signal.triggerPrice)}"></td>
             <td class="text-body-secondary small" th:text="${signal.errorMessage}"></td>
         </tr>
         <th:block th:if="${#lists.isEmpty(signals.content)}">
-            <tr th:replace="~{fragments/ui :: emptyRow(5, 'Select a bot to view its signal log.')}"></tr>
+            <tr th:replace="~{fragments/ui :: emptyRow(6, 'Select a bot to view its signal log.')}"></tr>
         </th:block>
         </tbody>
     </table>

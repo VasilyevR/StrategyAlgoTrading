@@ -15,12 +15,16 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.ta4j.core.BarSeries;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorConditionConfig;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.OrderSide;
 import rv.trading.strategy.contracts.enums.OrderStatus;
 import rv.trading.strategy.contracts.enums.OrderType;
@@ -43,6 +47,7 @@ import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
 import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
 import rv.trading.strategy.engine.core.port.history.MarketHistoryPort;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
+import rv.trading.strategy.engine.core.signal.OrchestratorConditionEvaluator;
 import rv.trading.strategy.engine.core.signal.SignalBitMaskEvaluator;
 import rv.trading.strategy.engine.core.signal.SignalEvaluationContext;
 import rv.trading.strategy.engine.core.signal.SignalEvaluationResult;
@@ -824,6 +829,7 @@ class AlgotradingWorkerTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "orderVolume"), config.orderVolume())
                 .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 5)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), config.indicators())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "orchestrator"), null)
                 .create();
         worker.initialize(leveragedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
                 runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
@@ -875,6 +881,160 @@ class AlgotradingWorkerTest {
         }
     }
 
+    @Test
+    void orchestratorJumpsDirectlyFromLowestToHighestMatchingTimeframeAndReportsToPortal() {
+        OrchestratorConditionEvaluator orchestratorEvaluator = org.mockito.Mockito.mock(OrchestratorConditionEvaluator.class);
+        AlgotradingRuntimeConfig orchestratedConfig = orchestratedConfig(
+                TimeframeCode.M1, List.of(TimeframeCode.M15, TimeframeCode.M5, TimeframeCode.M1));
+        AlgotradingWorker orchestratedWorker = new AlgotradingWorker();
+        orchestratedWorker.initialize(orchestratedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                broker, runtimeConfigPort, persistence, positionSizer, signalEvaluator,
+                indicatorRegistry, orchestratorEvaluator);
+
+        when(marketHistoryPort.loadRecentCandles(anyLong(), any(), anyInt()))
+                .thenReturn(List.of(candle(Instant.parse("2025-01-01T09:50:00Z"), ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE)));
+        when(persistence.loadLatestExecutedSignalDirection(anyLong(), any())).thenReturn(Optional.empty());
+        when(persistence.loadOpenPosition(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(false);
+        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+                .thenReturn(true, false, false);
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(orchestratedConfig), any()))
+                .thenReturn(evaluation(List.of(), new java.util.BitSet()));
+
+        orchestratedWorker.warmUp();
+        assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M1);
+
+        orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M15);
+        verify(runtimeConfigPort).reportWorkerTimeframe(orchestratedConfig.algotradingId(), TimeframeCode.M15);
+    }
+
+    @Test
+    void orchestratorStaysOnLastActiveTimeframeWhenAllFalseThenStepsDownWhenLowerMatches() {
+        OrchestratorConditionEvaluator orchestratorEvaluator = org.mockito.Mockito.mock(OrchestratorConditionEvaluator.class);
+        AlgotradingRuntimeConfig orchestratedConfig = orchestratedConfig(
+                TimeframeCode.M15, List.of(TimeframeCode.M15, TimeframeCode.M5, TimeframeCode.M1));
+        AlgotradingWorker orchestratedWorker = new AlgotradingWorker();
+        orchestratedWorker.initialize(orchestratedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                broker, runtimeConfigPort, persistence, positionSizer, signalEvaluator,
+                indicatorRegistry, orchestratorEvaluator);
+
+        when(marketHistoryPort.loadRecentCandles(anyLong(), any(), anyInt()))
+                .thenReturn(List.of(candle(Instant.parse("2025-01-01T09:50:00Z"), ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE)));
+        when(persistence.loadLatestExecutedSignalDirection(anyLong(), any())).thenReturn(Optional.empty());
+        when(persistence.loadOpenPosition(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(false);
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(orchestratedConfig), any()))
+                .thenReturn(evaluation(List.of(), new java.util.BitSet()));
+
+        orchestratedWorker.warmUp();
+
+        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+                .thenReturn(false, false, false);
+        orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+        assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M15);
+
+        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+                .thenReturn(false, true, false);
+        orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:02:00Z"), ENTRY_PRICE));
+        assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M5);
+        verify(runtimeConfigPort).reportWorkerTimeframe(orchestratedConfig.algotradingId(), TimeframeCode.M5);
+    }
+
+    @Test
+    void orchestratorBlocksSwitchWhilePositionOrOrderOpenThenSwitchesOnceFlat() {
+        OrchestratorConditionEvaluator orchestratorEvaluator = org.mockito.Mockito.mock(OrchestratorConditionEvaluator.class);
+        AlgotradingRuntimeConfig orchestratedConfig = orchestratedConfig(
+                TimeframeCode.M1, List.of(TimeframeCode.M15, TimeframeCode.M1));
+        AlgotradingWorker orchestratedWorker = new AlgotradingWorker();
+        orchestratedWorker.initialize(orchestratedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                broker, runtimeConfigPort, persistence, positionSizer, signalEvaluator,
+                indicatorRegistry, orchestratorEvaluator);
+
+        when(marketHistoryPort.loadRecentCandles(anyLong(), any(), anyInt()))
+                .thenReturn(List.of(candle(Instant.parse("2025-01-01T09:50:00Z"), ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE)));
+        when(persistence.loadLatestExecutedSignalDirection(anyLong(), any())).thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(orchestratedConfig), any()))
+                .thenReturn(evaluation(List.of(), new java.util.BitSet()));
+        orchestratedWorker.warmUp();
+
+        when(persistence.loadOpenPosition(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(Optional.of(position(PositionSide.LONG, new BigDecimal("95"))));
+        when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(false);
+        orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+        assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M1);
+        verify(orchestratorEvaluator, never()).matchesAll(any(), any());
+
+        when(persistence.loadOpenPosition(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(true);
+        orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:02:00Z"), ENTRY_PRICE));
+        assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M1);
+        verify(orchestratorEvaluator, never()).matchesAll(any(), any());
+
+        when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(false);
+        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+                .thenReturn(true, false);
+        orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:03:00Z"), ENTRY_PRICE));
+        assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M15);
+    }
+
+    @Test
+    void orchestratorTracksIndependentSignalDirectionPerTimeframeAndSavesSignalTimeframeCode() {
+        OrchestratorConditionEvaluator orchestratorEvaluator = org.mockito.Mockito.mock(OrchestratorConditionEvaluator.class);
+        AlgotradingRuntimeConfig orchestratedConfig = orchestratedConfig(
+                TimeframeCode.M1, List.of(TimeframeCode.M5, TimeframeCode.M1));
+        AlgotradingWorker orchestratedWorker = new AlgotradingWorker();
+        orchestratedWorker.initialize(orchestratedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                broker, runtimeConfigPort, persistence, positionSizer, signalEvaluator,
+                indicatorRegistry, orchestratorEvaluator);
+
+        when(marketHistoryPort.loadRecentCandles(anyLong(), any(), anyInt()))
+                .thenReturn(List.of(candle(Instant.parse("2025-01-01T09:50:00Z"), ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE)));
+        when(persistence.loadLatestExecutedSignalDirection(orchestratedConfig.algotradingId(), TimeframeCode.M1))
+                .thenReturn(Optional.of(OrderSide.BUY));
+        when(persistence.loadLatestExecutedSignalDirection(orchestratedConfig.algotradingId(), TimeframeCode.M5))
+                .thenReturn(Optional.empty());
+        when(persistence.loadOpenPosition(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
+                .thenReturn(false);
+        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+                .thenReturn(true, false);
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(orchestratedConfig), any()))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), new java.util.BitSet()));
+        when(persistence.saveDetectedSignal(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(positionSizer.calculateQuantity(any(), any(), any(), any())).thenReturn(QUANTITY);
+        when(broker.placeOrder(any())).thenReturn(receipt("ord-1", QUANTITY, ENTRY_PRICE, BigDecimal.ZERO));
+        when(persistence.savePosition(any())).thenAnswer(invocation -> {
+            PositionEntity saved = invocation.getArgument(0);
+            saved.setId(99L);
+            return saved;
+        });
+        when(persistence.loadPositionById(99L)).thenReturn(Optional.of(position(PositionSide.LONG, null)));
+        when(indicatorRegistry.getTrailingStopIndicator(IndicatorCode.SAR.name())).thenReturn(Optional.of(trailingStop));
+        when(trailingStop.calculateStopLoss(any(), any(), any())).thenReturn(Optional.of(new BigDecimal("95")));
+
+        orchestratedWorker.warmUp();
+        orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        ArgumentCaptor<SignalEvaluationContext> contextCaptor = ArgumentCaptor.forClass(SignalEvaluationContext.class);
+        verify(signalEvaluator).evaluate(any(BarSeries.class), eq(orchestratedConfig), contextCaptor.capture());
+        assertThat(contextCaptor.getValue().lastSignalDirection()).isEmpty();
+
+        ArgumentCaptor<SignalEntity> signalCaptor = ArgumentCaptor.forClass(SignalEntity.class);
+        verify(persistence).saveDetectedSignal(signalCaptor.capture());
+        assertThat(signalCaptor.getValue().getTimeframeCode()).isEqualTo(TimeframeCode.M5);
+    }
+
     private static SignalEvaluationResult evaluation(List<SignalType> actions, java.util.BitSet mask) {
         return Instancio.of(SignalEvaluationResult.class)
                 .set(Select.field(SignalEvaluationResult.class, "actions"), actions)
@@ -905,7 +1065,29 @@ class AlgotradingWorkerTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "stepSize"), new BigDecimal("0.1"))
                 .set(Select.field(AlgotradingRuntimeConfig.class, "leverage"), 1)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of(stopIndicator))
+                .set(Select.field(AlgotradingRuntimeConfig.class, "orchestrator"), null)
                 .create();
+    }
+
+    private static AlgotradingRuntimeConfig orchestratedConfig(TimeframeCode initialTf, List<TimeframeCode> ladder) {
+        AlgotradingRuntimeConfig base = config(ExitMode.TRAILING_STOP);
+        OrchestratorRuntimeConfig orchestrator = new OrchestratorRuntimeConfig(
+                true,
+                ladder,
+                List.of(new OrchestratorConditionConfig(
+                        IndicatorCode.MACD, Map.of(), "macd",
+                        ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
+                        BigDecimal.ZERO, null, Map.of(), null
+                ))
+        );
+        return new AlgotradingRuntimeConfig(
+                base.algotradingId(), base.brokerClientId(), base.instrumentPairId(),
+                base.symbol(), initialTf, base.directionMode(),
+                base.exitMode(), base.sizingMode(), base.orderVolume(),
+                base.tickSize(), base.stepSize(), base.minOrderQty(),
+                base.maxOrderQty(), base.minNotionalValue(), base.leverage(),
+                base.indicators(), orchestrator
+        );
     }
 
     private static PositionEntity position(PositionSide side, BigDecimal stop) {

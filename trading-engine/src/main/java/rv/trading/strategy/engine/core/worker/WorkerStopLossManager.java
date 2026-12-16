@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 class WorkerStopLossManager {
 
@@ -35,18 +36,18 @@ class WorkerStopLossManager {
     }
 
     private final AlgotradingRuntimeConfig config;
-    private final BarSeriesBuffer barSeriesBuffer;
+    private final Supplier<BarSeriesBuffer> activeBufferSupplier;
     private final BrokerExecutionPort brokerExecutionPort;
     private final WorkerPersistenceService persistenceService;
     private final IndicatorRegistry indicatorRegistry;
 
     WorkerStopLossManager(AlgotradingRuntimeConfig config,
-                          BarSeriesBuffer barSeriesBuffer,
+                          Supplier<BarSeriesBuffer> activeBufferSupplier,
                           BrokerExecutionPort brokerExecutionPort,
                           WorkerPersistenceService persistenceService,
                           IndicatorRegistry indicatorRegistry) {
         this.config = config;
-        this.barSeriesBuffer = barSeriesBuffer;
+        this.activeBufferSupplier = activeBufferSupplier;
         this.brokerExecutionPort = brokerExecutionPort;
         this.persistenceService = persistenceService;
         this.indicatorRegistry = indicatorRegistry;
@@ -202,7 +203,7 @@ class WorkerStopLossManager {
         TrailingStopIndicator indicator = indicatorRegistry
                 .getTrailingStopIndicator(stopConfig.indicatorCode().name())
                 .orElseThrow(() -> new OrderSizingException(PositionSizer.INVALID_STOP_MESSAGE));
-        return indicator.calculateStopLoss(barSeriesBuffer.series(), side, stopConfig.params())
+        return indicator.calculateStopLoss(activeBufferSupplier.get().series(), side, stopConfig.params())
                 .orElseThrow(() -> new OrderSizingException(PositionSizer.INVALID_STOP_MESSAGE));
     }
 

@@ -9,6 +9,7 @@ import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
@@ -92,6 +93,8 @@ public class AlgotradingService {
 
     private final TradingEngineClient tradingEngineClient;
 
+    private final BotOrchestratorService botOrchestratorService;
+
     public AlgotradingService(AlgotradingRepository algotradingRepository,
                               BrokerClientRepository brokerClientRepository,
                               BrokerRepository brokerRepository,
@@ -103,7 +106,8 @@ public class AlgotradingService {
                               ApplicationEventPublisher eventPublisher,
                               AlgotradingMapper algotradingMapper,
                               StrategyMapper strategyMapper,
-                              TradingEngineClient tradingEngineClient) {
+                              TradingEngineClient tradingEngineClient,
+                              BotOrchestratorService botOrchestratorService) {
         this.algotradingRepository = algotradingRepository;
         this.brokerClientRepository = brokerClientRepository;
         this.brokerRepository = brokerRepository;
@@ -116,6 +120,7 @@ public class AlgotradingService {
         this.algotradingMapper = algotradingMapper;
         this.strategyMapper = strategyMapper;
         this.tradingEngineClient = tradingEngineClient;
+        this.botOrchestratorService = botOrchestratorService;
     }
 
     public AlgotradingView create(long userId, AlgotradingRequest request) {
@@ -243,6 +248,21 @@ public class AlgotradingService {
         algotradingRepository.save(entity);
     }
 
+    public void updateActiveTimeframeFromEngine(long id, TimeframeCode timeframeCode) {
+        AlgotradingEntity entity = algotradingRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
+            return;
+        }
+        TimeframeEntity timeframe = timeframeRepository.findByCode(timeframeCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Timeframe not found"));
+        if (!timeframe.getId().equals(entity.getTimeframeId())) {
+            entity.setTimeframeId(timeframe.getId());
+            entity.setUpdatedAt(Instant.now());
+            algotradingRepository.save(entity);
+        }
+    }
+
     @Transactional(readOnly = true)
     public List<AlgotradingRuntimeConfig> activeRuntimeConfigs() {
         return algotradingRepository.findByStatus(AlgotradingStatus.ACTIVE).stream().map(this::runtimeConfig).toList();
@@ -256,8 +276,13 @@ public class AlgotradingService {
 
     @Transactional(readOnly = true)
     public List<MarketSubscription> activeSubscriptions() {
+        List<AlgotradingEntity> bots = algotradingRepository.findByStatusNot(AlgotradingStatus.ARCHIVED);
+        List<Long> botIds = bots.stream().map(AlgotradingEntity::getId).toList();
+        Map<Long, List<TimeframeCode>> orchestratedTimeframesByBot =
+                botOrchestratorService.findEnabledTimeframesByBotIds(botIds);
+
         Map<Long, SubscriptionBuilder> grouped = new LinkedHashMap<>();
-        for (AlgotradingEntity bot : algotradingRepository.findByStatusNot(AlgotradingStatus.ARCHIVED)) {
+        for (AlgotradingEntity bot : bots) {
             InstrumentPairEntity pair = requireInstrumentPair(bot.getInstrumentPairId());
             BrokerEntity broker = brokerRepository.findById(pair.getBrokerId())
                     .orElseThrow(() -> new IllegalStateException("Instrument pair references an unknown broker"));
@@ -265,6 +290,10 @@ public class AlgotradingService {
             SubscriptionBuilder builder = grouped.computeIfAbsent(pair.getId(), ignored -> new SubscriptionBuilder(
                     pair.getId(), broker.getCode(), pair.getSymbol(), pair.getMarketType().marketCategory()));
             builder.timeframes.add(timeframe.getCode());
+            List<TimeframeCode> orchestrated = orchestratedTimeframesByBot.get(bot.getId());
+            if (orchestrated != null && !orchestrated.isEmpty()) {
+                builder.timeframes.addAll(orchestrated);
+            }
         }
         return grouped.values().stream().map(SubscriptionBuilder::toSubscription).toList();
     }
@@ -275,7 +304,10 @@ public class AlgotradingService {
         StrategyEntity strategy = strategyService.findVisibleByIdForRuntime(entity.getStrategyId());
         List<StrategyIndicatorConfig> configs = strategyIndicatorRepository.findByStrategyId(strategy.getId()).stream()
                 .map(this::indicatorConfig).toList();
-        return algotradingMapper.toRuntimeConfig(entity, pair, timeframe, strategy, configs);
+        OrchestratorRuntimeConfig orchestrator = botOrchestratorService
+                .findEnabledRuntimeConfig(entity.getId())
+                .orElse(null);
+        return algotradingMapper.toRuntimeConfig(entity, pair, timeframe, strategy, configs, orchestrator);
     }
 
     private StrategyIndicatorConfig indicatorConfig(StrategyIndicatorEntity entity) {

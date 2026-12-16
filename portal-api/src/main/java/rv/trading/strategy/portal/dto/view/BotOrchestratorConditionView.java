@@ -1,0 +1,23 @@
+package rv.trading.strategy.portal.dto.view;
+
+import rv.trading.strategy.contracts.enums.ComparisonOperator;
+import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
+
+import java.math.BigDecimal;
+import java.util.Map;
+
+public record BotOrchestratorConditionView(
+        Long id,
+        IndicatorCode leftIndicatorCode,
+        Map<String, Object> leftParams,
+        String leftMetricKey,
+        ComparisonOperator operator,
+        OrchestratorRightOperandType rightOperandType,
+        BigDecimal rightThreshold,
+        IndicatorCode rightIndicatorCode,
+        Map<String, Object> rightParams,
+        String rightMetricKey,
+        int sortOrder
+) {
+}

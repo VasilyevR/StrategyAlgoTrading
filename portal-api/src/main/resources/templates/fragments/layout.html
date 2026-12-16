@@ -34,6 +34,12 @@
                     </a>
                 </li>
                 <li class="nav-item">
+                    <a class="nav-link" th:classappend="${title == 'Orchestrator' ? 'active fw-semibold' : ''}"
+                       th:href="@{/orchestrator}">
+                        <i class="bi bi-diagram-3 me-1"></i>Orchestrator
+                    </a>
+                </li>
+                <li class="nav-item">
                     <a class="nav-link" th:classappend="${title == 'Strategies' ? 'active fw-semibold' : ''}"
                        th:href="@{/strategies}">
                         <i class="bi bi-sliders me-1"></i>Strategies

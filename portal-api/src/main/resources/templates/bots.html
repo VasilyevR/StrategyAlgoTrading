@@ -105,7 +105,11 @@
                         <td class="num-col" th:text="${bot.brokerClientId}"></td>
                         <td class="num-col" th:text="${bot.strategyId}"></td>
                         <td class="num-col" th:text="${bot.instrumentPairId}"></td>
-                        <td class="num-col" th:text="${bot.timeframeId}"></td>
+                        <td class="num-col">
+                            <span th:text="${bot.timeframeId}"></span>
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1"
+                                  th:if="${orchestratedBotIds != null and orchestratedBotIds.contains(bot.id)}">Orchestrated</span>
+                        </td>
                         <td th:text="${bot.directionMode}"></td>
                         <td th:text="${bot.sizingMode}"></td>
                         <td class="num-col" th:text="${@fmt.qty(bot.orderVolume)}"></td>

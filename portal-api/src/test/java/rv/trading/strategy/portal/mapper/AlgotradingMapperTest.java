@@ -67,7 +67,7 @@ class AlgotradingMapperTest {
 
         AlgotradingRuntimeConfig config = mapper.toRuntimeConfig(
                 Instancio.create(AlgotradingEntity.class), pair,
-                Instancio.create(TimeframeEntity.class), Instancio.create(StrategyEntity.class), List.of());
+                Instancio.create(TimeframeEntity.class), Instancio.create(StrategyEntity.class), List.of(), null);
 
         assertThat(config.minOrderQty()).isEqualByComparingTo(minOrderQty);
         assertThat(config.maxOrderQty()).isEqualByComparingTo(maxOrderQty);

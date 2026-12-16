@@ -22,25 +22,26 @@ import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 @Slf4j
 class WorkerOrderExecutor {
 
     private final AlgotradingRuntimeConfig config;
-    private final BarSeriesBuffer barSeriesBuffer;
+    private final Supplier<BarSeriesBuffer> activeBufferSupplier;
     private final BrokerExecutionPort brokerExecutionPort;
     private final WorkerPersistenceService persistenceService;
     private final PositionSizer positionSizer;
     private final WorkerStopLossManager stopLossManager;
 
     WorkerOrderExecutor(AlgotradingRuntimeConfig config,
-                        BarSeriesBuffer barSeriesBuffer,
+                        Supplier<BarSeriesBuffer> activeBufferSupplier,
                         BrokerExecutionPort brokerExecutionPort,
                         WorkerPersistenceService persistenceService,
                         PositionSizer positionSizer,
                         WorkerStopLossManager stopLossManager) {
         this.config = config;
-        this.barSeriesBuffer = barSeriesBuffer;
+        this.activeBufferSupplier = activeBufferSupplier;
         this.brokerExecutionPort = brokerExecutionPort;
         this.persistenceService = persistenceService;
         this.positionSizer = positionSizer;
@@ -63,7 +64,7 @@ class WorkerOrderExecutor {
         }
 
         PositionSide positionSide = action == SignalType.BUY_OPEN ? PositionSide.LONG : PositionSide.SHORT;
-        BigDecimal quantity = positionSizer.calculateQuantity(config, barSeriesBuffer.series(), positionSide, triggerPrice);
+        BigDecimal quantity = positionSizer.calculateQuantity(config, activeBufferSupplier.get().series(), positionSide, triggerPrice);
         OrderSide orderSide = action == SignalType.BUY_OPEN ? OrderSide.BUY : OrderSide.SELL;
         PlaceOrderCommand command = new PlaceOrderCommand(
                 config.brokerClientId(), config.instrumentPairId(), config.symbol(),

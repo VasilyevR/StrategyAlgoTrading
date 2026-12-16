@@ -45,6 +45,7 @@ import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -94,6 +95,9 @@ class AlgotradingServiceTest {
     @Mock
     private TradingEngineClient tradingEngineClient;
 
+    @Mock
+    private BotOrchestratorService botOrchestratorService;
+
     private final AlgotradingMapper algotradingMapper = Mappers.getMapper(AlgotradingMapper.class);
 
     private AlgotradingService service;
@@ -103,7 +107,7 @@ class AlgotradingServiceTest {
         service = new AlgotradingService(algotradingRepository, brokerClientRepository, brokerRepository,
                 instrumentPairRepository, timeframeRepository, strategyIndicatorRepository, indicatorRepository,
                 strategyService, eventPublisher, algotradingMapper, Mappers.getMapper(StrategyMapper.class),
-                tradingEngineClient);
+                tradingEngineClient, botOrchestratorService);
         lenient().when(algotradingRepository.save(any(AlgotradingEntity.class)))
                 .thenAnswer(invocation -> {
                     AlgotradingEntity entity = invocation.getArgument(0);
@@ -374,6 +378,41 @@ class AlgotradingServiceTest {
                 .isInstanceOf(BusinessValidationException.class)
                 .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
                 .isEqualTo(PortalBusinessError.LEVERAGE_REQUIRES_PROTECTIVE_STOP.code());
+    }
+
+    @Test
+    void activeSubscriptionsIncludesAllOrchestratedTimeframes() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        when(algotradingRepository.findByStatusNot(AlgotradingStatus.ARCHIVED)).thenReturn(List.of(bot));
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(pair(8L)));
+        BrokerEntity broker = new BrokerEntity();
+        broker.setId(7L);
+        broker.setCode(BrokerCode.BYBIT);
+        when(brokerRepository.findById(7L)).thenReturn(Optional.of(broker));
+        when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
+        when(botOrchestratorService.findEnabledTimeframesByBotIds(List.of(BOT_ID)))
+                .thenReturn(Map.of(BOT_ID, List.of(TimeframeCode.H1, TimeframeCode.M15, TimeframeCode.M1)));
+
+        List<MarketSubscription> subscriptions = service.activeSubscriptions();
+
+        assertThat(subscriptions).hasSize(1);
+        assertThat(subscriptions.getFirst().timeframes())
+                .containsExactlyInAnyOrder(TimeframeCode.M1, TimeframeCode.M15, TimeframeCode.H1);
+    }
+
+    @Test
+    void updateActiveTimeframeFromEngineUpdatesWithoutReloadEvent() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        TimeframeEntity h1 = timeframe(TimeframeCode.H1);
+        h1.setId(9L);
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(timeframeRepository.findByCode(TimeframeCode.H1)).thenReturn(Optional.of(h1));
+
+        service.updateActiveTimeframeFromEngine(BOT_ID, TimeframeCode.H1);
+
+        assertThat(bot.getTimeframeId()).isEqualTo(9L);
+        verify(algotradingRepository).save(bot);
+        verify(eventPublisher, org.mockito.Mockito.never()).publishEvent(any());
     }
 
     private static AlgotradingEntity bot(AlgotradingStatus status, long pairId, long timeframeId) {

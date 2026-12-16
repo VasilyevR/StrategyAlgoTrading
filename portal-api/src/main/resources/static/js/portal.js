@@ -47,3 +47,150 @@ document.addEventListener('click', function (event) {
     htmx.process(clone);
     htmx.trigger(clonedSelect, 'change');
 });
+
+(function () {
+    function populateMetricSelect(indicatorSelect, metricSelect) {
+        const catalog = window.ORCHESTRATOR_METRICS || {};
+        const metrics = catalog[indicatorSelect.value] || [];
+        const current = metricSelect.value;
+        metricSelect.innerHTML = '';
+        metrics.forEach(function (key) {
+            const opt = document.createElement('option');
+            opt.value = key;
+            opt.textContent = key;
+            if (key === current) {
+                opt.selected = true;
+            }
+            metricSelect.appendChild(opt);
+        });
+    }
+
+    function renderParamInputs(indicatorSelect, container, rowIndex, side) {
+        const catalog = window.ORCHESTRATOR_PARAMS || {};
+        const params = catalog[indicatorSelect.value] || [];
+        container.innerHTML = '';
+        params.forEach(function (param) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'input-group input-group-sm w-auto';
+            const label = document.createElement('span');
+            label.className = 'input-group-text';
+            label.textContent = param.paramKey;
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'form-control num-col';
+            input.style.width = '80px';
+            input.name = 'conditions[' + rowIndex + '].' + side + 'Params[' + param.paramKey + ']';
+            input.value = param.defaultValue || '';
+            input.placeholder = param.defaultValue || '';
+            wrapper.appendChild(label);
+            wrapper.appendChild(input);
+            container.appendChild(wrapper);
+        });
+    }
+
+    function toggleRightOperand(row) {
+        const typeSelect = row.querySelector('.cond-right-type');
+        if (!typeSelect) {
+            return;
+        }
+        const isIndicator = typeSelect.value === 'INDICATOR_METRIC';
+        row.querySelectorAll('.cond-threshold-group').forEach(function (el) {
+            el.classList.toggle('d-none', isIndicator);
+        });
+        row.querySelectorAll('.cond-right-indicator-group').forEach(function (el) {
+            el.classList.toggle('d-none', !isIndicator);
+        });
+        const rightParams = row.querySelector('.cond-right-params');
+        if (rightParams) {
+            rightParams.classList.toggle('d-none', !isIndicator);
+        }
+    }
+
+    function initConditionRow(row) {
+        const rowIndex = Number(row.dataset.row || 0);
+        const leftInd = row.querySelector('.cond-left-indicator');
+        const leftMetric = row.querySelector('.cond-left-metric');
+        const leftParams = row.querySelector('.cond-left-params');
+        const rightInd = row.querySelector('.cond-right-indicator');
+        const rightMetric = row.querySelector('.cond-right-metric');
+        const rightParams = row.querySelector('.cond-right-params');
+
+        if (leftInd && leftMetric) {
+            populateMetricSelect(leftInd, leftMetric);
+            if (leftParams) {
+                renderParamInputs(leftInd, leftParams, rowIndex, 'left');
+            }
+        }
+        if (rightInd && rightMetric) {
+            populateMetricSelect(rightInd, rightMetric);
+            if (rightParams) {
+                renderParamInputs(rightInd, rightParams, rowIndex, 'right');
+            }
+        }
+        toggleRightOperand(row);
+    }
+
+    function syncBotTimeframeHint() {
+        const botSelect = document.getElementById('orchestratorBot');
+        if (!botSelect) {
+            return;
+        }
+        const selectedOption = botSelect.options[botSelect.selectedIndex];
+        const tfId = selectedOption?.dataset?.timeframeId;
+        if (!tfId) {
+            return;
+        }
+        const cb = document.getElementById('tf-' + tfId);
+        if (cb) {
+            cb.checked = true;
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('#newConditionRows .condition-row').forEach(initConditionRow);
+        syncBotTimeframeHint();
+    });
+
+    document.addEventListener('change', function (event) {
+        if (event.target.id === 'orchestratorBot') {
+            syncBotTimeframeHint();
+            return;
+        }
+        const row = event.target.closest('.condition-row');
+        if (!row) {
+            return;
+        }
+        const rowIndex = Number(row.dataset.row || 0);
+        if (event.target.classList.contains('cond-left-indicator')) {
+            populateMetricSelect(event.target, row.querySelector('.cond-left-metric'));
+            renderParamInputs(event.target, row.querySelector('.cond-left-params'), rowIndex, 'left');
+        } else if (event.target.classList.contains('cond-right-indicator')) {
+            populateMetricSelect(event.target, row.querySelector('.cond-right-metric'));
+            renderParamInputs(event.target, row.querySelector('.cond-right-params'), rowIndex, 'right');
+        } else if (event.target.classList.contains('cond-right-type')) {
+            toggleRightOperand(row);
+        }
+    });
+
+    document.addEventListener('click', function (event) {
+        const addBtn = event.target.closest('[data-add-condition]');
+        if (!addBtn) {
+            return;
+        }
+        const container = document.getElementById('newConditionRows');
+        const source = container.querySelector('.condition-row');
+        const rowIndex = container.querySelectorAll('.condition-row').length;
+        const clone = source.cloneNode(true);
+        clone.dataset.row = String(rowIndex);
+        clone.querySelectorAll('input, select').forEach(function (field) {
+            if (field.name) {
+                field.name = field.name.replace(/conditions\[\d+\]/, 'conditions[' + rowIndex + ']');
+            }
+            if (field.tagName === 'INPUT') {
+                field.value = field.defaultValue || '';
+            }
+        });
+        container.appendChild(clone);
+        initConditionRow(clone);
+    });
+})();

@@ -216,7 +216,7 @@ class PositionSizerTest {
                 oneX.algotradingId(), oneX.brokerClientId(), oneX.instrumentPairId(), oneX.symbol(),
                 oneX.timeframeCode(), oneX.directionMode(), oneX.exitMode(), oneX.sizingMode(),
                 oneX.orderVolume(), oneX.tickSize(), oneX.stepSize(), oneX.minOrderQty(),
-                oneX.maxOrderQty(), oneX.minNotionalValue(), 3, oneX.indicators());
+                oneX.maxOrderQty(), oneX.minNotionalValue(), 3, oneX.indicators(), null);
 
         assertThat(sizer.calculateQuantity(oneX, series, PositionSide.LONG, new BigDecimal("100")))
                 .isEqualByComparingTo("9.50");

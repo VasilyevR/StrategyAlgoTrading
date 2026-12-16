@@ -6,6 +6,7 @@ import org.mapstruct.MappingConstants;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.ReportingPolicy;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
@@ -50,7 +51,9 @@ public interface AlgotradingMapper {
     @Mapping(target = "minOrderQty", source = "pair.minOrderQty")
     @Mapping(target = "maxOrderQty", source = "pair.maxOrderQty")
     @Mapping(target = "minNotionalValue", source = "pair.minNotionalValue")
+    @Mapping(target = "orchestrator", source = "orchestrator")
     AlgotradingRuntimeConfig toRuntimeConfig(AlgotradingEntity entity, InstrumentPairEntity pair,
                                              TimeframeEntity timeframe, StrategyEntity strategy,
-                                             List<StrategyIndicatorConfig> indicators);
+                                             List<StrategyIndicatorConfig> indicators,
+                                             OrchestratorRuntimeConfig orchestrator);
 }

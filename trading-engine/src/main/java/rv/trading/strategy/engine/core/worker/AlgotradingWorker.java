@@ -11,6 +11,7 @@ import rv.trading.strategy.contracts.enums.OrderSide;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.SignalStatus;
 import rv.trading.strategy.contracts.enums.SignalType;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.event.CandleEvent;
 import rv.trading.strategy.contracts.event.TickEvent;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
@@ -21,6 +22,7 @@ import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionException;
 import rv.trading.strategy.engine.core.port.history.MarketHistoryPort;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
+import rv.trading.strategy.engine.core.signal.OrchestratorConditionEvaluator;
 import rv.trading.strategy.engine.core.signal.SignalBitMaskEvaluator;
 import rv.trading.strategy.engine.core.signal.SignalEvaluationContext;
 import rv.trading.strategy.engine.core.signal.SignalEvaluationResult;
@@ -34,9 +36,14 @@ import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -50,23 +57,26 @@ public class AlgotradingWorker {
 
     private final ReentrantLock lock = new ReentrantLock();
     private final Clock clock;
-    private Instant lastEntryBarBeginTime;
+    private final Map<TimeframeCode, BarSeriesBuffer> buffersByTimeframe = new EnumMap<>(TimeframeCode.class);
+    private final Set<TimeframeCode> pendingHistoryTimeframes = EnumSet.noneOf(TimeframeCode.class);
+    private final Map<TimeframeCode, OrderSide> lastSignalDirectionByTimeframe = new EnumMap<>(TimeframeCode.class);
+    private final Map<TimeframeCode, Instant> lastEntryBarBeginTimeByTimeframe = new EnumMap<>(TimeframeCode.class);
     private Instant lastHistoryCatchUpAttemptAt;
     private Instant lastTickLogAt = Instant.EPOCH;
 
     @Getter
     private AlgotradingRuntimeConfig config;
-    private BarSeriesBuffer barSeriesBuffer;
+    @Getter
+    private TimeframeCode activeTimeframe;
     private StrategyConfigValidator configValidator;
     private MarketHistoryPort marketHistoryPort;
     private BrokerExecutionPort brokerExecutionPort;
     private RuntimeConfigPort runtimeConfigPort;
     private WorkerPersistenceService persistenceService;
     private SignalBitMaskEvaluator signalEvaluator;
+    private OrchestratorConditionEvaluator orchestratorConditionEvaluator;
     private WorkerStopLossManager stopLossManager;
     private WorkerOrderExecutor orderExecutor;
-    private Optional<OrderSide> lastSignalDirection = Optional.empty();
-    private boolean historyPending;
     private boolean leveragePending;
     @Getter
     private volatile boolean stopped;
@@ -89,26 +99,57 @@ public class AlgotradingWorker {
                            PositionSizer positionSizer,
                            SignalBitMaskEvaluator signalEvaluator,
                            IndicatorRegistry indicatorRegistry) {
+        initialize(config, barSeriesBuffer, configValidator, marketHistoryPort,
+                brokerExecutionPort, runtimeConfigPort, persistenceService,
+                positionSizer, signalEvaluator, indicatorRegistry,
+                new OrchestratorConditionEvaluator(indicatorRegistry));
+    }
+
+    public void initialize(AlgotradingRuntimeConfig config,
+                           BarSeriesBuffer barSeriesBuffer,
+                           StrategyConfigValidator configValidator,
+                           MarketHistoryPort marketHistoryPort,
+                           BrokerExecutionPort brokerExecutionPort,
+                           RuntimeConfigPort runtimeConfigPort,
+                           WorkerPersistenceService persistenceService,
+                           PositionSizer positionSizer,
+                           SignalBitMaskEvaluator signalEvaluator,
+                           IndicatorRegistry indicatorRegistry,
+                           OrchestratorConditionEvaluator orchestratorConditionEvaluator) {
         this.config = config;
-        this.barSeriesBuffer = barSeriesBuffer;
+        this.activeTimeframe = config.timeframeCode();
+        this.buffersByTimeframe.clear();
+        this.buffersByTimeframe.put(config.timeframeCode(), barSeriesBuffer);
+        if (isOrchestratorEnabled()) {
+            for (TimeframeCode tf : config.orchestrator().timeframes()) {
+                this.buffersByTimeframe.computeIfAbsent(tf, ignored -> new BarSeriesBuffer());
+            }
+        }
+        this.pendingHistoryTimeframes.clear();
+        this.lastSignalDirectionByTimeframe.clear();
+        this.lastEntryBarBeginTimeByTimeframe.clear();
         this.configValidator = configValidator;
         this.marketHistoryPort = marketHistoryPort;
         this.brokerExecutionPort = brokerExecutionPort;
         this.runtimeConfigPort = runtimeConfigPort;
         this.persistenceService = persistenceService;
         this.signalEvaluator = signalEvaluator;
+        this.orchestratorConditionEvaluator = orchestratorConditionEvaluator;
         this.stopLossManager = new WorkerStopLossManager(
-                config, barSeriesBuffer, brokerExecutionPort, persistenceService, indicatorRegistry);
+                config, this::activeBuffer, brokerExecutionPort, persistenceService, indicatorRegistry);
         this.orderExecutor = new WorkerOrderExecutor(
-                config, barSeriesBuffer, brokerExecutionPort, persistenceService, positionSizer, stopLossManager);
+                config, this::activeBuffer, brokerExecutionPort, persistenceService, positionSizer, stopLossManager);
         this.stopped = false;
-        this.historyPending = false;
         this.leveragePending = false;
         this.lastHistoryCatchUpAttemptAt = null;
     }
 
+    public boolean acceptsTimeframe(TimeframeCode timeframeCode) {
+        return timeframeCode != null && buffersByTimeframe.containsKey(timeframeCode);
+    }
+
     boolean isHistoryPending() {
-        return historyPending;
+        return !pendingHistoryTimeframes.isEmpty();
     }
 
     boolean isLeveragePending() {
@@ -120,27 +161,19 @@ public class AlgotradingWorker {
         try {
             configValidator.validate(config);
             syncLeverage();
-            int loadedCount = 0;
-            try {
-                List<CandleEvent> candles = marketHistoryPort.loadRecentCandles(
-                        config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
-                barSeriesBuffer.initialize(candles);
-                loadedCount = candles.size();
-                historyPending = candles.isEmpty();
-            } catch (ResourceAccessException | HttpServerErrorException exception) {
-                barSeriesBuffer.initialize(List.of());
-                historyPending = true;
-                log.warn("Transient market history error during warm-up, keeping worker ACTIVE with pending history: algotradingId={}, error={}",
-                        config.algotradingId(), exception.getMessage());
+            pendingHistoryTimeframes.clear();
+            for (Map.Entry<TimeframeCode, BarSeriesBuffer> entry : buffersByTimeframe.entrySet()) {
+                warmUpBuffer(entry.getKey(), entry.getValue());
             }
             lastHistoryCatchUpAttemptAt = null;
 
-            lastSignalDirection = persistenceService.loadLatestExecutedSignalDirection(config.algotradingId());
+            loadInitialSignalDirections();
             stopped = false;
 
-            log.debug("Worker warmed up: algotradingId={}, symbol={}, tf={}, loadedCandles={}, barsInSeries={}, historyPending={}, lastDirection={}",
-                    config.algotradingId(), config.symbol(), config.timeframeCode(),
-                    loadedCount, barSeriesBuffer.series().getBarCount(), historyPending, lastSignalDirection.orElse(null));
+            log.debug("Worker warmed up: algotradingId={}, symbol={}, tf={}, monitoredTimeframes={}, barsInSeries={}, historyPending={}, lastDirection={}",
+                    config.algotradingId(), config.symbol(), activeTimeframe,
+                    buffersByTimeframe.keySet(), activeBuffer().series().getBarCount(),
+                    isHistoryPending(), lastSignalDirectionByTimeframe.get(activeTimeframe));
 
             try {
                 runtimeConfigPort.reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ACTIVE, null);
@@ -162,42 +195,55 @@ public class AlgotradingWorker {
                 return;
             }
             catchUpHistoryIfPending();
-            barSeriesBuffer.applyTick(tick, config.timeframeCode());
+            for (Map.Entry<TimeframeCode, BarSeriesBuffer> entry : buffersByTimeframe.entrySet()) {
+                entry.getValue().applyTick(tick, entry.getKey());
+            }
+
             Optional<PositionEntity> openPosition = persistenceService.loadOpenPosition(
                     config.brokerClientId(), config.instrumentPairId());
+            if (openPosition.isEmpty() && isOrchestratorEnabled() && !persistenceService.hasActiveOrders(
+                    config.brokerClientId(), config.instrumentPairId())) {
+                evaluateOrchestratorSwitch();
+            }
+
+            BarSeriesBuffer currentBuffer = activeBuffer();
+            Optional<OrderSide> currentLastDirection = Optional.ofNullable(
+                    lastSignalDirectionByTimeframe.get(activeTimeframe));
             Optional<PositionSide> openPositionSide = openPosition.map(PositionEntity::getSide);
             SignalEvaluationResult evaluation = signalEvaluator.evaluate(
-                    barSeriesBuffer.series(),
+                    currentBuffer.series(),
                     config,
-                    new SignalEvaluationContext(openPositionSide, lastSignalDirection)
+                    new SignalEvaluationContext(openPositionSide, currentLastDirection)
             );
 
             Instant now = clock.instant();
             if (now.isAfter(lastTickLogAt.plusSeconds(TICK_LOG_INTERVAL_SECONDS))) {
                 lastTickLogAt = now;
-                log.debug("Tick heartbeat: algotradingId={}, price={}, bars={}, snapshot={}, actions={}",
-                        config.algotradingId(), tick.lastPrice(), barSeriesBuffer.series().getBarCount(),
+                log.debug("Tick heartbeat: algotradingId={}, tf={}, price={}, bars={}, snapshot={}, actions={}",
+                        config.algotradingId(), activeTimeframe, tick.lastPrice(), currentBuffer.series().getBarCount(),
                         evaluation.indicatorSnapshot(), evaluation.actions());
             }
 
             if (evaluation.actions().isEmpty()) {
                 if (openPosition.isEmpty() && DirectionBitMask.hasUp(evaluation.resolvedDirectionMask())) {
-                    lastSignalDirection = Optional.of(OrderSide.BUY);
+                    lastSignalDirectionByTimeframe.put(activeTimeframe, OrderSide.BUY);
                 } else if (openPosition.isEmpty() && DirectionBitMask.hasDown(evaluation.resolvedDirectionMask())) {
-                    lastSignalDirection = Optional.of(OrderSide.SELL);
+                    lastSignalDirectionByTimeframe.put(activeTimeframe, OrderSide.SELL);
                 }
                 return;
             }
 
-            Instant currentBarBegin = barSeriesBuffer.series().isEmpty()
+            Instant currentBarBegin = currentBuffer.series().isEmpty()
                     ? null
-                    : barSeriesBuffer.series().getLastBar().getBeginTime();
-            if (openPosition.isEmpty() && currentBarBegin != null && currentBarBegin.equals(lastEntryBarBeginTime)) {
+                    : currentBuffer.series().getLastBar().getBeginTime();
+            Instant lastEntryBarBegin = lastEntryBarBeginTimeByTimeframe.get(activeTimeframe);
+            if (openPosition.isEmpty() && currentBarBegin != null && currentBarBegin.equals(lastEntryBarBegin)) {
                 return;
             }
 
             SignalEntity signal = new SignalEntity();
             signal.setAlgotradingId(config.algotradingId());
+            signal.setTimeframeCode(activeTimeframe);
             signal.setCandleOpenTime(tick.timestamp());
             signal.setSignalType(evaluation.actions().get(0));
             signal.setTriggerPrice(tick.lastPrice());
@@ -218,12 +264,13 @@ public class AlgotradingWorker {
                     }
                 }
                 SignalType executedAction = evaluation.actions().get(evaluation.actions().size() - 1);
-                lastSignalDirection = switch (executedAction) {
-                    case BUY_OPEN, SELL_CLOSE -> Optional.of(OrderSide.BUY);
-                    case SELL_OPEN, BUY_CLOSE -> Optional.of(OrderSide.SELL);
+                OrderSide updatedDirection = switch (executedAction) {
+                    case BUY_OPEN, SELL_CLOSE -> OrderSide.BUY;
+                    case SELL_OPEN, BUY_CLOSE -> OrderSide.SELL;
                 };
+                lastSignalDirectionByTimeframe.put(activeTimeframe, updatedDirection);
                 if (executedAction == SignalType.BUY_OPEN || executedAction == SignalType.SELL_OPEN) {
-                    lastEntryBarBeginTime = currentBarBegin;
+                    lastEntryBarBeginTimeByTimeframe.put(activeTimeframe, currentBarBegin);
                 }
             } catch (ResourceAccessException | HttpServerErrorException exception) {
                 persistenceService.updateSignalStatus(signal, SignalStatus.FAILED, exception.getMessage());
@@ -231,7 +278,7 @@ public class AlgotradingWorker {
                         config.algotradingId(), signal.getId(), exception.getMessage());
             } catch (OrderSizingException exception) {
                 if (exception.isInsufficientFunds()) {
-                    lastEntryBarBeginTime = currentBarBegin;
+                    lastEntryBarBeginTimeByTimeframe.put(activeTimeframe, currentBarBegin);
                     boolean isPureEntry = evaluation.actions().size() == 1
                             && (evaluation.actions().get(0) == SignalType.BUY_OPEN
                             || evaluation.actions().get(0) == SignalType.SELL_OPEN);
@@ -260,14 +307,18 @@ public class AlgotradingWorker {
             if (stopped) {
                 return;
             }
-            barSeriesBuffer.applyCandle(candle);
+            BarSeriesBuffer buffer = buffersByTimeframe.get(candle.timeframeCode());
+            if (buffer == null) {
+                return;
+            }
+            buffer.applyCandle(candle);
 
-            log.debug("Candle closed: algotradingId={}, openTime={}, close={}, bars={}, lastDirection={}",
-                    config.algotradingId(), candle.openTime(), candle.close(),
-                    barSeriesBuffer.series().getBarCount(),
-                    lastSignalDirection.orElse(null));
+            log.debug("Candle closed: algotradingId={}, tf={}, openTime={}, close={}, bars={}, lastDirection={}",
+                    config.algotradingId(), candle.timeframeCode(), candle.openTime(), candle.close(),
+                    buffer.series().getBarCount(),
+                    lastSignalDirectionByTimeframe.get(candle.timeframeCode()));
 
-            if (!stopLossManager.usesProtectiveStop()) {
+            if (candle.timeframeCode() != activeTimeframe || !stopLossManager.usesProtectiveStop()) {
                 return;
             }
             Optional<PositionEntity> openPosition = persistenceService.loadOpenPosition(
@@ -363,8 +414,67 @@ public class AlgotradingWorker {
         return config.leverage() == null ? 1 : config.leverage();
     }
 
+    private BarSeriesBuffer activeBuffer() {
+        return buffersByTimeframe.get(activeTimeframe);
+    }
+
+    private boolean isOrchestratorEnabled() {
+        return config.orchestrator() != null && config.orchestrator().enabled();
+    }
+
+    private void warmUpBuffer(TimeframeCode timeframe, BarSeriesBuffer buffer) {
+        try {
+            List<CandleEvent> candles = marketHistoryPort.loadRecentCandles(
+                    config.instrumentPairId(), timeframe, BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+            buffer.initialize(candles);
+            if (candles.isEmpty()) {
+                pendingHistoryTimeframes.add(timeframe);
+            }
+        } catch (ResourceAccessException | HttpServerErrorException exception) {
+            buffer.initialize(List.of());
+            pendingHistoryTimeframes.add(timeframe);
+            log.warn("Transient market history error during warm-up, keeping worker ACTIVE with pending history: algotradingId={}, tf={}, error={}",
+                    config.algotradingId(), timeframe, exception.getMessage());
+        }
+    }
+
+    private void loadInitialSignalDirections() {
+        lastSignalDirectionByTimeframe.clear();
+        if (!isOrchestratorEnabled()) {
+            persistenceService.loadLatestExecutedSignalDirection(config.algotradingId())
+                    .ifPresent(direction -> lastSignalDirectionByTimeframe.put(activeTimeframe, direction));
+            return;
+        }
+        for (TimeframeCode tf : buffersByTimeframe.keySet()) {
+            persistenceService.loadLatestExecutedSignalDirection(config.algotradingId(), tf)
+                    .ifPresent(direction -> lastSignalDirectionByTimeframe.put(tf, direction));
+        }
+    }
+
+    private void evaluateOrchestratorSwitch() {
+        for (TimeframeCode candidate : config.orchestrator().timeframes()) {
+            BarSeriesBuffer candidateBuffer = buffersByTimeframe.get(candidate);
+            if (candidateBuffer != null && orchestratorConditionEvaluator.matchesAll(
+                    candidateBuffer.series(), config.orchestrator().conditions())) {
+                if (candidate != activeTimeframe) {
+                    TimeframeCode previous = activeTimeframe;
+                    activeTimeframe = candidate;
+                    log.info("Orchestrator switched active timeframe: algotradingId={}, from={}, to={}",
+                            config.algotradingId(), previous, candidate);
+                    try {
+                        runtimeConfigPort.reportWorkerTimeframe(config.algotradingId(), candidate);
+                    } catch (RestClientException exception) {
+                        log.warn("Failed to report switched timeframe to portal-api: algotradingId={}, timeframe={}, error={}",
+                                config.algotradingId(), candidate, exception.getMessage());
+                    }
+                }
+                return;
+            }
+        }
+    }
+
     private void catchUpHistoryIfPending() {
-        if (!historyPending) {
+        if (pendingHistoryTimeframes.isEmpty()) {
             return;
         }
         Instant now = clock.instant();
@@ -374,13 +484,16 @@ public class AlgotradingWorker {
         }
         lastHistoryCatchUpAttemptAt = now;
         try {
-            List<CandleEvent> candles = marketHistoryPort.loadRecentCandles(
-                    config.instrumentPairId(), config.timeframeCode(), BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
-            if (candles.isEmpty()) {
-                return;
+            Iterator<TimeframeCode> iterator = pendingHistoryTimeframes.iterator();
+            while (iterator.hasNext()) {
+                TimeframeCode tf = iterator.next();
+                List<CandleEvent> candles = marketHistoryPort.loadRecentCandles(
+                        config.instrumentPairId(), tf, BarSeriesBuffer.DEFAULT_MAXIMUM_BAR_COUNT);
+                if (!candles.isEmpty()) {
+                    buffersByTimeframe.get(tf).initialize(candles);
+                    iterator.remove();
+                }
             }
-            barSeriesBuffer.initialize(candles);
-            historyPending = false;
         } catch (ResourceAccessException | HttpServerErrorException exception) {
             log.warn("Transient market history error during catch-up, keeping worker ACTIVE: algotradingId={}, error={}",
                     config.algotradingId(), exception.getMessage());

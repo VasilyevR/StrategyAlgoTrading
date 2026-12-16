@@ -21,7 +21,21 @@ public enum PortalBusinessError implements BusinessErrorCode {
     UNKNOWN_INDICATOR_PARAMETER("UNKNOWN_INDICATOR_PARAMETER",
             "Unknown indicator parameter: %s"),
     INVALID_INDICATOR_PARAMETER_VALUE("INVALID_INDICATOR_PARAMETER_VALUE",
-            "Invalid value '%s' for parameter '%s'");
+            "Invalid value '%s' for parameter '%s'"),
+    ORCHESTRATOR_MIN_TIMEFRAMES_REQUIRED("ORCHESTRATOR_MIN_TIMEFRAMES_REQUIRED",
+            "Orchestrator rule requires at least 2 distinct timeframes"),
+    ORCHESTRATOR_BOT_TIMEFRAME_NOT_INCLUDED("ORCHESTRATOR_BOT_TIMEFRAME_NOT_INCLUDED",
+            "Bot's current timeframe must be included in the orchestrator timeframes"),
+    ORCHESTRATOR_MIN_CONDITIONS_REQUIRED("ORCHESTRATOR_MIN_CONDITIONS_REQUIRED",
+            "Orchestrator rule requires at least 1 condition"),
+    ORCHESTRATOR_INVALID_METRIC_KEY("ORCHESTRATOR_INVALID_METRIC_KEY",
+            "Metric '%s' is not valid for indicator %s"),
+    ORCHESTRATOR_THRESHOLD_REQUIRED("ORCHESTRATOR_THRESHOLD_REQUIRED",
+            "Threshold value is required when comparing to a threshold"),
+    ORCHESTRATOR_RIGHT_INDICATOR_REQUIRED("ORCHESTRATOR_RIGHT_INDICATOR_REQUIRED",
+            "Right indicator and metric are required when comparing to an indicator metric"),
+    ORCHESTRATOR_RULE_ALREADY_EXISTS("ORCHESTRATOR_RULE_ALREADY_EXISTS",
+            "Bot already has an orchestrator rule");
 
     private final String code;
     private final String messageTemplate;

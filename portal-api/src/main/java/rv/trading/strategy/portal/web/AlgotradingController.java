@@ -14,8 +14,10 @@ import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
+import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
+import rv.trading.strategy.portal.service.BotOrchestratorService;
 import rv.trading.strategy.portal.service.BrokerClientService;
 import rv.trading.strategy.portal.service.InstrumentPairService;
 import rv.trading.strategy.portal.service.StrategyService;
@@ -35,6 +37,8 @@ public class AlgotradingController {
 
     private final TimeframeService timeframeService;
 
+    private final BotOrchestratorService botOrchestratorService;
+
     private final List<Integer> leverageOptions;
 
     public AlgotradingController(AlgotradingService algotradingService,
@@ -42,12 +46,14 @@ public class AlgotradingController {
                                  StrategyService strategyService,
                                  InstrumentPairService instrumentPairService,
                                  TimeframeService timeframeService,
+                                 BotOrchestratorService botOrchestratorService,
                                  @Value("${portal.trading.leverage-options:1,2,3,5,10}") List<Integer> leverageOptions) {
         this.algotradingService = algotradingService;
         this.brokerClientService = brokerClientService;
         this.strategyService = strategyService;
         this.instrumentPairService = instrumentPairService;
         this.timeframeService = timeframeService;
+        this.botOrchestratorService = botOrchestratorService;
         this.leverageOptions = leverageOptions;
     }
 
@@ -129,9 +135,12 @@ public class AlgotradingController {
     }
 
     private void populate(long userId, boolean showArchived, Model model) {
+        List<AlgotradingView> bots = algotradingService.list(userId, showArchived);
+        List<Long> botIds = bots.stream().map(AlgotradingView::id).toList();
         model.addAttribute("showArchived", showArchived);
         model.addAttribute("archivedStatus", AlgotradingStatus.ARCHIVED);
-        model.addAttribute("bots", algotradingService.list(userId, showArchived));
+        model.addAttribute("bots", bots);
+        model.addAttribute("orchestratedBotIds", botOrchestratorService.findEnabledBotIds(botIds));
         model.addAttribute("accounts", brokerClientService.list(userId));
         model.addAttribute("strategies", strategyService.list(userId));
         model.addAttribute("instrumentPairs", instrumentPairService.list().stream()

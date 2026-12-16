@@ -48,6 +48,7 @@ class HttpRuntimeConfigAdapterTest {
         config = Instancio.of(AlgotradingRuntimeConfig.class)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "algotradingId"), ALGOTRADING_ID)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "orchestrator"), null)
                 .create();
         RestClient restClient = RestClient.builder()
                 .baseUrl(wireMock.baseUrl())

@@ -10,7 +10,9 @@ import org.springframework.web.client.HttpClientErrorException;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.WorkerStatusUpdateRequest;
+import rv.trading.strategy.contracts.dto.internal.WorkerTimeframeUpdateRequest;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
 
 import java.util.List;
@@ -66,6 +68,15 @@ public class HttpRuntimeConfigAdapter implements RuntimeConfigPort {
         retry.executeVoid(() -> portalApiRestClient.post()
                 .uri(InternalApiPaths.ALGOTRADING_STATUS, algotradingId)
                 .body(new WorkerStatusUpdateRequest(status, errorMessage))
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    @Override
+    public void reportWorkerTimeframe(long algotradingId, TimeframeCode timeframeCode) {
+        retry.executeVoid(() -> portalApiRestClient.post()
+                .uri(InternalApiPaths.ALGOTRADING_TIMEFRAME, algotradingId)
+                .body(new WorkerTimeframeUpdateRequest(timeframeCode))
                 .retrieve()
                 .toBodilessEntity());
     }

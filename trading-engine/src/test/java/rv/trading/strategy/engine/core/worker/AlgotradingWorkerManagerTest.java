@@ -13,10 +13,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.ta4j.core.BarSeries;
 import org.springframework.web.client.ResourceAccessException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorConditionConfig;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
+import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.ExitMode;
+import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.event.BotControlEvent;
@@ -235,6 +240,36 @@ class AlgotradingWorkerManagerTest {
     }
 
     @Test
+    void dispatchCandleRoutesAllOrchestratedTimeframesToWorker() {
+        AlgotradingRuntimeConfig base = config(7L, 11L, 19L, TimeframeCode.M15);
+        OrchestratorRuntimeConfig orchestrator = new OrchestratorRuntimeConfig(
+                true,
+                List.of(TimeframeCode.M15, TimeframeCode.M5, TimeframeCode.M1),
+                List.of(new OrchestratorConditionConfig(
+                        IndicatorCode.MACD, Map.of(), "macd",
+                        ComparisonOperator.LT,
+                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null
+                ))
+        );
+        AlgotradingRuntimeConfig orchestrated = new AlgotradingRuntimeConfig(
+                base.algotradingId(), base.brokerClientId(), base.instrumentPairId(),
+                base.symbol(), base.timeframeCode(), base.directionMode(),
+                base.exitMode(), base.sizingMode(), base.orderVolume(),
+                base.tickSize(), base.stepSize(), base.minOrderQty(),
+                base.maxOrderQty(), base.minNotionalValue(), base.leverage(),
+                base.indicators(), orchestrator
+        );
+        manager.startWorker(orchestrated);
+        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+                verify(persistence).loadLatestExecutedSignalDirection(7L, TimeframeCode.M15));
+        clearInvocations(persistence);
+
+        manager.dispatchCandle(candle(19L, TimeframeCode.M15, true));
+        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+                verify(persistence).loadOpenPosition(11L, 19L));
+    }
+
+    @Test
     void lifecycleStartLoadsActiveConfigs() {
         AlgotradingRuntimeConfig config = config(7L, 11L, 19L, TimeframeCode.M1);
         when(runtimeConfigPort.loadActiveConfigs()).thenReturn(List.of(config));
@@ -312,6 +347,7 @@ class AlgotradingWorkerManagerTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "tickSize"), BigDecimal.ONE)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "stepSize"), BigDecimal.ONE)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of())
+                .set(Select.field(AlgotradingRuntimeConfig.class, "orchestrator"), null)
                 .create();
     }
 

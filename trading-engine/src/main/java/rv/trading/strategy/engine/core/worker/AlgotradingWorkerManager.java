@@ -14,6 +14,7 @@ import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
 import rv.trading.strategy.engine.core.port.history.MarketHistoryPort;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
+import rv.trading.strategy.engine.core.signal.OrchestratorConditionEvaluator;
 import rv.trading.strategy.engine.core.signal.SignalBitMaskEvaluator;
 import rv.trading.strategy.engine.core.signal.StrategyConfigValidator;
 import rv.trading.strategy.engine.core.sizing.PositionSizer;
@@ -49,10 +50,25 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
 
     private final SignalBitMaskEvaluator signalEvaluator;
 
+    private final OrchestratorConditionEvaluator orchestratorConditionEvaluator;
+
     private final IndicatorRegistry indicatorRegistry;
     private final long startupRetryDelayMillis;
 
     private volatile boolean running;
+
+    AlgotradingWorkerManager(RuntimeConfigPort runtimeConfigPort,
+                             StrategyConfigValidator configValidator,
+                             MarketHistoryPort marketHistoryPort,
+                             BrokerExecutionPort brokerExecutionPort,
+                             WorkerPersistenceService persistenceService,
+                             PositionSizer positionSizer,
+                             SignalBitMaskEvaluator signalEvaluator,
+                             IndicatorRegistry indicatorRegistry) {
+        this(runtimeConfigPort, configValidator, marketHistoryPort, brokerExecutionPort,
+                persistenceService, positionSizer, signalEvaluator,
+                new OrchestratorConditionEvaluator(indicatorRegistry), indicatorRegistry);
+    }
 
     @Autowired
     public AlgotradingWorkerManager(RuntimeConfigPort runtimeConfigPort,
@@ -62,10 +78,11 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
                                     WorkerPersistenceService persistenceService,
                                     PositionSizer positionSizer,
                                     SignalBitMaskEvaluator signalEvaluator,
+                                    OrchestratorConditionEvaluator orchestratorConditionEvaluator,
                                     IndicatorRegistry indicatorRegistry) {
         this(runtimeConfigPort, configValidator, marketHistoryPort, brokerExecutionPort,
                 persistenceService, positionSizer, signalEvaluator, indicatorRegistry,
-                DEFAULT_STARTUP_RETRY_DELAY_MILLIS);
+                orchestratorConditionEvaluator, DEFAULT_STARTUP_RETRY_DELAY_MILLIS);
     }
 
     AlgotradingWorkerManager(RuntimeConfigPort runtimeConfigPort,
@@ -77,6 +94,21 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
                              SignalBitMaskEvaluator signalEvaluator,
                              IndicatorRegistry indicatorRegistry,
                              long startupRetryDelayMillis) {
+        this(runtimeConfigPort, configValidator, marketHistoryPort, brokerExecutionPort,
+                persistenceService, positionSizer, signalEvaluator, indicatorRegistry,
+                new OrchestratorConditionEvaluator(indicatorRegistry), startupRetryDelayMillis);
+    }
+
+    AlgotradingWorkerManager(RuntimeConfigPort runtimeConfigPort,
+                             StrategyConfigValidator configValidator,
+                             MarketHistoryPort marketHistoryPort,
+                             BrokerExecutionPort brokerExecutionPort,
+                             WorkerPersistenceService persistenceService,
+                             PositionSizer positionSizer,
+                             SignalBitMaskEvaluator signalEvaluator,
+                             IndicatorRegistry indicatorRegistry,
+                             OrchestratorConditionEvaluator orchestratorConditionEvaluator,
+                             long startupRetryDelayMillis) {
         this.runtimeConfigPort = runtimeConfigPort;
         this.configValidator = configValidator;
         this.marketHistoryPort = marketHistoryPort;
@@ -84,6 +116,7 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         this.persistenceService = persistenceService;
         this.positionSizer = positionSizer;
         this.signalEvaluator = signalEvaluator;
+        this.orchestratorConditionEvaluator = orchestratorConditionEvaluator;
         this.indicatorRegistry = indicatorRegistry;
         this.startupRetryDelayMillis = Math.max(0L, startupRetryDelayMillis);
     }
@@ -107,7 +140,7 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
             AlgotradingWorker worker = new AlgotradingWorker();
             worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort,
                     brokerExecutionPort, runtimeConfigPort, persistenceService, positionSizer,
-                    signalEvaluator, indicatorRegistry);
+                    signalEvaluator, indicatorRegistry, orchestratorConditionEvaluator);
             WorkerSlot slot = new WorkerSlot(algotradingId, worker);
             slot.enqueue(worker::warmUp);
             newSlot.set(slot);
@@ -148,7 +181,7 @@ public class AlgotradingWorkerManager implements SmartLifecycle {
         for (WorkerSlot slot : workers.values()) {
             AlgotradingRuntimeConfig config = slot.worker.getConfig();
             if (config != null && config.instrumentPairId() == candle.instrumentPairId()
-                    && config.timeframeCode() == candle.timeframeCode() && candle.closed()) {
+                    && slot.worker.acceptsTimeframe(candle.timeframeCode()) && candle.closed()) {
                 slot.enqueue(() -> slot.worker.onCandleClosed(candle));
             }
         }

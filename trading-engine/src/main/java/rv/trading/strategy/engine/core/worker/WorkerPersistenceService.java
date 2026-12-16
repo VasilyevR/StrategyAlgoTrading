@@ -8,6 +8,7 @@ import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.contracts.enums.PositionStatus;
 import rv.trading.strategy.contracts.enums.SignalStatus;
 import rv.trading.strategy.contracts.enums.SignalType;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.engine.persistence.entity.OrderEntity;
 import rv.trading.strategy.engine.persistence.entity.PositionEntity;
 import rv.trading.strategy.engine.persistence.entity.SignalEntity;
@@ -55,6 +56,14 @@ public class WorkerPersistenceService {
     public Optional<OrderSide> loadLatestExecutedSignalDirection(long algotradingId) {
         return signalRepository.findFirstByAlgotradingIdAndStatusOrderByCreatedAtDesc(
                         algotradingId, SignalStatus.EXECUTED)
+                .map(SignalEntity::getSignalType)
+                .flatMap(WorkerPersistenceService::directionFor);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<OrderSide> loadLatestExecutedSignalDirection(long algotradingId, TimeframeCode timeframeCode) {
+        return signalRepository.findFirstByAlgotradingIdAndTimeframeCodeAndStatusOrderByCreatedAtDesc(
+                        algotradingId, timeframeCode, SignalStatus.EXECUTED)
                 .map(SignalEntity::getSignalType)
                 .flatMap(WorkerPersistenceService::directionFor);
     }

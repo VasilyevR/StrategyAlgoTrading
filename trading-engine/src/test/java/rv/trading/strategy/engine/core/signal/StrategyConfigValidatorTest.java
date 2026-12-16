@@ -193,7 +193,7 @@ class StrategyConfigValidatorTest {
                                                           List<StrategyIndicatorConfig> indicators) {
         return new AlgotradingRuntimeConfig(algotradingId, brokerClientId, instrumentPairId, symbol, timeframeCode,
                 directionMode, exitMode, sizingMode, orderVolume, tickSize, stepSize,
-                null, null, null, leverage, indicators);
+                null, null, null, leverage, indicators, null);
     }
 
     private static class TestIndicatorEvaluator implements IndicatorEvaluator {

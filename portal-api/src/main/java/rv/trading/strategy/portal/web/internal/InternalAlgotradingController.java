@@ -13,6 +13,7 @@ import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.WorkerStatusUpdateRequest;
+import rv.trading.strategy.contracts.dto.internal.WorkerTimeframeUpdateRequest;
 import rv.trading.strategy.portal.service.AlgotradingService;
 
 import java.util.List;
@@ -40,6 +41,13 @@ public class InternalAlgotradingController {
     public ResponseEntity<Void> updateStatus(@PathVariable(InternalApiParams.ID_PATH_PARAM) @Positive long id,
                                              @Valid @RequestBody WorkerStatusUpdateRequest request) {
         algotradingService.updateWorkerStatus(id, request.status(), request.errorMessage());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(InternalApiPaths.ALGOTRADING_TIMEFRAME)
+    public ResponseEntity<Void> updateTimeframe(@PathVariable(InternalApiParams.ID_PATH_PARAM) @Positive long id,
+                                                @Valid @RequestBody WorkerTimeframeUpdateRequest request) {
+        algotradingService.updateActiveTimeframeFromEngine(id, request.timeframeCode());
         return ResponseEntity.noContent().build();
     }
 }
