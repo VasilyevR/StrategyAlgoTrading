@@ -31,6 +31,7 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "rightIndicatorCode", expression = "java(rightIndicator != null ? rightIndicator.getCode() : null)")
     @Mapping(target = "rightParams", source = "entity.rightParams")
     @Mapping(target = "rightMetricKey", source = "entity.rightMetricKey")
+    @Mapping(target = "conditionGroup", source = "entity.conditionGroup")
     OrchestratorConditionConfig toConditionConfig(BotOrchestratorConditionEntity entity,
                                                   IndicatorEntity leftIndicator,
                                                   IndicatorEntity rightIndicator);
@@ -53,6 +54,7 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "rightParams", source = "entity.rightParams")
     @Mapping(target = "rightMetricKey", source = "entity.rightMetricKey")
     @Mapping(target = "sortOrder", source = "entity.sortOrder")
+    @Mapping(target = "conditionGroup", source = "entity.conditionGroup")
     BotOrchestratorConditionView toConditionView(BotOrchestratorConditionEntity entity,
                                                  IndicatorCode leftIndicatorCode,
                                                  IndicatorCode rightIndicatorCode);

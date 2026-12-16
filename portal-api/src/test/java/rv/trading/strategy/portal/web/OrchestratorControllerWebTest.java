@@ -80,6 +80,7 @@ class OrchestratorControllerWebTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("orchestrator"))
                 .andExpect(content().string(containsString("id=\"newConditionRows\"")))
+                .andExpect(content().string(containsString("conditions[0].conditionGroup")))
                 .andExpect(content().string(containsString("id=\"orchestratorRules\"")));
     }
 
@@ -93,6 +94,7 @@ class OrchestratorControllerWebTest {
                         .param("algotradingId", "1")
                         .param("enabled", "true")
                         .param("timeframeIds", "1", "2")
+                        .param("conditions[0].conditionGroup", "2")
                         .param("conditions[0].leftIndicatorId", "10")
                         .param("conditions[0].leftMetricKey", "macd")
                         .param("conditions[0].operator", "LT")

@@ -59,4 +59,7 @@ public class BotOrchestratorConditionEntity extends BaseEntity {
 
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
+
+    @Column(name = "condition_group", nullable = false)
+    private int conditionGroup = 1;
 }

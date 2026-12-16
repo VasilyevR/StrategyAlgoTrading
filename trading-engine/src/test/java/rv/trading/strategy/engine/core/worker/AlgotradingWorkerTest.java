@@ -898,7 +898,7 @@ class AlgotradingWorkerTest {
                 .thenReturn(Optional.empty());
         when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
                 .thenReturn(false);
-        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+        when(orchestratorEvaluator.matches(any(BarSeries.class), any()))
                 .thenReturn(true, false, false);
         when(signalEvaluator.evaluate(any(BarSeries.class), eq(orchestratedConfig), any()))
                 .thenReturn(evaluation(List.of(), new java.util.BitSet()));
@@ -934,12 +934,12 @@ class AlgotradingWorkerTest {
 
         orchestratedWorker.warmUp();
 
-        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+        when(orchestratorEvaluator.matches(any(BarSeries.class), any()))
                 .thenReturn(false, false, false);
         orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
         assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M15);
 
-        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+        when(orchestratorEvaluator.matches(any(BarSeries.class), any()))
                 .thenReturn(false, true, false);
         orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:02:00Z"), ENTRY_PRICE));
         assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M5);
@@ -965,11 +965,10 @@ class AlgotradingWorkerTest {
 
         when(persistence.loadOpenPosition(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
                 .thenReturn(Optional.of(position(PositionSide.LONG, new BigDecimal("95"))));
-        when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
-                .thenReturn(false);
         orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
         assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M1);
-        verify(orchestratorEvaluator, never()).matchesAll(any(), any());
+        verify(persistence, never()).hasActiveOrders(anyLong(), anyLong());
+        verify(orchestratorEvaluator, never()).matches(any(), any());
 
         when(persistence.loadOpenPosition(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
                 .thenReturn(Optional.empty());
@@ -977,11 +976,11 @@ class AlgotradingWorkerTest {
                 .thenReturn(true);
         orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:02:00Z"), ENTRY_PRICE));
         assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M1);
-        verify(orchestratorEvaluator, never()).matchesAll(any(), any());
+        verify(orchestratorEvaluator, never()).matches(any(), any());
 
         when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
                 .thenReturn(false);
-        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+        when(orchestratorEvaluator.matches(any(BarSeries.class), any()))
                 .thenReturn(true, false);
         orchestratedWorker.onTick(tick(Instant.parse("2025-01-01T10:03:00Z"), ENTRY_PRICE));
         assertThat(orchestratedWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M15);
@@ -1007,7 +1006,7 @@ class AlgotradingWorkerTest {
                 .thenReturn(Optional.empty());
         when(persistence.hasActiveOrders(orchestratedConfig.brokerClientId(), orchestratedConfig.instrumentPairId()))
                 .thenReturn(false);
-        when(orchestratorEvaluator.matchesAll(any(BarSeries.class), any()))
+        when(orchestratorEvaluator.matches(any(BarSeries.class), any()))
                 .thenReturn(true, false);
         when(signalEvaluator.evaluate(any(BarSeries.class), eq(orchestratedConfig), any()))
                 .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), new java.util.BitSet()));
@@ -1077,7 +1076,7 @@ class AlgotradingWorkerTest {
                 List.of(new OrchestratorConditionConfig(
                         IndicatorCode.MACD, Map.of(), "macd",
                         ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                        BigDecimal.ZERO, null, Map.of(), null
+                        BigDecimal.ZERO, null, Map.of(), null, 1
                 ))
         );
         return new AlgotradingRuntimeConfig(

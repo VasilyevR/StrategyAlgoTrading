@@ -454,7 +454,7 @@ public class AlgotradingWorker {
     private void evaluateOrchestratorSwitch() {
         for (TimeframeCode candidate : config.orchestrator().timeframes()) {
             BarSeriesBuffer candidateBuffer = buffersByTimeframe.get(candidate);
-            if (candidateBuffer != null && orchestratorConditionEvaluator.matchesAll(
+            if (candidateBuffer != null && orchestratorConditionEvaluator.matches(
                     candidateBuffer.series(), config.orchestrator().conditions())) {
                 if (candidate != activeTimeframe) {
                     TimeframeCode previous = activeTimeframe;

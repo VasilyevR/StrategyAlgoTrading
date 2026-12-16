@@ -8,9 +8,9 @@ import java.util.List;
 
 public interface BotOrchestratorConditionRepository extends JpaRepository<BotOrchestratorConditionEntity, Long> {
 
-    List<BotOrchestratorConditionEntity> findByRuleIdOrderBySortOrderAscIdAsc(Long ruleId);
+    List<BotOrchestratorConditionEntity> findByRuleIdOrderByConditionGroupAscSortOrderAscIdAsc(Long ruleId);
 
-    List<BotOrchestratorConditionEntity> findByRuleIdInOrderBySortOrderAscIdAsc(Collection<Long> ruleIds);
+    List<BotOrchestratorConditionEntity> findByRuleIdInOrderByConditionGroupAscSortOrderAscIdAsc(Collection<Long> ruleIds);
 
     void deleteByRuleId(Long ruleId);
 }

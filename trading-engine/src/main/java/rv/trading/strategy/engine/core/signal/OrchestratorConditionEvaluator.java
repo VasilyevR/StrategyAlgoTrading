@@ -12,6 +12,8 @@ import rv.trading.strategy.engine.core.indicator.IndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,11 +27,24 @@ public class OrchestratorConditionEvaluator {
         this.indicatorRegistry = indicatorRegistry;
     }
 
-    public boolean matchesAll(BarSeries series, List<OrchestratorConditionConfig> conditions) {
+    public boolean matches(BarSeries series, List<OrchestratorConditionConfig> conditions) {
         if (series == null || series.isEmpty() || conditions == null || conditions.isEmpty()) {
             return false;
         }
+        Map<Integer, List<OrchestratorConditionConfig>> groups = new LinkedHashMap<>();
         for (OrchestratorConditionConfig condition : conditions) {
+            groups.computeIfAbsent(condition.conditionGroup(), ignored -> new ArrayList<>()).add(condition);
+        }
+        for (List<OrchestratorConditionConfig> group : groups.values()) {
+            if (matchesGroup(series, group)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean matchesGroup(BarSeries series, List<OrchestratorConditionConfig> group) {
+        for (OrchestratorConditionConfig condition : group) {
             if (!matchesCondition(series, condition)) {
                 return false;
             }

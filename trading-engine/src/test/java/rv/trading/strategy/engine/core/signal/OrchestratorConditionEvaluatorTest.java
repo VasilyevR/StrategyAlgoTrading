@@ -44,7 +44,7 @@ class OrchestratorConditionEvaluatorTest {
                         ComparisonOperator.LT, BigDecimal.ZERO)
         );
 
-        assertThat(evaluator.matchesAll(series, conditions)).isTrue();
+        assertThat(evaluator.matches(series, conditions)).isTrue();
 
         List<OrchestratorConditionConfig> failing = List.of(
                 thresholdCondition(IndicatorCode.MACD, IndicatorSnapshotKeys.MACD,
@@ -53,7 +53,7 @@ class OrchestratorConditionEvaluatorTest {
                         ComparisonOperator.GT, new BigDecimal("0.5"))
         );
 
-        assertThat(evaluator.matchesAll(series, failing)).isFalse();
+        assertThat(evaluator.matches(series, failing)).isFalse();
     }
 
     @Test
@@ -76,7 +76,7 @@ class OrchestratorConditionEvaluatorTest {
                         ComparisonOperator.GT, IndicatorCode.SAR, IndicatorSnapshotKeys.SAR)
         );
 
-        assertThat(evaluator.matchesAll(series, conditions)).isTrue();
+        assertThat(evaluator.matches(series, conditions)).isTrue();
     }
 
     @Test
@@ -90,8 +90,63 @@ class OrchestratorConditionEvaluatorTest {
                         ComparisonOperator.LT, BigDecimal.ZERO)
         );
 
-        assertThat(evaluator.matchesAll(new BaseBarSeriesBuilder().withName("empty").build(), conditions)).isFalse();
-        assertThat(evaluator.matchesAll(oneBarSeries(), conditions)).isFalse();
+        assertThat(evaluator.matches(new BaseBarSeriesBuilder().withName("empty").build(), conditions)).isFalse();
+        assertThat(evaluator.matches(oneBarSeries(), conditions)).isFalse();
+    }
+
+    @Test
+    void evaluatesDnfGroupsWithLogicalAndWithinGroupAndOrBetweenGroups() {
+        BarSeries series = oneBarSeries();
+        List<OrchestratorConditionConfig> conditions = List.of(
+                thresholdCondition(IndicatorCode.MACD, IndicatorSnapshotKeys.SIGNAL, ComparisonOperator.GT, BigDecimal.ZERO, 1),
+                thresholdCondition(IndicatorCode.MACD, IndicatorSnapshotKeys.HISTOGRAM, ComparisonOperator.GT, BigDecimal.ZERO, 1),
+                thresholdCondition(IndicatorCode.AO, IndicatorSnapshotKeys.AO, ComparisonOperator.GT, BigDecimal.ZERO, 1),
+                thresholdCondition(IndicatorCode.CMF, IndicatorSnapshotKeys.CMF, ComparisonOperator.GT, BigDecimal.ZERO, 1),
+                thresholdCondition(IndicatorCode.MACD, IndicatorSnapshotKeys.SIGNAL, ComparisonOperator.LT, BigDecimal.ZERO, 2),
+                thresholdCondition(IndicatorCode.MACD, IndicatorSnapshotKeys.HISTOGRAM, ComparisonOperator.LT, BigDecimal.ZERO, 2),
+                thresholdCondition(IndicatorCode.AO, IndicatorSnapshotKeys.AO, ComparisonOperator.LT, BigDecimal.ZERO, 2),
+                thresholdCondition(IndicatorCode.CMF, IndicatorSnapshotKeys.CMF, ComparisonOperator.LT, BigDecimal.ZERO, 2)
+        );
+
+        OrchestratorConditionEvaluator allPositive = new OrchestratorConditionEvaluator(new IndicatorRegistry(List.of(
+                stub(IndicatorCode.MACD, Map.of(IndicatorSnapshotKeys.SIGNAL, 0.5, IndicatorSnapshotKeys.HISTOGRAM, 0.2)),
+                stub(IndicatorCode.AO, Map.of(IndicatorSnapshotKeys.AO, 1.0)),
+                stub(IndicatorCode.CMF, Map.of(IndicatorSnapshotKeys.CMF, 0.1))
+        )));
+        assertThat(allPositive.matches(series, conditions)).isTrue();
+
+        OrchestratorConditionEvaluator allNegative = new OrchestratorConditionEvaluator(new IndicatorRegistry(List.of(
+                stub(IndicatorCode.MACD, Map.of(IndicatorSnapshotKeys.SIGNAL, -0.5, IndicatorSnapshotKeys.HISTOGRAM, -0.2)),
+                stub(IndicatorCode.AO, Map.of(IndicatorSnapshotKeys.AO, -1.0)),
+                stub(IndicatorCode.CMF, Map.of(IndicatorSnapshotKeys.CMF, -0.1))
+        )));
+        assertThat(allNegative.matches(series, conditions)).isTrue();
+
+        OrchestratorConditionEvaluator mixedDirections = new OrchestratorConditionEvaluator(new IndicatorRegistry(List.of(
+                stub(IndicatorCode.MACD, Map.of(IndicatorSnapshotKeys.SIGNAL, 0.5, IndicatorSnapshotKeys.HISTOGRAM, 0.2)),
+                stub(IndicatorCode.AO, Map.of(IndicatorSnapshotKeys.AO, -1.0)),
+                stub(IndicatorCode.CMF, Map.of(IndicatorSnapshotKeys.CMF, -0.1))
+        )));
+        assertThat(mixedDirections.matches(series, conditions)).isFalse();
+    }
+
+    @Test
+    void evaluatesAsymmetricGroupConditions() {
+        BarSeries series = oneBarSeries();
+        List<OrchestratorConditionConfig> conditions = List.of(
+                thresholdCondition(IndicatorCode.MACD, IndicatorSnapshotKeys.MACD, ComparisonOperator.LT, BigDecimal.ZERO, 1),
+                thresholdCondition(IndicatorCode.MACD, IndicatorSnapshotKeys.HISTOGRAM, ComparisonOperator.GT, BigDecimal.ZERO, 1)
+        );
+
+        OrchestratorConditionEvaluator matching = new OrchestratorConditionEvaluator(new IndicatorRegistry(List.of(
+                stub(IndicatorCode.MACD, Map.of(IndicatorSnapshotKeys.MACD, -1.0, IndicatorSnapshotKeys.HISTOGRAM, 0.3))
+        )));
+        assertThat(matching.matches(series, conditions)).isTrue();
+
+        OrchestratorConditionEvaluator nonMatching = new OrchestratorConditionEvaluator(new IndicatorRegistry(List.of(
+                stub(IndicatorCode.MACD, Map.of(IndicatorSnapshotKeys.MACD, -1.0, IndicatorSnapshotKeys.HISTOGRAM, -0.3))
+        )));
+        assertThat(nonMatching.matches(series, conditions)).isFalse();
     }
 
     private static BarSeries oneBarSeries() {
@@ -111,10 +166,16 @@ class OrchestratorConditionEvaluatorTest {
 
     private static OrchestratorConditionConfig thresholdCondition(IndicatorCode left, String leftMetric,
                                                                   ComparisonOperator op, BigDecimal threshold) {
+        return thresholdCondition(left, leftMetric, op, threshold, 1);
+    }
+
+    private static OrchestratorConditionConfig thresholdCondition(IndicatorCode left, String leftMetric,
+                                                                  ComparisonOperator op, BigDecimal threshold,
+                                                                  int conditionGroup) {
         return new OrchestratorConditionConfig(
                 left, Map.of(), leftMetric, op,
                 OrchestratorRightOperandType.THRESHOLD, threshold,
-                null, Map.of(), null
+                null, Map.of(), null, conditionGroup
         );
     }
 
@@ -124,7 +185,7 @@ class OrchestratorConditionEvaluatorTest {
         return new OrchestratorConditionConfig(
                 left, Map.of(), leftMetric, op,
                 OrchestratorRightOperandType.INDICATOR_METRIC, null,
-                right, Map.of(), rightMetric
+                right, Map.of(), rightMetric, 1
         );
     }
 

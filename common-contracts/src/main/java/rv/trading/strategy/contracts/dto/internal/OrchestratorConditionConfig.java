@@ -4,6 +4,7 @@ import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
@@ -19,6 +20,7 @@ public record OrchestratorConditionConfig(
         BigDecimal rightThreshold,
         IndicatorCode rightIndicatorCode,
         Map<String, Object> rightParams,
-        String rightMetricKey
+        String rightMetricKey,
+        @Min(1) int conditionGroup
 ) {
 }

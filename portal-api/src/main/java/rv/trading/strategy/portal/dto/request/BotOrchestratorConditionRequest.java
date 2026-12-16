@@ -1,5 +1,6 @@
 package rv.trading.strategy.portal.dto.request;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
@@ -17,6 +18,7 @@ public record BotOrchestratorConditionRequest(
         BigDecimal rightThreshold,
         Long rightIndicatorId,
         Map<String, String> rightParams,
-        String rightMetricKey
+        String rightMetricKey,
+        @Min(1) Integer conditionGroup
 ) {
 }

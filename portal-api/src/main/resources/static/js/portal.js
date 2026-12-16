@@ -179,6 +179,9 @@ document.addEventListener('click', function (event) {
         }
         const container = document.getElementById('newConditionRows');
         const source = container.querySelector('.condition-row');
+        const rows = container.querySelectorAll('.condition-row');
+        const lastRow = rows[rows.length - 1];
+        const lastGroup = lastRow?.querySelector('.cond-group')?.value || '1';
         const rowIndex = container.querySelectorAll('.condition-row').length;
         const clone = source.cloneNode(true);
         clone.dataset.row = String(rowIndex);
@@ -186,7 +189,10 @@ document.addEventListener('click', function (event) {
             if (field.name) {
                 field.name = field.name.replace(/conditions\[\d+\]/, 'conditions[' + rowIndex + ']');
             }
-            if (field.tagName === 'INPUT') {
+            if (field.classList.contains('cond-group')) {
+                field.value = lastGroup;
+                field.defaultValue = '1';
+            } else if (field.tagName === 'INPUT') {
                 field.value = field.defaultValue || '';
             }
         });

@@ -39,7 +39,7 @@
 
                 <div class="border-top pt-3">
                     <div class="d-flex align-items-center justify-content-between mb-2">
-                        <span class="small fw-semibold">Activation conditions (evaluated as AND, highest timeframe first)</span>
+                        <span class="small fw-semibold">Activation conditions (AND within same group, OR between groups; highest timeframe first)</span>
                         <button type="button" class="btn btn-sm btn-outline-primary" data-add-condition>
                             <i class="bi bi-plus-lg me-1"></i>Add condition
                         </button>
@@ -47,7 +47,12 @@
                     <div id="newConditionRows" class="vstack gap-2">
                         <div class="condition-row border rounded p-3 bg-body-tertiary" data-row="0">
                             <div class="row g-2 align-items-end">
-                                <div class="col-md-3">
+                                <div class="col-md-1">
+                                    <label class="form-label small fw-semibold">Group</label>
+                                    <input class="form-control form-control-sm num-col cond-group" type="number" min="1" value="1"
+                                           name="conditions[0].conditionGroup" required>
+                                </div>
+                                <div class="col-md-2">
                                     <label class="form-label small fw-semibold">Left indicator</label>
                                     <select class="form-select form-select-sm cond-left-indicator"
                                             name="conditions[0].leftIndicatorId" required>
@@ -128,8 +133,16 @@
                     </div>
                     <div class="small font-monospace">
                         <th:block th:each="cond, stat : ${rule.conditions}">
-                            <span th:if="${!stat.first}" class="text-primary fw-bold"> AND </span>
-                            <span th:text="${cond.leftIndicatorCode + '.' + cond.leftMetricKey + ' ' + cond.operator.symbol() + ' ' + (cond.rightOperandType.name() == 'THRESHOLD' ? cond.rightThreshold : cond.rightIndicatorCode + '.' + cond.rightMetricKey)}"></span>
+                            <th:block th:if="${stat.first or cond.conditionGroup != rule.conditions[stat.index - 1].conditionGroup}">
+                                <span th:if="${!stat.first}" class="text-warning fw-bold"> ) OR ( </span>
+                                <span th:if="${stat.first}" class="text-body-secondary">(</span>
+                                <span class="badge text-bg-light border text-body-secondary me-1"
+                                      th:text="${'G' + cond.conditionGroup}"></span>
+                            </th:block>
+                            <span th:if="${!stat.first and cond.conditionGroup == rule.conditions[stat.index - 1].conditionGroup}"
+                                  class="text-primary fw-bold"> AND </span>
+                            <span th:text="${cond.leftIndicatorCode + '.' + cond.leftMetricKey + ' ' + cond.operator.symbol() + ' ' + (cond.rightOperandType.name() == 'THRESHOLD' ? @fmt.price(cond.rightThreshold) : cond.rightIndicatorCode + '.' + cond.rightMetricKey)}"></span>
+                            <span th:if="${stat.last}" class="text-body-secondary">)</span>
                         </th:block>
                     </div>
                 </div>

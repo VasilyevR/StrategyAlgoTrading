@@ -145,7 +145,7 @@ public class BotOrchestratorService {
         Map<Long, List<BotOrchestratorTimeframeEntity>> tfLinksByRule = timeframeLinkRepository.findByRuleIdIn(ruleIds)
                 .stream().collect(Collectors.groupingBy(BotOrchestratorTimeframeEntity::getRuleId));
         Map<Long, List<BotOrchestratorConditionEntity>> conditionsByRule = conditionRepository
-                .findByRuleIdInOrderBySortOrderAscIdAsc(ruleIds)
+                .findByRuleIdInOrderByConditionGroupAscSortOrderAscIdAsc(ruleIds)
                 .stream().collect(Collectors.groupingBy(BotOrchestratorConditionEntity::getRuleId));
         Map<Long, TimeframeEntity> timeframesById = timeframeRepository.findAll().stream()
                 .collect(Collectors.toMap(TimeframeEntity::getId, Function.identity()));
@@ -184,7 +184,7 @@ public class BotOrchestratorService {
         List<TimeframeCode> orderedTimeframes = orderedTimeframeCodes(tfLinks, timeframesById);
 
         List<BotOrchestratorConditionEntity> conditionEntities =
-                conditionRepository.findByRuleIdOrderBySortOrderAscIdAsc(rule.getId());
+                conditionRepository.findByRuleIdOrderByConditionGroupAscSortOrderAscIdAsc(rule.getId());
         Map<Long, IndicatorEntity> indicatorsById = indicatorRepository.findAll().stream()
                 .collect(Collectors.toMap(IndicatorEntity::getId, Function.identity()));
         List<OrchestratorConditionConfig> conditionConfigs = conditionEntities.stream()
@@ -381,6 +381,7 @@ public class BotOrchestratorService {
                     ? req.rightMetricKey()
                     : null);
             entity.setSortOrder(i);
+            entity.setConditionGroup(req.conditionGroup() == null ? 1 : req.conditionGroup());
             entities.add(entity);
         }
         return conditionRepository.saveAll(entities);

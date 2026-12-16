@@ -248,7 +248,7 @@ class AlgotradingWorkerManagerTest {
                 List.of(new OrchestratorConditionConfig(
                         IndicatorCode.MACD, Map.of(), "macd",
                         ComparisonOperator.LT,
-                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null
+                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null, 1
                 ))
         );
         AlgotradingRuntimeConfig orchestrated = new AlgotradingRuntimeConfig(

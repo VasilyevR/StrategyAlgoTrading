@@ -180,7 +180,7 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest invalidMetric = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "bogusMetric",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null);
+                BigDecimal.ZERO, null, Map.of(), null, 1);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
                 BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(invalidMetric));
 
@@ -201,7 +201,7 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest missingThreshold = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                null, null, Map.of(), null);
+                null, null, Map.of(), null, 1);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
                 BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(missingThreshold));
 
@@ -222,7 +222,7 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest missingRight = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "macd",
                 ComparisonOperator.GT, OrchestratorRightOperandType.INDICATOR_METRIC,
-                null, null, Map.of(), null);
+                null, null, Map.of(), null, 1);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
                 BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(missingRight));
 
@@ -297,7 +297,8 @@ class BotOrchestratorServiceTest {
         cond.setRightOperandType(OrchestratorRightOperandType.THRESHOLD);
         cond.setRightThreshold(BigDecimal.ZERO);
         cond.setRightParams(Map.of());
-        when(conditionRepository.findByRuleIdOrderBySortOrderAscIdAsc(500L)).thenReturn(List.of(cond));
+        cond.setConditionGroup(2);
+        when(conditionRepository.findByRuleIdOrderByConditionGroupAscSortOrderAscIdAsc(500L)).thenReturn(List.of(cond));
         when(indicatorRepository.findAll()).thenReturn(List.of(macdIndicator()));
 
         Optional<OrchestratorRuntimeConfig> config = service.findEnabledRuntimeConfig(BOT_ID);
@@ -305,6 +306,7 @@ class BotOrchestratorServiceTest {
         assertThat(config).isPresent();
         assertThat(config.get().timeframes())
                 .containsExactly(TimeframeCode.H1, TimeframeCode.M5, TimeframeCode.M1);
+        assertThat(config.get().conditions().getFirst().conditionGroup()).isEqualTo(2);
     }
 
     private void stubOwnedBot(AlgotradingEntity bot) {
@@ -344,7 +346,7 @@ class BotOrchestratorServiceTest {
         return new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null
+                BigDecimal.ZERO, null, Map.of(), null, null
         );
     }
 }

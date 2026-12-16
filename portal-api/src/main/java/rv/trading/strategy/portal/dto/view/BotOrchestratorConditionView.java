@@ -18,6 +18,7 @@ public record BotOrchestratorConditionView(
         IndicatorCode rightIndicatorCode,
         Map<String, Object> rightParams,
         String rightMetricKey,
-        int sortOrder
+        int sortOrder,
+        int conditionGroup
 ) {
 }
