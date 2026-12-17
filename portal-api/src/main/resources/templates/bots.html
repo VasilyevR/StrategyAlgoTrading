@@ -100,51 +100,89 @@
                     </tr>
                     </thead>
                     <tbody id="botRows" th:fragment="botRows">
-                    <tr th:each="bot : ${bots}">
-                        <td class="num-col fw-semibold" th:text="${bot.id}"></td>
-                        <td class="num-col" th:text="${bot.brokerClientId}"></td>
-                        <td class="num-col" th:text="${bot.strategyId}"></td>
-                        <td class="num-col" th:text="${bot.instrumentPairId}"></td>
-                        <td class="num-col">
-                            <span th:text="${bot.timeframeId}"></span>
-                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1"
-                                  th:if="${orchestratedBotIds != null and orchestratedBotIds.contains(bot.id)}">Orchestrated</span>
-                        </td>
-                        <td th:text="${bot.directionMode}"></td>
-                        <td th:text="${bot.sizingMode}"></td>
-                        <td class="num-col" th:text="${@fmt.qty(bot.orderVolume)}"></td>
-                        <td class="num-col" th:text="${bot.leverage + 'x'}"></td>
-                        <td>
-                            <div class="d-flex flex-column gap-1">
-                                <div><span th:replace="~{fragments/ui :: statusBadge(${bot.status})}"></span></div>
-                                <span class="text-body-secondary small" th:if="${bot.archivedAt}"
-                                      th:text="${#temporals.format(bot.archivedAt, 'yyyy-MM-dd HH:mm')}"></span>
-                                <span class="text-danger small" th:if="${bot.errorMessage}"
-                                      th:text="${bot.errorMessage}"></span>
-                            </div>
-                        </td>
-                        <td>
-                            <div th:if="${bot.status != archivedStatus}" class="btn-group btn-group-sm" role="group">
-                                <button class="btn btn-outline-success"
-                                        th:hx-post="@{/bots/{id}/start(id=${bot.id}, showArchived=${showArchived})}"
-                                        hx-target="#botRows" hx-swap="outerHTML">Start
-                                </button>
-                                <button class="btn btn-outline-secondary"
-                                        th:hx-post="@{/bots/{id}/stop(id=${bot.id}, showArchived=${showArchived})}"
-                                        hx-target="#botRows" hx-swap="outerHTML">Stop
-                                </button>
-                                <button class="btn btn-outline-primary"
-                                        th:hx-post="@{/bots/{id}/reload-params(id=${bot.id}, showArchived=${showArchived})}"
-                                        hx-target="#botRows" hx-swap="outerHTML">Reload params
-                                </button>
-                                <button class="btn btn-outline-danger"
-                                        th:hx-post="@{/bots/{id}/delete(id=${bot.id}, showArchived=${showArchived})}"
-                                        hx-target="#botRows" hx-swap="outerHTML">Archive / Delete
-                                </button>
-                            </div>
-                            <span class="text-body-secondary small" th:if="${bot.status == archivedStatus}">Read-only</span>
-                        </td>
-                    </tr>
+                    <th:block th:each="bot : ${bots}">
+                        <tr>
+                            <td class="num-col fw-semibold" th:text="${bot.id}"></td>
+                            <td class="num-col" th:text="${bot.brokerClientId}"></td>
+                            <td class="num-col" th:text="${bot.strategyId}"></td>
+                            <td class="num-col" th:text="${bot.instrumentPairId}"></td>
+                            <td class="num-col">
+                                <span th:text="${bot.timeframeId}"></span>
+                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1"
+                                      th:if="${orchestratedBotIds != null and orchestratedBotIds.contains(bot.id)}">Orchestrated</span>
+                            </td>
+                            <td th:text="${bot.directionMode}"></td>
+                            <td th:text="${bot.sizingMode}"></td>
+                            <td class="num-col" th:text="${@fmt.qty(bot.orderVolume)}"></td>
+                            <td class="num-col" th:text="${bot.leverage + 'x'}"></td>
+                            <td>
+                                <div class="d-flex flex-column gap-1">
+                                    <div><span th:replace="~{fragments/ui :: statusBadge(${bot.status})}"></span></div>
+                                    <span class="text-body-secondary small" th:if="${bot.archivedAt}"
+                                          th:text="${#temporals.format(bot.archivedAt, 'yyyy-MM-dd HH:mm')}"></span>
+                                    <span class="text-danger small" th:if="${bot.errorMessage}"
+                                          th:text="${bot.errorMessage}"></span>
+                                </div>
+                            </td>
+                            <td>
+                                <div th:if="${bot.status != archivedStatus}" class="btn-group btn-group-sm" role="group">
+                                    <button class="btn btn-outline-secondary" type="button"
+                                            data-bs-toggle="collapse"
+                                            th:data-bs-target="${'#editBot-' + bot.id}"
+                                            aria-expanded="false">Edit
+                                    </button>
+                                    <button class="btn btn-outline-success"
+                                            th:hx-post="@{/bots/{id}/start(id=${bot.id}, showArchived=${showArchived})}"
+                                            hx-target="#botRows" hx-swap="outerHTML">Start
+                                    </button>
+                                    <button class="btn btn-outline-secondary"
+                                            th:hx-post="@{/bots/{id}/stop(id=${bot.id}, showArchived=${showArchived})}"
+                                            hx-target="#botRows" hx-swap="outerHTML">Stop
+                                    </button>
+                                    <button class="btn btn-outline-primary"
+                                            th:hx-post="@{/bots/{id}/reload-params(id=${bot.id}, showArchived=${showArchived})}"
+                                            hx-target="#botRows" hx-swap="outerHTML">Reload params
+                                    </button>
+                                    <button class="btn btn-outline-danger"
+                                            th:hx-post="@{/bots/{id}/delete(id=${bot.id}, showArchived=${showArchived})}"
+                                            hx-target="#botRows" hx-swap="outerHTML">Archive / Delete
+                                    </button>
+                                </div>
+                                <span class="text-body-secondary small" th:if="${bot.status == archivedStatus}">Read-only</span>
+                            </td>
+                        </tr>
+                        <tr th:if="${bot.status != archivedStatus}" class="border-0">
+                            <td colspan="11" class="p-0 border-0">
+                                <div class="collapse" th:id="${'editBot-' + bot.id}">
+                                    <form class="p-3 bg-body-tertiary border-bottom row g-2 align-items-end"
+                                          th:action="@{/bots/{id}/parameters(id=${bot.id}, showArchived=${showArchived})}"
+                                          method="post"
+                                          th:hx-post="@{/bots/{id}/parameters(id=${bot.id}, showArchived=${showArchived})}"
+                                          hx-target="#botRows" hx-swap="outerHTML">
+                                        <div class="col-sm-4 col-md-3">
+                                            <label class="form-label small fw-semibold" th:for="${'editOrderVolume-' + bot.id}">Order volume</label>
+                                            <input th:id="${'editOrderVolume-' + bot.id}" class="form-control form-control-sm num-col"
+                                                   name="orderVolume" type="text" inputmode="decimal"
+                                                   th:value="${@fmt.qty(bot.orderVolume)}" required>
+                                        </div>
+                                        <div class="col-sm-3 col-md-2">
+                                            <label class="form-label small fw-semibold" th:for="${'editLeverage-' + bot.id}">Leverage</label>
+                                            <select th:id="${'editLeverage-' + bot.id}" class="form-select form-select-sm num-col" name="leverage">
+                                                <option th:each="lev : ${leverageOptions}" th:value="${lev}" th:text="${lev + 'x'}"
+                                                        th:selected="${lev == bot.leverage}"></option>
+                                            </select>
+                                        </div>
+                                        <div class="col-sm-5 col-md-5">
+                                            <div class="form-text small m-0">Order volume applies to the next entry; leverage changes require the bot to be flat when active.</div>
+                                        </div>
+                                        <div class="col-12 col-md-2 d-grid">
+                                            <button class="btn btn-sm btn-primary" type="submit">Save</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    </th:block>
                     <th:block th:if="${#lists.isEmpty(bots)}">
                         <tr th:replace="~{fragments/ui :: emptyRow(11, 'No bots configured.')}"></tr>
                     </th:block>

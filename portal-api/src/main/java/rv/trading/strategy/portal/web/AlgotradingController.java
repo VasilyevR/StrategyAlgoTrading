@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.SizingMode;
+import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
@@ -81,6 +82,16 @@ public class AlgotradingController {
                          @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
                          Model model) {
         algotradingService.update(principal.id(), id, request);
+        return refreshRows(principal.id(), showArchived, model);
+    }
+
+    @PostMapping("/bots/{id}/parameters")
+    public String updateParameters(@AuthenticationPrincipal PortalUserPrincipal principal,
+                                   @PathVariable long id,
+                                   @Valid @ModelAttribute AlgotradingParametersRequest request,
+                                   @RequestParam(name = "showArchived", defaultValue = "false") boolean showArchived,
+                                   Model model) {
+        algotradingService.updateParameters(principal.id(), id, request);
         return refreshRows(principal.id(), showArchived, model);
     }
 

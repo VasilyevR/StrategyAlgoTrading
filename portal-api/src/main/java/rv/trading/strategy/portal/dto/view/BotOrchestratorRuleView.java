@@ -12,6 +12,7 @@ public record BotOrchestratorRuleView(
         TimeframeCode activeTimeframeCode,
         boolean enabled,
         List<TimeframeCode> timeframes,
+        List<Long> timeframeIds,
         List<BotOrchestratorConditionView> conditions,
         Instant createdAt,
         Instant updatedAt

@@ -75,15 +75,30 @@ document.addEventListener('click', function (event) {
             const label = document.createElement('span');
             label.className = 'input-group-text';
             label.textContent = param.paramKey;
-            const input = document.createElement('input');
-            input.type = 'text';
-            input.className = 'form-control num-col';
-            input.style.width = '80px';
-            input.name = 'conditions[' + rowIndex + '].' + side + 'Params[' + param.paramKey + ']';
-            input.value = param.defaultValue || '';
-            input.placeholder = param.defaultValue || '';
             wrapper.appendChild(label);
-            wrapper.appendChild(input);
+            const fieldName = 'conditions[' + rowIndex + '].' + side + 'Params[' + param.paramKey + ']';
+            if (Array.isArray(param.allowedValues) && param.allowedValues.length > 0) {
+                const select = document.createElement('select');
+                select.className = 'form-select';
+                select.name = fieldName;
+                param.allowedValues.forEach(function (optValue) {
+                    const opt = document.createElement('option');
+                    opt.value = optValue;
+                    opt.textContent = optValue;
+                    opt.selected = (opt.value === String(param.defaultValue ?? ''));
+                    select.appendChild(opt);
+                });
+                wrapper.appendChild(select);
+            } else {
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'form-control num-col';
+                input.style.width = '80px';
+                input.name = fieldName;
+                input.value = param.defaultValue || '';
+                input.placeholder = param.defaultValue || '';
+                wrapper.appendChild(input);
+            }
             container.appendChild(wrapper);
         });
     }
@@ -103,6 +118,17 @@ document.addEventListener('click', function (event) {
         const rightParams = row.querySelector('.cond-right-params');
         if (rightParams) {
             rightParams.classList.toggle('d-none', !isIndicator);
+        }
+        if (isIndicator) {
+            const rightInd = row.querySelector('.cond-right-indicator');
+            const rightMetric = row.querySelector('.cond-right-metric');
+            const rowIndex = Number(row.dataset.row || 0);
+            if (rightInd && rightMetric && rightMetric.options.length === 0) {
+                populateMetricSelect(rightInd, rightMetric);
+            }
+            if (rightInd && rightParams && rightParams.children.length === 0) {
+                renderParamInputs(rightInd, rightParams, rowIndex, 'right');
+            }
         }
     }
 
@@ -174,29 +200,57 @@ document.addEventListener('click', function (event) {
 
     document.addEventListener('click', function (event) {
         const addBtn = event.target.closest('[data-add-condition]');
-        if (!addBtn) {
+        if (addBtn) {
+            const form = addBtn.closest('form');
+            const container = form
+                ? form.querySelector('[data-condition-rows], #newConditionRows')
+                : document.getElementById('newConditionRows');
+            if (!container) {
+                return;
+            }
+            const source = container.querySelector('.condition-row');
+            const rows = container.querySelectorAll('.condition-row');
+            const lastRow = rows[rows.length - 1];
+            const lastGroup = lastRow?.querySelector('.cond-group')?.value || '1';
+            const rowIndex = rows.length;
+            const clone = source.cloneNode(true);
+            clone.dataset.row = String(rowIndex);
+            clone.querySelectorAll('input, select').forEach(function (field) {
+                if (field.name) {
+                    field.name = field.name.replace(/conditions\[\d+\]/, 'conditions[' + rowIndex + ']');
+                }
+                if (field.classList.contains('cond-group')) {
+                    field.value = lastGroup;
+                    field.defaultValue = '1';
+                } else if (field.tagName === 'INPUT') {
+                    field.value = field.defaultValue || '';
+                }
+            });
+            container.appendChild(clone);
+            initConditionRow(clone);
             return;
         }
-        const container = document.getElementById('newConditionRows');
-        const source = container.querySelector('.condition-row');
-        const rows = container.querySelectorAll('.condition-row');
-        const lastRow = rows[rows.length - 1];
-        const lastGroup = lastRow?.querySelector('.cond-group')?.value || '1';
-        const rowIndex = container.querySelectorAll('.condition-row').length;
-        const clone = source.cloneNode(true);
-        clone.dataset.row = String(rowIndex);
-        clone.querySelectorAll('input, select').forEach(function (field) {
-            if (field.name) {
-                field.name = field.name.replace(/conditions\[\d+\]/, 'conditions[' + rowIndex + ']');
+
+        const removeBtn = event.target.closest('[data-remove-condition]');
+        if (removeBtn) {
+            const row = removeBtn.closest('.condition-row');
+            const container = row?.closest('[data-condition-rows], #newConditionRows');
+            if (!container) {
+                return;
             }
-            if (field.classList.contains('cond-group')) {
-                field.value = lastGroup;
-                field.defaultValue = '1';
-            } else if (field.tagName === 'INPUT') {
-                field.value = field.defaultValue || '';
+            const rows = container.querySelectorAll('.condition-row');
+            if (rows.length <= 1) {
+                return;
             }
-        });
-        container.appendChild(clone);
-        initConditionRow(clone);
+            row.remove();
+            container.querySelectorAll('.condition-row').forEach(function (remainingRow, index) {
+                remainingRow.dataset.row = String(index);
+                remainingRow.querySelectorAll('input, select').forEach(function (field) {
+                    if (field.name) {
+                        field.name = field.name.replace(/conditions\[\d+\]/, 'conditions[' + index + ']');
+                    }
+                });
+            });
+        }
     });
 })();

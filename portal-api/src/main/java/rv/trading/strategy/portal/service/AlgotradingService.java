@@ -32,6 +32,7 @@ import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
 import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
+import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
@@ -156,6 +157,33 @@ public class AlgotradingService {
         AlgotradingEntity saved = algotradingRepository.save(entity);
         if (subscriptionChanged && saved.getStatus() != AlgotradingStatus.ACTIVE) {
             eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.STOP));
+        }
+        return algotradingMapper.toView(saved);
+    }
+
+    public AlgotradingView updateParameters(long userId, long id, AlgotradingParametersRequest request) {
+        AlgotradingEntity entity = findOwned(userId, id);
+        BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
+
+        int leverage = Objects.requireNonNullElse(request.leverage(), 1);
+        InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
+        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
+        BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
+
+        boolean leverageChanged = !Objects.equals(Objects.requireNonNullElse(entity.getLeverage(), 1), leverage);
+        if (leverageChanged && entity.getStatus() == AlgotradingStatus.ACTIVE) {
+            BotExecutionSummaryView summary = fetchExecutionSummary(entity.getId());
+            BusinessValidationChain.validate(
+                    summary,
+                    new BotNoOpenExecutionConstraint(PortalBusinessError.LEVERAGE_CHANGE_REQUIRES_FLAT)
+            );
+        }
+
+        algotradingMapper.updateParameters(request, entity);
+        entity.setUpdatedAt(Instant.now());
+        AlgotradingEntity saved = algotradingRepository.save(entity);
+        if (saved.getStatus() == AlgotradingStatus.ACTIVE) {
+            eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(saved.getId(), BotControlCommand.RELOAD_PARAMS));
         }
         return algotradingMapper.toView(saved);
     }
@@ -325,9 +353,14 @@ public class AlgotradingService {
 
     private BotExecutionSummaryView ensureCanArchiveOrDelete(AlgotradingEntity entity) {
         BusinessValidationChain.validate(entity, new BotNotActiveConstraint());
-        BotExecutionSummaryView summary;
+        BotExecutionSummaryView summary = fetchExecutionSummary(entity.getId());
+        BusinessValidationChain.validate(summary, new BotNoOpenExecutionConstraint());
+        return summary;
+    }
+
+    private BotExecutionSummaryView fetchExecutionSummary(long algotradingId) {
         try {
-            summary = tradingEngineClient.executionSummary(entity.getId());
+            return tradingEngineClient.executionSummary(algotradingId);
         } catch (RestClientException exception) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -335,8 +368,6 @@ public class AlgotradingService {
                     exception
             );
         }
-        BusinessValidationChain.validate(summary, new BotNoOpenExecutionConstraint());
-        return summary;
     }
 
     private AlgotradingView archiveEntity(AlgotradingEntity entity) {

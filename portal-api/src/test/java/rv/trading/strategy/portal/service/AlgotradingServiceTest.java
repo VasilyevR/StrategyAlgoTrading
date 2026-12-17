@@ -23,6 +23,7 @@ import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.InstrumentMarketType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
+import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
@@ -44,6 +45,7 @@ import rv.trading.strategy.portal.persistence.repository.StrategyIndicatorReposi
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -413,6 +415,118 @@ class AlgotradingServiceTest {
         assertThat(bot.getTimeframeId()).isEqualTo(9L);
         verify(algotradingRepository).save(bot);
         verify(eventPublisher, org.mockito.Mockito.never()).publishEvent(any());
+    }
+
+    @Test
+    void updateParametersUpdatesVolumeAndLeverageAndEmitsReloadForActiveBot() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        InstrumentPairEntity linearPair = pair(8L);
+        linearPair.setMarketType(InstrumentMarketType.LINEAR_PERPETUAL);
+        linearPair.setMaxLeverage(25);
+        StrategyEntity strategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .create();
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
+        when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, false));
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.25"), 5);
+        AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
+
+        assertThat(view.orderVolume()).isEqualByComparingTo("0.25");
+        assertThat(view.leverage()).isEqualTo(5);
+        ArgumentCaptor<AlgotradingControlRequestedEvent> eventCaptor =
+                ArgumentCaptor.forClass(AlgotradingControlRequestedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().algotradingId()).isEqualTo(BOT_ID);
+        assertThat(eventCaptor.getValue().command()).isEqualTo(BotControlCommand.RELOAD_PARAMS);
+    }
+
+    @Test
+    void updateParametersDoesNotEmitReloadForStoppedBot() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.5"), 1);
+        AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
+
+        assertThat(view.orderVolume()).isEqualByComparingTo("0.5");
+        assertThat(view.leverage()).isEqualTo(1);
+        verify(eventPublisher, never()).publishEvent(any());
+        verify(tradingEngineClient, never()).executionSummary(any(Long.class));
+    }
+
+    @Test
+    void updateParametersEnforcesLeverageConstraints() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        InstrumentPairEntity spotPair = pair(8L);
+        StrategyEntity strategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .create();
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(spotPair));
+        when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 3);
+
+        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.LEVERAGE_UNSUPPORTED_MARKET.code());
+    }
+
+    @Test
+    void updateParametersAllowsOrderVolumeOnlyChangeWhenActiveWithOpenPosition() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        bot.setLeverage(5);
+        InstrumentPairEntity linearPair = pair(8L);
+        linearPair.setMarketType(InstrumentMarketType.LINEAR_PERPETUAL);
+        linearPair.setMaxLeverage(25);
+        StrategyEntity strategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .create();
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
+        when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.75"), 5);
+        AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
+
+        assertThat(view.orderVolume()).isEqualByComparingTo("0.75");
+        verify(tradingEngineClient, never()).executionSummary(any(Long.class));
+        verify(eventPublisher).publishEvent(new AlgotradingControlRequestedEvent(BOT_ID, BotControlCommand.RELOAD_PARAMS));
+    }
+
+    @Test
+    void updateParametersRejectsLeverageChangeWhenActiveBotHasOpenPositionOrActiveOrders() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        InstrumentPairEntity linearPair = pair(8L);
+        linearPair.setMarketType(InstrumentMarketType.LINEAR_PERPETUAL);
+        linearPair.setMaxLeverage(25);
+        StrategyEntity strategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .create();
+        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
+        when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, true, true, false));
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 5);
+
+        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.LEVERAGE_CHANGE_REQUIRES_FLAT.code());
+        verify(algotradingRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     private static AlgotradingEntity bot(AlgotradingStatus status, long pairId, long timeframeId) {

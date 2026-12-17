@@ -44,12 +44,14 @@ public interface BotOrchestratorMapper {
                                               List<OrchestratorConditionConfig> conditions);
 
     @Mapping(target = "id", source = "entity.id")
+    @Mapping(target = "leftIndicatorId", source = "entity.leftIndicatorId")
     @Mapping(target = "leftIndicatorCode", source = "leftIndicatorCode")
     @Mapping(target = "leftParams", source = "entity.leftParams")
     @Mapping(target = "leftMetricKey", source = "entity.leftMetricKey")
     @Mapping(target = "operator", source = "entity.operator")
     @Mapping(target = "rightOperandType", source = "entity.rightOperandType")
     @Mapping(target = "rightThreshold", source = "entity.rightThreshold")
+    @Mapping(target = "rightIndicatorId", source = "entity.rightIndicatorId")
     @Mapping(target = "rightIndicatorCode", source = "rightIndicatorCode")
     @Mapping(target = "rightParams", source = "entity.rightParams")
     @Mapping(target = "rightMetricKey", source = "entity.rightMetricKey")
@@ -65,6 +67,7 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "activeTimeframeCode", source = "activeTimeframe.code")
     @Mapping(target = "enabled", source = "rule.enabled")
     @Mapping(target = "timeframes", source = "timeframes")
+    @Mapping(target = "timeframeIds", source = "timeframeIds")
     @Mapping(target = "conditions", source = "conditions")
     @Mapping(target = "createdAt", source = "rule.createdAt")
     @Mapping(target = "updatedAt", source = "rule.updatedAt")
@@ -73,5 +76,6 @@ public interface BotOrchestratorMapper {
                                        InstrumentPairEntity pair,
                                        TimeframeEntity activeTimeframe,
                                        List<TimeframeCode> timeframes,
+                                       List<Long> timeframeIds,
                                        List<BotOrchestratorConditionView> conditions);
 }

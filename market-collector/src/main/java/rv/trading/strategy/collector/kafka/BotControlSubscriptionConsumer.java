@@ -21,7 +21,9 @@ public class BotControlSubscriptionConsumer {
     @KafkaListener(topics = KafkaTopics.BOT_CONTROL,
             properties = "spring.json.value.default.type=rv.trading.strategy.contracts.event.BotControlEvent")
     public void onBotControl(BotControlEvent event) {
-        if (event.command() == BotControlCommand.START || event.command() == BotControlCommand.STOP) {
+        if (event.command() == BotControlCommand.START
+                || event.command() == BotControlCommand.STOP
+                || event.command() == BotControlCommand.RELOAD_PARAMS) {
             marketFeedCoordinator.refreshSubscriptions();
         }
     }

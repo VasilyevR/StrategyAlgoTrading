@@ -147,6 +147,10 @@
                     </div>
                 </div>
                 <div class="btn-group btn-group-sm" role="group">
+                    <button class="btn btn-outline-primary" type="button"
+                            data-bs-toggle="collapse"
+                            th:data-bs-target="${'#editRule-' + rule.id}"
+                            aria-expanded="false">Edit</button>
                     <button class="btn btn-outline-secondary"
                             th:hx-post="@{/orchestrator/{id}/toggle(id=${rule.id})}"
                             hx-target="#orchestratorRules" hx-swap="outerHTML"
@@ -155,6 +159,165 @@
                             th:hx-post="@{/orchestrator/{id}/delete(id=${rule.id})}"
                             hx-target="#orchestratorRules" hx-swap="outerHTML">Delete</button>
                 </div>
+            </div>
+            <div class="collapse border-top" th:id="${'editRule-' + rule.id}">
+                <form class="card-body vstack gap-3 bg-body-tertiary"
+                      th:action="@{/orchestrator/{id}(id=${rule.id})}" method="post"
+                      th:hx-post="@{/orchestrator/{id}(id=${rule.id})}"
+                      hx-target="#orchestratorRules" hx-swap="outerHTML">
+                    <input type="hidden" name="algotradingId" th:value="${rule.algotradingId}">
+                    <input type="hidden" name="enabled" th:value="${rule.enabled}">
+                    <div>
+                        <label class="form-label small fw-semibold d-block">Timeframes (select 2 or more)</label>
+                        <div class="d-flex flex-wrap gap-3">
+                            <div class="form-check" th:each="tf : ${timeframes}">
+                                <input class="form-check-input" type="checkbox"
+                                       th:id="${'edit-tf-' + rule.id + '-' + tf.id}"
+                                       name="timeframeIds" th:value="${tf.id}"
+                                       th:checked="${rule.timeframeIds != null and rule.timeframeIds.contains(tf.id)}">
+                                <label class="form-check-label fw-semibold"
+                                       th:for="${'edit-tf-' + rule.id + '-' + tf.id}"
+                                       th:text="${tf.code}"></label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="border-top pt-3">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="small fw-semibold">Activation conditions</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-add-condition>
+                                <i class="bi bi-plus-lg me-1"></i>Add condition
+                            </button>
+                        </div>
+                        <div class="condition-rows vstack gap-2" data-condition-rows>
+                            <div class="condition-row border rounded p-3 bg-body"
+                                 th:each="cond, stat : ${rule.conditions}"
+                                 th:attr="data-row=${stat.index}">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-md-1">
+                                        <label class="form-label small fw-semibold">Group</label>
+                                        <input class="form-control form-control-sm num-col cond-group" type="number" min="1"
+                                               th:name="${'conditions[' + stat.index + '].conditionGroup'}"
+                                               th:value="${cond.conditionGroup}" required>
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label class="form-label small fw-semibold">Left indicator</label>
+                                        <select class="form-select form-select-sm cond-left-indicator"
+                                                th:name="${'conditions[' + stat.index + '].leftIndicatorId'}" required>
+                                            <option th:each="ind : ${indicators}" th:value="${ind.id}"
+                                                    th:text="${ind.code + ' - ' + ind.name}"
+                                                    th:selected="${ind.id == cond.leftIndicatorId}"></option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label class="form-label small fw-semibold">Left metric</label>
+                                        <select class="form-select form-select-sm cond-left-metric"
+                                                th:name="${'conditions[' + stat.index + '].leftMetricKey'}" required>
+                                            <option th:each="m : ${metricsByIndicatorId[cond.leftIndicatorId]}"
+                                                    th:value="${m}" th:text="${m}"
+                                                    th:selected="${m == cond.leftMetricKey}"></option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-1">
+                                        <label class="form-label small fw-semibold">Op</label>
+                                        <select class="form-select form-select-sm"
+                                                th:name="${'conditions[' + stat.index + '].operator'}" required>
+                                            <option th:each="op : ${operators}" th:value="${op}"
+                                                    th:text="${op.symbol()}"
+                                                    th:selected="${op == cond.operator}"></option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label class="form-label small fw-semibold">Right type</label>
+                                        <select class="form-select form-select-sm cond-right-type"
+                                                th:name="${'conditions[' + stat.index + '].rightOperandType'}" required>
+                                            <option th:each="type : ${operandTypes}" th:value="${type}"
+                                                    th:text="${type}"
+                                                    th:selected="${type == cond.rightOperandType}"></option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4 cond-threshold-group"
+                                         th:classappend="${cond.rightOperandType.name() == 'INDICATOR_METRIC'} ? 'd-none'">
+                                        <label class="form-label small fw-semibold">Threshold</label>
+                                        <input class="form-control form-control-sm num-col" type="text" inputmode="decimal"
+                                               th:name="${'conditions[' + stat.index + '].rightThreshold'}"
+                                               th:value="${cond.rightThreshold != null ? @fmt.price(cond.rightThreshold) : ''}"
+                                               placeholder="0.0">
+                                    </div>
+                                    <div class="col-md-2 cond-right-indicator-group"
+                                         th:classappend="${cond.rightOperandType.name() == 'THRESHOLD'} ? 'd-none'">
+                                        <label class="form-label small fw-semibold">Right indicator</label>
+                                        <select class="form-select form-select-sm cond-right-indicator"
+                                                th:name="${'conditions[' + stat.index + '].rightIndicatorId'}">
+                                            <option th:each="ind : ${indicators}" th:value="${ind.id}"
+                                                    th:text="${ind.code}"
+                                                    th:selected="${ind.id == cond.rightIndicatorId}"></option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-2 cond-right-indicator-group"
+                                         th:classappend="${cond.rightOperandType.name() == 'THRESHOLD'} ? 'd-none'">
+                                        <label class="form-label small fw-semibold">Right metric</label>
+                                        <select class="form-select form-select-sm cond-right-metric"
+                                                th:name="${'conditions[' + stat.index + '].rightMetricKey'}">
+                                            <option th:each="m : ${cond.rightIndicatorId != null ? metricsByIndicatorId[cond.rightIndicatorId] : null}"
+                                                    th:value="${m}" th:text="${m}"
+                                                    th:selected="${m == cond.rightMetricKey}"></option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="row g-2 mt-2 align-items-end">
+                                    <div class="col-md-5 cond-left-params d-flex flex-wrap gap-2">
+                                        <div class="input-group input-group-sm w-auto"
+                                             th:each="p : ${paramsByIndicatorId[cond.leftIndicatorId]}"
+                                             th:with="currentValue=${cond.leftParams != null and cond.leftParams.containsKey(p.paramKey) ? cond.leftParams[p.paramKey].toString() : p.defaultValue}">
+                                            <span class="input-group-text" th:text="${p.paramKey}"></span>
+                                            <select th:if="${p.allowedValues != null and !#lists.isEmpty(p.allowedValues)}"
+                                                    class="form-select"
+                                                    th:name="${'conditions[' + stat.index + '].leftParams[' + p.paramKey + ']'}">
+                                                <option th:each="opt : ${p.allowedValues}"
+                                                        th:value="${opt}" th:text="${opt}"
+                                                        th:selected="${opt == currentValue}"></option>
+                                            </select>
+                                            <input type="text" class="form-control num-col" style="width: 80px;"
+                                                   th:unless="${p.allowedValues != null and !#lists.isEmpty(p.allowedValues)}"
+                                                   th:name="${'conditions[' + stat.index + '].leftParams[' + p.paramKey + ']'}"
+                                                   th:value="${currentValue}"
+                                                   th:placeholder="${p.defaultValue}">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-5 cond-right-params d-flex flex-wrap gap-2"
+                                         th:classappend="${cond.rightOperandType.name() == 'THRESHOLD'} ? 'd-none'">
+                                        <div class="input-group input-group-sm w-auto"
+                                             th:each="p : ${cond.rightIndicatorId != null ? paramsByIndicatorId[cond.rightIndicatorId] : null}"
+                                             th:with="currentValue=${cond.rightParams != null and cond.rightParams.containsKey(p.paramKey) ? cond.rightParams[p.paramKey].toString() : p.defaultValue}">
+                                            <span class="input-group-text" th:text="${p.paramKey}"></span>
+                                            <select th:if="${p.allowedValues != null and !#lists.isEmpty(p.allowedValues)}"
+                                                    class="form-select"
+                                                    th:name="${'conditions[' + stat.index + '].rightParams[' + p.paramKey + ']'}">
+                                                <option th:each="opt : ${p.allowedValues}"
+                                                        th:value="${opt}" th:text="${opt}"
+                                                        th:selected="${opt == currentValue}"></option>
+                                            </select>
+                                            <input type="text" class="form-control num-col" style="width: 80px;"
+                                                   th:unless="${p.allowedValues != null and !#lists.isEmpty(p.allowedValues)}"
+                                                   th:name="${'conditions[' + stat.index + '].rightParams[' + p.paramKey + ']'}"
+                                                   th:value="${currentValue}"
+                                                   th:placeholder="${p.defaultValue}">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-2 d-flex justify-content-end align-items-end ms-auto">
+                                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                                data-remove-condition title="Remove condition">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-end">
+                        <button class="btn btn-sm btn-primary" type="submit">Save changes</button>
+                    </div>
+                </form>
             </div>
         </div>
         <div class="card portal-card" th:if="${#lists.isEmpty(rules)}">

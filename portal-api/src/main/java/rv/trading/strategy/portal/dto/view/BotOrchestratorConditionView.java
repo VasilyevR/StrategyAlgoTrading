@@ -9,12 +9,14 @@ import java.util.Map;
 
 public record BotOrchestratorConditionView(
         Long id,
+        Long leftIndicatorId,
         IndicatorCode leftIndicatorCode,
         Map<String, Object> leftParams,
         String leftMetricKey,
         ComparisonOperator operator,
         OrchestratorRightOperandType rightOperandType,
         BigDecimal rightThreshold,
+        Long rightIndicatorId,
         IndicatorCode rightIndicatorCode,
         Map<String, Object> rightParams,
         String rightMetricKey,

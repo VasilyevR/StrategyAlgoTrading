@@ -9,9 +9,15 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
+import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
+import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
+import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
@@ -23,11 +29,15 @@ import rv.trading.strategy.portal.service.IndicatorService;
 import rv.trading.strategy.portal.service.TimeframeService;
 import rv.trading.strategy.portal.web.format.PortalFormatHelper;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -35,6 +45,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
@@ -73,19 +84,39 @@ class OrchestratorControllerWebTest {
         when(indicatorService.list()).thenReturn(List.of(
                 new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
         ));
-        when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of());
-        when(orchestratorService.listRules(USER_ID)).thenReturn(List.of());
+        when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of(
+                new IndicatorParameterView(1L, 10L, "fastPeriod", IndicatorParameterDataType.INT, "12", null, null),
+                new IndicatorParameterView(2L, 10L, "mode", IndicatorParameterDataType.STRING, "TREND",
+                        List.of("TREND", "CONTRARIAN_EXTREME"), null)
+        ));
+        when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(sampleRuleView()));
 
         mockMvc.perform(get("/orchestrator").with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(view().name("orchestrator"))
+                .andExpect(model().attributeExists("timeframes", "indicators", "metricsByIndicatorId", "paramsByIndicatorId"))
                 .andExpect(content().string(containsString("id=\"newConditionRows\"")))
                 .andExpect(content().string(containsString("conditions[0].conditionGroup")))
-                .andExpect(content().string(containsString("id=\"orchestratorRules\"")));
+                .andExpect(content().string(containsString("id=\"orchestratorRules\"")))
+                .andExpect(content().string(containsString("id=\"editRule-500\"")))
+                .andExpect(content().string(containsString("conditions[0].leftParams[fastPeriod]")))
+                .andExpect(content().string(not(containsString("0E-8"))))
+                .andExpect(content().string(containsString("col-md-2 cond-right-indicator-group")))
+                .andExpect(content().string(containsString("data-remove-condition")))
+                .andExpect(content().string(containsString("name=\"conditions[0].leftParams[mode]\"")))
+                .andExpect(content().string(containsString("<option value=\"CONTRARIAN_EXTREME\" selected=\"selected\">CONTRARIAN_EXTREME</option>")));
     }
 
     @Test
     void submitsRuleAndRendersRuleCardsFragment() throws Exception {
+        when(timeframeService.list()).thenReturn(List.of(
+                new TimeframeView(1L, TimeframeCode.M1, 60),
+                new TimeframeView(2L, TimeframeCode.M15, 900)
+        ));
+        when(indicatorService.list()).thenReturn(List.of(
+                new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
+        ));
+        when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of());
         when(orchestratorService.listRules(USER_ID)).thenReturn(List.of());
 
         mockMvc.perform(post("/orchestrator")
@@ -101,9 +132,64 @@ class OrchestratorControllerWebTest {
                         .param("conditions[0].rightOperandType", "THRESHOLD")
                         .param("conditions[0].rightThreshold", "0"))
                 .andExpect(status().isOk())
-                .andExpect(view().name("orchestrator :: ruleCards"));
+                .andExpect(view().name("orchestrator :: ruleCards"))
+                .andExpect(model().attributeExists("timeframes", "indicators", "metricsByIndicatorId", "paramsByIndicatorId"));
 
         verify(orchestratorService).create(eq(USER_ID), any());
+    }
+
+    @Test
+    void updatesRuleAndRendersPrePopulatedRuleCardsFragment() throws Exception {
+        when(timeframeService.list()).thenReturn(List.of(
+                new TimeframeView(1L, TimeframeCode.M1, 60),
+                new TimeframeView(2L, TimeframeCode.M15, 900)
+        ));
+        when(indicatorService.list()).thenReturn(List.of(
+                new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
+        ));
+        when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of(
+                new IndicatorParameterView(1L, 10L, "fastPeriod", IndicatorParameterDataType.INT, "12", null, null),
+                new IndicatorParameterView(2L, 10L, "mode", IndicatorParameterDataType.STRING, "TREND",
+                        List.of("TREND", "CONTRARIAN_EXTREME"), null)
+        ));
+        when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(sampleRuleView()));
+
+        mockMvc.perform(post("/orchestrator/500")
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("algotradingId", "1")
+                        .param("enabled", "true")
+                        .param("timeframeIds", "1", "2")
+                        .param("conditions[0].conditionGroup", "1")
+                        .param("conditions[0].leftIndicatorId", "10")
+                        .param("conditions[0].leftMetricKey", "macd")
+                        .param("conditions[0].operator", "LT")
+                        .param("conditions[0].rightOperandType", "THRESHOLD")
+                        .param("conditions[0].rightThreshold", "0"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("orchestrator :: ruleCards"))
+                .andExpect(model().attributeExists("timeframes", "indicators", "metricsByIndicatorId", "paramsByIndicatorId"))
+                .andExpect(content().string(containsString("id=\"editRule-500\"")))
+                .andExpect(content().string(containsString("value=\"14\"")))
+                .andExpect(content().string(not(containsString("0E-8"))))
+                .andExpect(content().string(containsString("col-md-2 cond-right-indicator-group")));
+
+        verify(orchestratorService).update(eq(USER_ID), eq(500L), any());
+    }
+
+    private static BotOrchestratorRuleView sampleRuleView() {
+        BotOrchestratorConditionView cond = new BotOrchestratorConditionView(
+                1L, 10L, IndicatorCode.MACD, Map.of("fastPeriod", 14, "mode", "CONTRARIAN_EXTREME"), "macd",
+                ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD, new BigDecimal("0.00000000"),
+                null, null, Map.of(), null, 0, 1
+        );
+        return new BotOrchestratorRuleView(
+                500L, 1L, "BTCUSDT", TimeframeCode.M1, true,
+                List.of(TimeframeCode.M15, TimeframeCode.M1),
+                List.of(2L, 1L),
+                List.of(cond),
+                Instant.now(), Instant.now()
+        );
     }
 
     private static PortalUserPrincipal principal() {

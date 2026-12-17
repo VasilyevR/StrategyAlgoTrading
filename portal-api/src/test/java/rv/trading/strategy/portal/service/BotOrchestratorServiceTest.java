@@ -10,14 +10,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
+import rv.trading.strategy.portal.client.TradingEngineClient;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorRuleRequest;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
@@ -28,6 +31,7 @@ import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEnt
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
+import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
@@ -52,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -104,6 +109,9 @@ class BotOrchestratorServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    @Mock
+    private TradingEngineClient tradingEngineClient;
+
     private BotOrchestratorService service;
 
     @BeforeEach
@@ -120,7 +128,8 @@ class BotOrchestratorServiceTest {
                 indicatorParameterRepository,
                 new IndicatorParameterValidator(),
                 Mappers.getMapper(BotOrchestratorMapper.class),
-                eventPublisher
+                eventPublisher,
+                tradingEngineClient
         );
 
         lenient().when(ruleRepository.save(any(BotOrchestratorRuleEntity.class)))
@@ -307,6 +316,136 @@ class BotOrchestratorServiceTest {
         assertThat(config.get().timeframes())
                 .containsExactly(TimeframeCode.H1, TimeframeCode.M5, TimeframeCode.M1);
         assertThat(config.get().conditions().getFirst().conditionGroup()).isEqualTo(2);
+    }
+
+    @Test
+    void updateReplacesTimeframesConditionsAndParamsBeforeDeletingAndEmitsReload() {
+        BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        TimeframeEntity m1 = timeframe(TF_M1_ID, TimeframeCode.M1, 60);
+        TimeframeEntity m5 = timeframe(TF_M5_ID, TimeframeCode.M5, 300);
+        TimeframeEntity h1 = timeframe(TF_H1_ID, TimeframeCode.H1, 3600);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(m1, m5, h1));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        IndicatorParameterEntity fastPeriod = new IndicatorParameterEntity();
+        fastPeriod.setIndicatorId(IND_MACD_ID);
+        fastPeriod.setParamKey("fastPeriod");
+        fastPeriod.setDataType(IndicatorParameterDataType.INT);
+        fastPeriod.setDefaultValue("12");
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of(fastPeriod));
+        InstrumentPairEntity pair = Instancio.of(InstrumentPairEntity.class)
+                .set(Select.field(InstrumentPairEntity.class, "symbol"), "BTCUSDT")
+                .create();
+        pair.setId(PAIR_ID);
+        when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(pair));
+        when(timeframeRepository.findById(TF_M1_ID)).thenReturn(Optional.of(m1));
+
+        BotOrchestratorConditionRequest updatedCondition = new BotOrchestratorConditionRequest(
+                IND_MACD_ID, Map.of("fastPeriod", "12"), "macd",
+                ComparisonOperator.GT, OrchestratorRightOperandType.THRESHOLD,
+                BigDecimal.ONE, null, Map.of(), null, 2);
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, false, List.of(TF_M1_ID, TF_M5_ID, TF_H1_ID), List.of(updatedCondition));
+
+        BotOrchestratorRuleView view = service.update(USER_ID, 500L, request);
+
+        assertThat(view.enabled()).isFalse();
+        assertThat(view.timeframeIds()).containsExactly(TF_H1_ID, TF_M5_ID, TF_M1_ID);
+        assertThat(view.conditions()).hasSize(1);
+        assertThat(view.conditions().getFirst().leftIndicatorId()).isEqualTo(IND_MACD_ID);
+        assertThat(view.conditions().getFirst().leftParams()).containsEntry("fastPeriod", 12);
+        verify(timeframeLinkRepository).deleteByRuleId(500L);
+        verify(timeframeLinkRepository).flush();
+        verify(conditionRepository).deleteByRuleId(500L);
+        verify(conditionRepository).flush();
+        verify(eventPublisher).publishEvent(new AlgotradingControlRequestedEvent(BOT_ID, BotControlCommand.RELOAD_PARAMS));
+    }
+
+    @Test
+    void updateValidatesParamsBeforeDeletingExistingRows() {
+        BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(
+                timeframe(TF_M1_ID, TimeframeCode.M1, 60),
+                timeframe(TF_H1_ID, TimeframeCode.H1, 3600)));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of());
+
+        BotOrchestratorConditionRequest invalidParam = new BotOrchestratorConditionRequest(
+                IND_MACD_ID, Map.of("unknownParam", "5"), "macd",
+                ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
+                BigDecimal.ZERO, null, Map.of(), null, 1);
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(invalidParam));
+
+        assertThatThrownBy(() -> service.update(USER_ID, 500L, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER.code());
+        verify(timeframeLinkRepository, never()).deleteByRuleId(any());
+        verify(conditionRepository, never()).deleteByRuleId(any());
+    }
+
+    @Test
+    void updateAutoShiftsActiveTimeframeToLowestWhenFlat() {
+        BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        TimeframeEntity m5 = timeframe(TF_M5_ID, TimeframeCode.M5, 300);
+        TimeframeEntity h1 = timeframe(TF_H1_ID, TimeframeCode.H1, 3600);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(h1, m5));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of());
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, false));
+        when(timeframeRepository.findById(TF_M5_ID)).thenReturn(Optional.of(m5));
+
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
+
+        BotOrchestratorRuleView view = service.update(USER_ID, 500L, request);
+
+        assertThat(bot.getTimeframeId()).isEqualTo(TF_M5_ID);
+        assertThat(view.activeTimeframeCode()).isEqualTo(TimeframeCode.M5);
+        verify(algotradingRepository).save(bot);
+    }
+
+    @Test
+    void updateRejectsRemovingActiveTimeframeWhenActiveBotHasOpenPositionOrOrders() {
+        BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        TimeframeEntity m5 = timeframe(TF_M5_ID, TimeframeCode.M5, 300);
+        TimeframeEntity h1 = timeframe(TF_H1_ID, TimeframeCode.H1, 3600);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(m5, h1));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of());
+        when(tradingEngineClient.executionSummary(BOT_ID))
+                .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, true));
+
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
+
+        assertThatThrownBy(() -> service.update(USER_ID, 500L, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.ORCHESTRATOR_TIMEFRAME_CHANGE_REQUIRES_FLAT.code());
+        verify(timeframeLinkRepository, never()).deleteByRuleId(any());
+        verify(conditionRepository, never()).deleteByRuleId(any());
+    }
+
+    private static BotOrchestratorRuleEntity existingRule(long id, boolean enabled) {
+        BotOrchestratorRuleEntity rule = new BotOrchestratorRuleEntity();
+        rule.setId(id);
+        rule.setAlgotradingId(BOT_ID);
+        rule.setEnabled(enabled);
+        return rule;
     }
 
     private void stubOwnedBot(AlgotradingEntity bot) {

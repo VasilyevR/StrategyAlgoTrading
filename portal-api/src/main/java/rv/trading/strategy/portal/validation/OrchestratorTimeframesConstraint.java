@@ -25,7 +25,7 @@ public class OrchestratorTimeframesConstraint implements BusinessConstraint<Orch
         Set<Long> resolvedIds = context.resolvedTimeframes().stream()
                 .map(TimeframeEntity::getId)
                 .collect(Collectors.toSet());
-        if (!resolvedIds.contains(context.bot().getTimeframeId())) {
+        if (context.creating() && !resolvedIds.contains(context.bot().getTimeframeId())) {
             return BusinessValidationChain.violation(PortalBusinessError.ORCHESTRATOR_BOT_TIMEFRAME_NOT_INCLUDED);
         }
         return Optional.empty();

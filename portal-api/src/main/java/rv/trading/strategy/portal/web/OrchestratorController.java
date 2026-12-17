@@ -62,6 +62,18 @@ public class OrchestratorController {
                          @Valid @ModelAttribute BotOrchestratorRuleRequest request,
                          Model model) {
         orchestratorService.create(principal.id(), request);
+        populateRuleBuilderModel(model);
+        model.addAttribute("rules", orchestratorService.listRules(principal.id()));
+        return "orchestrator :: ruleCards";
+    }
+
+    @PostMapping("/orchestrator/{id}")
+    public String update(@AuthenticationPrincipal PortalUserPrincipal principal,
+                         @PathVariable long id,
+                         @Valid @ModelAttribute BotOrchestratorRuleRequest request,
+                         Model model) {
+        orchestratorService.update(principal.id(), id, request);
+        populateRuleBuilderModel(model);
         model.addAttribute("rules", orchestratorService.listRules(principal.id()));
         return "orchestrator :: ruleCards";
     }
@@ -71,6 +83,7 @@ public class OrchestratorController {
                          @PathVariable long id,
                          Model model) {
         orchestratorService.toggleEnabled(principal.id(), id);
+        populateRuleBuilderModel(model);
         model.addAttribute("rules", orchestratorService.listRules(principal.id()));
         return "orchestrator :: ruleCards";
     }
@@ -80,12 +93,19 @@ public class OrchestratorController {
                          @PathVariable long id,
                          Model model) {
         orchestratorService.delete(principal.id(), id);
+        populateRuleBuilderModel(model);
         model.addAttribute("rules", orchestratorService.listRules(principal.id()));
         return "orchestrator :: ruleCards";
     }
 
     private void populate(long userId, Model model) {
         List<AlgotradingView> bots = algotradingService.list(userId, false);
+        model.addAttribute("bots", bots);
+        populateRuleBuilderModel(model);
+        model.addAttribute("rules", orchestratorService.listRules(userId));
+    }
+
+    private void populateRuleBuilderModel(Model model) {
         List<IndicatorView> indicators = indicatorService.list();
         Map<Long, List<String>> metricsByIndicatorId = new LinkedHashMap<>();
         Map<Long, List<IndicatorParameterView>> paramsByIndicatorId = new LinkedHashMap<>();
@@ -94,13 +114,11 @@ public class OrchestratorController {
             paramsByIndicatorId.put(indicator.id(), indicatorParameterService.listForIndicator(indicator.id()));
         }
 
-        model.addAttribute("bots", bots);
         model.addAttribute("timeframes", timeframeService.list());
         model.addAttribute("indicators", indicators);
         model.addAttribute("metricsByIndicatorId", metricsByIndicatorId);
         model.addAttribute("paramsByIndicatorId", paramsByIndicatorId);
         model.addAttribute("operators", ComparisonOperator.values());
         model.addAttribute("operandTypes", OrchestratorRightOperandType.values());
-        model.addAttribute("rules", orchestratorService.listRules(userId));
     }
 }

@@ -300,6 +300,57 @@ class AlgotradingWorkerManagerTest {
     }
 
     @Test
+    void handleControlEventReloadParamsReplacesActiveWorkerWithUpdatedConfig() {
+        AlgotradingRuntimeConfig initial = config(7L, 11L, 19L, TimeframeCode.M1);
+        manager.startWorker(initial);
+        awaitLatestSignalLoads(1);
+        clearInvocations(persistence, broker, runtimeConfigPort);
+
+        OrchestratorRuntimeConfig updatedOrchestrator = new OrchestratorRuntimeConfig(
+                true,
+                List.of(TimeframeCode.H1, TimeframeCode.M15),
+                List.of(new OrchestratorConditionConfig(
+                        IndicatorCode.MACD, Map.of(), "macd", ComparisonOperator.LT,
+                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null, 1
+                ))
+        );
+        AlgotradingRuntimeConfig updated = new AlgotradingRuntimeConfig(
+                initial.algotradingId(),
+                initial.brokerClientId(),
+                initial.instrumentPairId(),
+                initial.symbol(),
+                TimeframeCode.M15,
+                initial.directionMode(),
+                initial.exitMode(),
+                initial.sizingMode(),
+                new BigDecimal("2.5"),
+                initial.tickSize(),
+                initial.stepSize(),
+                initial.minOrderQty(),
+                initial.maxOrderQty(),
+                initial.minNotionalValue(),
+                5,
+                initial.indicators(),
+                updatedOrchestrator
+        );
+        when(runtimeConfigPort.loadConfig(7L)).thenReturn(Optional.of(updated));
+
+        manager.handleControlEvent(controlEvent(7L, BotControlCommand.RELOAD_PARAMS));
+
+        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() -> {
+            verify(runtimeConfigPort).loadConfig(7L);
+            verify(configValidator).validate(updated);
+            verify(broker).setLeverage(11L, 19L, SYMBOL, 5);
+            verify(persistence).loadLatestExecutedSignalDirection(7L, TimeframeCode.M15);
+        });
+
+        clearInvocations(persistence);
+        manager.dispatchCandle(candle(19L, TimeframeCode.M15, true));
+        Awaitility.await().atMost(Duration.ofSeconds(2)).untilAsserted(() ->
+                verify(persistence).loadOpenPosition(11L, 19L));
+    }
+
+    @Test
     void stopPreventsLateStartupRetryFromCreatingWorkers() throws InterruptedException {
         AlgotradingRuntimeConfig config = config(7L, 11L, 19L, TimeframeCode.M1);
         manager = new AlgotradingWorkerManager(runtimeConfigPort, configValidator, marketHistoryPort,
