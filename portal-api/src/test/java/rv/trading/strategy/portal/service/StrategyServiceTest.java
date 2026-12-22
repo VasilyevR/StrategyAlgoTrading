@@ -9,10 +9,8 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
@@ -112,7 +110,7 @@ class StrategyServiceTest {
         StrategyEntity owned = ownedStrategy();
         StrategyIndicatorEntity prior = new StrategyIndicatorEntity();
         prior.setAlias("prior");
-        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(owned);
         when(strategyIndicatorRepository.findByStrategyId(STRATEGY_ID)).thenReturn(List.of(prior), List.of());
         when(indicatorRepository.existsById(5L)).thenReturn(true);
         when(indicatorRepository.existsById(6L)).thenReturn(true);
@@ -131,7 +129,7 @@ class StrategyServiceTest {
     @Test
     void rejectsSwitchingToSignalMarketWhenNonArchivedLeveragedBotUsesStrategy() {
         StrategyEntity owned = ownedStrategy();
-        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(owned);
         when(algotradingRepository.existsByStrategyIdAndStatusNotAndLeverageGreaterThan(
                 STRATEGY_ID, AlgotradingStatus.ARCHIVED, 1)).thenReturn(true);
         StrategyRequest signalMarketRequest = new StrategyRequest(
@@ -147,7 +145,7 @@ class StrategyServiceTest {
     @Test
     void deletesOwnedStrategy() {
         StrategyEntity owned = ownedStrategy();
-        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(owned);
 
         service.delete(OWNER_ID, STRATEGY_ID);
 
@@ -159,19 +157,19 @@ class StrategyServiceTest {
         StrategyEntity foreign = Instancio.create(StrategyEntity.class);
         foreign.setId(STRATEGY_ID);
         foreign.setUserId(OWNER_ID + 1);
-        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(foreign));
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(foreign);
 
         assertThatThrownBy(() -> service.delete(OWNER_ID, STRATEGY_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_READ_ONLY.code());
         verify(strategyRepository, never()).delete(any(StrategyEntity.class));
 
         foreign.setUserId(null);
         assertThatThrownBy(() -> service.update(OWNER_ID, STRATEGY_ID, request(List.of(indicator(5L, "entry")))))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_READ_ONLY.code());
     }
 
     @Test
@@ -181,6 +179,7 @@ class StrategyServiceTest {
         template.setUserId(OWNER_ID + 1);
         StrategyShareEntity share = new StrategyShareEntity();
         share.setAllowCopy(true);
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(template);
         when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(template));
         when(strategyShareRepository.findByStrategyIdAndUserId(STRATEGY_ID, OWNER_ID))
                 .thenReturn(Optional.of(share));
@@ -196,16 +195,16 @@ class StrategyServiceTest {
 
         share.setAllowCopy(false);
         assertThatThrownBy(() -> service.clone(OWNER_ID, STRATEGY_ID, "Denied clone"))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_COPY_NOT_ALLOWED.code());
     }
 
     @Test
     void sharesAndUnsharesOwnedStrategy() {
         StrategyEntity owned = ownedStrategy();
         StrategyShareEntity share = Instancio.create(StrategyShareEntity.class);
-        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(owned);
         when(strategyShareRepository.findByStrategyIdAndUserId(STRATEGY_ID, OWNER_ID + 1))
                 .thenReturn(Optional.empty(), Optional.of(share));
 
@@ -248,7 +247,7 @@ class StrategyServiceTest {
                 .containsEntry("mode", "EMA");
 
         StrategyEntity owned = ownedStrategy();
-        when(strategyRepository.findById(STRATEGY_ID)).thenReturn(Optional.of(owned));
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(owned);
         when(strategyIndicatorRepository.findByStrategyId(STRATEGY_ID)).thenReturn(List.of());
         service.updateFromForm(OWNER_ID, STRATEGY_ID, formRequest);
         verify(strategyRepository, org.mockito.Mockito.times(2)).save(any(StrategyEntity.class));

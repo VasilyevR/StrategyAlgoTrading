@@ -10,7 +10,6 @@ import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.InstrumentPairRequest;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
-import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
@@ -42,7 +41,7 @@ public class InstrumentPairService {
     }
 
     public InstrumentPairView get(long id) {
-        return mapper.toView(repository.findById(id).orElseThrow(InstrumentPairService::notFound));
+        return mapper.toView(repository.getRequiredById(id));
     }
 
     @Transactional
@@ -55,7 +54,7 @@ public class InstrumentPairService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public InstrumentPairView update(long id, InstrumentPairRequest request) {
-        InstrumentPairEntity entity = repository.findById(id).orElseThrow(InstrumentPairService::notFound);
+        InstrumentPairEntity entity = repository.getRequiredById(id);
         InstrumentPairRequest resolvedRequest = resolveMissingMetadata(request);
         mapper.updateEntity(preserveExistingOptionalMetadata(resolvedRequest, entity), entity);
         return mapper.toView(repository.save(entity));
@@ -64,8 +63,8 @@ public class InstrumentPairService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public InstrumentPairView refreshFromExchange(long id) {
-        InstrumentPairEntity entity = repository.findById(id).orElseThrow(InstrumentPairService::notFound);
-        BrokerCode brokerCode = findBroker(entity.getBrokerId()).getCode();
+        InstrumentPairEntity entity = repository.getRequiredById(id);
+        BrokerCode brokerCode = brokerRepository.getRequiredById(entity.getBrokerId()).getCode();
         InstrumentSpecView metadata = metadataService.find(brokerCode, entity.getSymbol(), entity.getMarketType())
                 .orElseThrow(InstrumentPairService::metadataGatewayFailure);
         mapper.updateFromSpec(metadata, entity);
@@ -75,7 +74,7 @@ public class InstrumentPairService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public void delete(long id) {
-        repository.delete(repository.findById(id).orElseThrow(InstrumentPairService::notFound));
+        repository.delete(repository.getRequiredById(id));
     }
 
     private InstrumentPairRequest resolveMissingMetadata(InstrumentPairRequest request) {
@@ -83,7 +82,7 @@ public class InstrumentPairService {
             return request;
         }
 
-        BrokerCode brokerCode = findBroker(request.brokerId()).getCode();
+        BrokerCode brokerCode = brokerRepository.getRequiredById(request.brokerId()).getCode();
         InstrumentSpecView metadata = metadataService.find(brokerCode, request.symbol(), request.marketType())
                 .orElse(null);
         if (metadata == null) {
@@ -144,18 +143,6 @@ public class InstrumentPairService {
                 request.maxLeverage() == null ? entity.getMaxLeverage() : request.maxLeverage(),
                 request.active()
         );
-    }
-
-    private BrokerEntity findBroker(long brokerId) {
-        return brokerRepository.findById(brokerId).orElseThrow(InstrumentPairService::brokerNotFound);
-    }
-
-    private static ResponseStatusException notFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Instrument pair not found");
-    }
-
-    private static ResponseStatusException brokerNotFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Broker not found");
     }
 
     private static ResponseStatusException metadataGatewayFailure() {

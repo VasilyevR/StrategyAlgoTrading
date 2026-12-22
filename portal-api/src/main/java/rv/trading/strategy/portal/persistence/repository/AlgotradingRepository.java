@@ -1,12 +1,17 @@
 package rv.trading.strategy.portal.persistence.repository;
 
-import org.springframework.data.jpa.repository.JpaRepository;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 
 import java.util.List;
 
-public interface AlgotradingRepository extends JpaRepository<AlgotradingEntity, Long> {
+public interface AlgotradingRepository extends PortalRepository<AlgotradingEntity, Long> {
+
+    @Override
+    default String resourceName() {
+        return "Algotrading";
+    }
+
     List<AlgotradingEntity> findByStatus(AlgotradingStatus status);
 
     List<AlgotradingEntity> findByStatusNot(AlgotradingStatus status);

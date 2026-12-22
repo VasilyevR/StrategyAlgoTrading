@@ -323,7 +323,7 @@ class BotOrchestratorServiceTest {
         BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
         AlgotradingEntity bot = activeBot(TF_M1_ID);
         stubOwnedBot(bot);
-        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        when(ruleRepository.getRequiredById(500L)).thenReturn(existingRule);
         TimeframeEntity m1 = timeframe(TF_M1_ID, TimeframeCode.M1, 60);
         TimeframeEntity m5 = timeframe(TF_M5_ID, TimeframeCode.M5, 300);
         TimeframeEntity h1 = timeframe(TF_H1_ID, TimeframeCode.H1, 3600);
@@ -368,7 +368,7 @@ class BotOrchestratorServiceTest {
         BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
         AlgotradingEntity bot = activeBot(TF_M1_ID);
         stubOwnedBot(bot);
-        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        when(ruleRepository.getRequiredById(500L)).thenReturn(existingRule);
         when(timeframeRepository.findAllById(any())).thenReturn(List.of(
                 timeframe(TF_M1_ID, TimeframeCode.M1, 60),
                 timeframe(TF_H1_ID, TimeframeCode.H1, 3600)));
@@ -395,7 +395,7 @@ class BotOrchestratorServiceTest {
         BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
         AlgotradingEntity bot = activeBot(TF_M1_ID);
         stubOwnedBot(bot);
-        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        when(ruleRepository.getRequiredById(500L)).thenReturn(existingRule);
         TimeframeEntity m5 = timeframe(TF_M5_ID, TimeframeCode.M5, 300);
         TimeframeEntity h1 = timeframe(TF_H1_ID, TimeframeCode.H1, 3600);
         when(timeframeRepository.findAllById(any())).thenReturn(List.of(h1, m5));
@@ -420,7 +420,7 @@ class BotOrchestratorServiceTest {
         BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
         AlgotradingEntity bot = activeBot(TF_M1_ID);
         stubOwnedBot(bot);
-        when(ruleRepository.findById(500L)).thenReturn(Optional.of(existingRule));
+        when(ruleRepository.getRequiredById(500L)).thenReturn(existingRule);
         TimeframeEntity m5 = timeframe(TF_M5_ID, TimeframeCode.M5, 300);
         TimeframeEntity h1 = timeframe(TF_H1_ID, TimeframeCode.H1, 3600);
         when(timeframeRepository.findAllById(any())).thenReturn(List.of(m5, h1));
@@ -449,7 +449,7 @@ class BotOrchestratorServiceTest {
     }
 
     private void stubOwnedBot(AlgotradingEntity bot) {
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID))
                 .thenReturn(Optional.of(Instancio.create(BrokerClientEntity.class)));
     }

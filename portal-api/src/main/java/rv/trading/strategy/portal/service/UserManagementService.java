@@ -1,16 +1,16 @@
 package rv.trading.strategy.portal.service;
 
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.enums.PortalRole;
+import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.portal.dto.view.UserView;
 import rv.trading.strategy.portal.exception.UserLoginAlreadyExistsException;
 import rv.trading.strategy.portal.persistence.entity.UserEntity;
 import rv.trading.strategy.portal.persistence.repository.UserRepository;
+import rv.trading.strategy.portal.validation.AdminCannotDisableSelfConstraint;
 import rv.trading.strategy.portal.validator.UserManagementValidator;
 
 import java.time.Instant;
@@ -19,8 +19,6 @@ import java.util.List;
 @Service
 @Transactional
 public class UserManagementService {
-    private static final String USER_NOT_FOUND = "User not found";
-
     private final UserRepository userRepository;
 
     private final PasswordEncoder passwordEncoder;
@@ -62,12 +60,10 @@ public class UserManagementService {
     }
 
     public UserView setEnabled(long targetUserId, boolean enabled, long actingAdminId) {
-        if (targetUserId == actingAdminId && !enabled) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Administrators cannot disable their own account");
-        }
+        BusinessValidationChain.validate(targetUserId == actingAdminId && !enabled,
+                new AdminCannotDisableSelfConstraint());
 
-        UserEntity user = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, USER_NOT_FOUND));
+        UserEntity user = userRepository.getRequiredById(targetUserId);
         user.setEnabled(enabled);
         user.setUpdatedAt(Instant.now());
         return toView(userRepository.save(user));

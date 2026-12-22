@@ -19,6 +19,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 
 import java.net.URI;
 import java.util.Objects;
@@ -39,7 +40,7 @@ public class GlobalExceptionHandler {
             ConstraintViolationException.class, IllegalArgumentException.class,
             DataIntegrityViolationException.class, ResponseStatusException.class,
             MethodArgumentTypeMismatchException.class, TypeMismatchException.class,
-            BusinessValidationException.class})
+            BusinessValidationException.class, ResourceNotFoundException.class})
     public Object handleException(Exception exception,
                                   HttpServletRequest request,
                                   HttpServletResponse response,
@@ -75,6 +76,9 @@ public class GlobalExceptionHandler {
     }
 
     private HttpStatusCode status(Exception exception) {
+        if (exception instanceof ResourceNotFoundException) {
+            return HttpStatus.NOT_FOUND;
+        }
         if (exception instanceof BusinessValidationException) {
             return HttpStatus.CONFLICT;
         }

@@ -1,10 +1,8 @@
 package rv.trading.strategy.portal.service;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.dto.request.BrokerRequest;
@@ -30,7 +28,7 @@ public class BrokerService {
     }
 
     public BrokerView get(long id) {
-        return mapper.toView(repository.findById(id).orElseThrow(BrokerService::notFound));
+        return mapper.toView(repository.getRequiredById(id));
     }
 
     @Transactional
@@ -42,7 +40,7 @@ public class BrokerService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public BrokerView update(long id, BrokerRequest request) {
-        BrokerEntity entity = repository.findById(id).orElseThrow(BrokerService::notFound);
+        BrokerEntity entity = repository.getRequiredById(id);
         mapper.updateEntity(request, entity);
         return mapper.toView(repository.save(entity));
     }
@@ -50,10 +48,6 @@ public class BrokerService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public void delete(long id) {
-        repository.delete(repository.findById(id).orElseThrow(BrokerService::notFound));
-    }
-
-    private static ResponseStatusException notFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Broker not found");
+        repository.delete(repository.getRequiredById(id));
     }
 }

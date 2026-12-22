@@ -18,6 +18,7 @@ import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessConstraint;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.portal.client.TradingEngineClient;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
@@ -47,6 +48,7 @@ import rv.trading.strategy.portal.validation.LeveragedMarketTypeConstraint;
 import rv.trading.strategy.portal.validation.MaxPairLeverageConstraint;
 import rv.trading.strategy.portal.validation.MinimumLeverageConstraint;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
+import rv.trading.strategy.portal.validation.StrategyExecutableConstraint;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -58,8 +60,6 @@ import java.util.Objects;
 @Service
 @Transactional
 public class AlgotradingService {
-    private static final String NOT_FOUND = "Algotrading not found";
-
     private static final String EXECUTION_SUMMARY_UNAVAILABLE =
             "Bot execution state could not be verified because the trading engine is unavailable. Try again later.";
 
@@ -127,8 +127,8 @@ public class AlgotradingService {
     public AlgotradingView create(long userId, AlgotradingRequest request) {
         ensureOwnedBrokerClient(userId, request.brokerClientId());
         ensureExecutableStrategy(userId, request.strategyId());
-        InstrumentPairEntity pair = requireInstrumentPair(request.instrumentPairId());
-        requireTimeframe(request.timeframeId());
+        InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(request.instrumentPairId());
+        timeframeRepository.getRequiredById(request.timeframeId());
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
@@ -147,8 +147,8 @@ public class AlgotradingService {
         boolean subscriptionChanged = isSubscriptionChanged(entity, request);
         ensureOwnedBrokerClient(userId, request.brokerClientId());
         ensureExecutableStrategy(userId, request.strategyId());
-        InstrumentPairEntity pair = requireInstrumentPair(request.instrumentPairId());
-        requireTimeframe(request.timeframeId());
+        InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(request.instrumentPairId());
+        timeframeRepository.getRequiredById(request.timeframeId());
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
@@ -166,7 +166,8 @@ public class AlgotradingService {
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
 
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
-        InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
+        InstrumentPairEntity pair = leverage > 1
+                ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
 
@@ -235,7 +236,8 @@ public class AlgotradingService {
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
         int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
-        InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
+        InstrumentPairEntity pair = leverage > 1
+                ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
         entity.setStatus(AlgotradingStatus.ACTIVE);
@@ -255,7 +257,8 @@ public class AlgotradingService {
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
         int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
-        InstrumentPairEntity pair = leverage > 1 ? requireInstrumentPair(entity.getInstrumentPairId()) : null;
+        InstrumentPairEntity pair = leverage > 1
+                ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
         StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
         publish(entity, BotControlCommand.RELOAD_PARAMS);
@@ -265,8 +268,7 @@ public class AlgotradingService {
         if (status == AlgotradingStatus.PAUSED) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paused status is not supported by storage");
         }
-        AlgotradingEntity entity = algotradingRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        AlgotradingEntity entity = algotradingRepository.getRequiredById(id);
         if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
             return;
         }
@@ -277,13 +279,12 @@ public class AlgotradingService {
     }
 
     public void updateActiveTimeframeFromEngine(long id, TimeframeCode timeframeCode) {
-        AlgotradingEntity entity = algotradingRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        AlgotradingEntity entity = algotradingRepository.getRequiredById(id);
         if (entity.getStatus() == AlgotradingStatus.ARCHIVED) {
             return;
         }
         TimeframeEntity timeframe = timeframeRepository.findByCode(timeframeCode)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Timeframe not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Timeframe not found"));
         if (!timeframe.getId().equals(entity.getTimeframeId())) {
             entity.setTimeframeId(timeframe.getId());
             entity.setUpdatedAt(Instant.now());
@@ -298,8 +299,7 @@ public class AlgotradingService {
 
     @Transactional(readOnly = true)
     public AlgotradingRuntimeConfig runtimeConfig(long id) {
-        return runtimeConfig(algotradingRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND)));
+        return runtimeConfig(algotradingRepository.getRequiredById(id));
     }
 
     @Transactional(readOnly = true)
@@ -311,10 +311,10 @@ public class AlgotradingService {
 
         Map<Long, SubscriptionBuilder> grouped = new LinkedHashMap<>();
         for (AlgotradingEntity bot : bots) {
-            InstrumentPairEntity pair = requireInstrumentPair(bot.getInstrumentPairId());
+            InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(bot.getInstrumentPairId());
             BrokerEntity broker = brokerRepository.findById(pair.getBrokerId())
                     .orElseThrow(() -> new IllegalStateException("Instrument pair references an unknown broker"));
-            TimeframeEntity timeframe = requireTimeframe(bot.getTimeframeId());
+            TimeframeEntity timeframe = timeframeRepository.getRequiredById(bot.getTimeframeId());
             SubscriptionBuilder builder = grouped.computeIfAbsent(pair.getId(), ignored -> new SubscriptionBuilder(
                     pair.getId(), broker.getCode(), pair.getSymbol(), pair.getMarketType().marketCategory()));
             builder.timeframes.add(timeframe.getCode());
@@ -327,8 +327,8 @@ public class AlgotradingService {
     }
 
     private AlgotradingRuntimeConfig runtimeConfig(AlgotradingEntity entity) {
-        InstrumentPairEntity pair = requireInstrumentPair(entity.getInstrumentPairId());
-        TimeframeEntity timeframe = requireTimeframe(entity.getTimeframeId());
+        InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(entity.getInstrumentPairId());
+        TimeframeEntity timeframe = timeframeRepository.getRequiredById(entity.getTimeframeId());
         StrategyEntity strategy = strategyService.findVisibleByIdForRuntime(entity.getStrategyId());
         List<StrategyIndicatorConfig> configs = strategyIndicatorRepository.findByStrategyId(strategy.getId()).stream()
                 .map(this::indicatorConfig).toList();
@@ -345,8 +345,7 @@ public class AlgotradingService {
     }
 
     private AlgotradingEntity findOwned(long userId, long id) {
-        AlgotradingEntity entity = algotradingRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        AlgotradingEntity entity = algotradingRepository.getRequiredById(id);
         ensureOwnedBrokerClient(userId, entity.getBrokerClientId());
         return entity;
     }
@@ -388,23 +387,12 @@ public class AlgotradingService {
 
     private void ensureOwnedBrokerClient(long userId, long brokerClientId) {
         brokerClientRepository.findByIdAndUserId(brokerClientId, userId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Broker account is not owned"));
+                .orElseThrow(() -> new ResourceNotFoundException("Broker client not found"));
     }
 
     private void ensureExecutableStrategy(long userId, long strategyId) {
-        if (!strategyService.canExecute(userId, strategyId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Strategy execution is not allowed");
-        }
-    }
-
-    private InstrumentPairEntity requireInstrumentPair(long id) {
-        return instrumentPairRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Instrument pair not found"));
-    }
-
-    private TimeframeEntity requireTimeframe(long id) {
-        return timeframeRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Timeframe not found"));
+        BusinessValidationChain.validate(strategyService.canExecute(userId, strategyId),
+                new StrategyExecutableConstraint());
     }
 
     private void publish(AlgotradingEntity entity, BotControlCommand command) {

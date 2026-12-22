@@ -1,14 +1,13 @@
 package rv.trading.strategy.portal.service;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
 import rv.trading.strategy.contracts.enums.BrokerClientStatus;
 import rv.trading.strategy.contracts.enums.BrokerCode;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
@@ -22,8 +21,6 @@ import java.util.List;
 @Service
 @Transactional
 public class BrokerClientService {
-    private static final String NOT_FOUND = "Broker client not found";
-
     private final BrokerClientRepository brokerClientRepository;
 
     private final BrokerRepository brokerRepository;
@@ -71,11 +68,8 @@ public class BrokerClientService {
 
     @Transactional(readOnly = true)
     public EncryptedBrokerCredentialsView encryptedCredentials(long id) {
-        BrokerClientEntity entity = brokerClientRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
-        BrokerCode code = brokerRepository.findById(entity.getBrokerId())
-                .map(broker -> broker.getCode())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Broker not found"));
+        BrokerClientEntity entity = brokerClientRepository.getRequiredById(id);
+        BrokerCode code = brokerRepository.getRequiredById(entity.getBrokerId()).getCode();
         return new EncryptedBrokerCredentialsView(entity.getId(), code, entity.getEncryptedApiKey(),
                 entity.getEncryptedApiSecret(), entity.isPaper(), entity.getExternalAccountId());
     }
@@ -83,20 +77,18 @@ public class BrokerClientService {
     @Transactional(readOnly = true)
     public BrokerClientEntity findOwned(long userId, long id) {
         return brokerClientRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+                .orElseThrow(() -> new ResourceNotFoundException("Broker client not found"));
     }
 
     private void applyResolvedAndEncryptedFields(BrokerClientEntity entity, BrokerClientRequest request) {
         entity.setBrokerId(brokerRepository.findByCode(request.brokerCode()).orElseThrow(
-                () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown broker")).getId());
+                () -> new ResourceNotFoundException("Broker not found")).getId());
         entity.setEncryptedApiKey(AesGcmCipher.encrypt(request.apiKey(), masterEncryptionKey));
         entity.setEncryptedApiSecret(AesGcmCipher.encrypt(request.apiSecret(), masterEncryptionKey));
     }
 
     private BrokerClientView toView(BrokerClientEntity entity) {
-        BrokerCode brokerCode = brokerRepository.findById(entity.getBrokerId())
-                .map(broker -> broker.getCode())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Broker not found"));
+        BrokerCode brokerCode = brokerRepository.getRequiredById(entity.getBrokerId()).getCode();
         return mapper.toView(entity, brokerCode,
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiKey(), masterEncryptionKey)),
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiSecret(), masterEncryptionKey)));

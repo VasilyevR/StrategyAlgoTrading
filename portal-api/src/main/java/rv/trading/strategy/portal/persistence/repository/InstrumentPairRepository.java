@@ -1,7 +1,11 @@
 package rv.trading.strategy.portal.persistence.repository;
 
-import org.springframework.data.jpa.repository.JpaRepository;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 
-public interface InstrumentPairRepository extends JpaRepository<InstrumentPairEntity, Long> {
+public interface InstrumentPairRepository extends PortalRepository<InstrumentPairEntity, Long> {
+
+    @Override
+    default String resourceName() {
+        return "Instrument pair";
+    }
 }

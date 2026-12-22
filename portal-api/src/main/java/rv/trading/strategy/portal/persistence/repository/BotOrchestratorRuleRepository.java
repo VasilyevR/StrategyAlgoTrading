@@ -1,13 +1,17 @@
 package rv.trading.strategy.portal.persistence.repository;
 
-import org.springframework.data.jpa.repository.JpaRepository;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-public interface BotOrchestratorRuleRepository extends JpaRepository<BotOrchestratorRuleEntity, Long> {
+public interface BotOrchestratorRuleRepository extends PortalRepository<BotOrchestratorRuleEntity, Long> {
+
+    @Override
+    default String resourceName() {
+        return "Orchestrator rule";
+    }
 
     Optional<BotOrchestratorRuleEntity> findByAlgotradingId(Long algotradingId);
 

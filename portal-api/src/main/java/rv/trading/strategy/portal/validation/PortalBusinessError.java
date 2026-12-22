@@ -39,7 +39,15 @@ public enum PortalBusinessError implements BusinessErrorCode {
     LEVERAGE_CHANGE_REQUIRES_FLAT("LEVERAGE_CHANGE_REQUIRES_FLAT",
             "Cannot change leverage while the bot has an open position or active orders"),
     ORCHESTRATOR_TIMEFRAME_CHANGE_REQUIRES_FLAT("ORCHESTRATOR_TIMEFRAME_CHANGE_REQUIRES_FLAT",
-            "Cannot remove the bot's active timeframe while the bot has an open position or active orders");
+            "Cannot remove the bot's active timeframe while the bot has an open position or active orders"),
+    STRATEGY_EXECUTION_NOT_ALLOWED("STRATEGY_EXECUTION_NOT_ALLOWED",
+            "Strategy execution is not allowed"),
+    STRATEGY_COPY_NOT_ALLOWED("STRATEGY_COPY_NOT_ALLOWED",
+            "Strategy copy is not allowed"),
+    STRATEGY_READ_ONLY("STRATEGY_READ_ONLY",
+            "System and foreign strategies are read-only"),
+    ADMIN_SELF_DISABLE_FORBIDDEN("ADMIN_SELF_DISABLE_FORBIDDEN",
+            "Administrators cannot disable their own account");
 
     private final String code;
     private final String messageTemplate;

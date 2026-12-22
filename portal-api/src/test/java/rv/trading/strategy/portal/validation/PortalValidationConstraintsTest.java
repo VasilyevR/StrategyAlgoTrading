@@ -93,4 +93,35 @@ class PortalValidationConstraintsTest {
                 .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
                 .isEqualTo(PortalBusinessError.BOT_HAS_ACTIVE_EXECUTION.code());
     }
+
+    @Test
+    void serviceLevelConstraintsReportExactErrorCodes() {
+        assertThatCode(() -> BusinessValidationChain.validate(true, new StrategyExecutableConstraint()))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> BusinessValidationChain.validate(false, new StrategyExecutableConstraint()))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_EXECUTION_NOT_ALLOWED.code());
+
+        assertThatCode(() -> BusinessValidationChain.validate(false, new AdminCannotDisableSelfConstraint()))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> BusinessValidationChain.validate(true, new AdminCannotDisableSelfConstraint()))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.ADMIN_SELF_DISABLE_FORBIDDEN.code());
+
+        assertThatCode(() -> BusinessValidationChain.validate(true, new StrategyCopyAllowedConstraint()))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> BusinessValidationChain.validate(false, new StrategyCopyAllowedConstraint()))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_COPY_NOT_ALLOWED.code());
+
+        assertThatCode(() -> BusinessValidationChain.validate(true, new StrategyOwnerEditableConstraint()))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> BusinessValidationChain.validate(false, new StrategyOwnerEditableConstraint()))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_READ_ONLY.code());
+    }
 }

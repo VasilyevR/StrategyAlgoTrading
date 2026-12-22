@@ -1,15 +1,14 @@
 package rv.trading.strategy.portal.service;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.contracts.validation.BusinessViolation;
 import rv.trading.strategy.portal.dto.request.StrategyFormRequest;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
@@ -26,9 +25,11 @@ import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.mapper.PortalFormConstants;
 import rv.trading.strategy.portal.mapper.StrategyMapper;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
+import rv.trading.strategy.portal.validation.StrategyCopyAllowedConstraint;
 import rv.trading.strategy.portal.validation.StrategyExitModeConstraint;
 import rv.trading.strategy.portal.validation.StrategyExitModeUpdateContext;
 import rv.trading.strategy.portal.validation.StrategyFormRowCountsConstraint;
+import rv.trading.strategy.portal.validation.StrategyOwnerEditableConstraint;
 import rv.trading.strategy.portal.validator.IndicatorParameterValidator;
 
 import java.time.Instant;
@@ -43,8 +44,6 @@ import java.util.Set;
 @Service
 @Transactional
 public class StrategyService {
-    private static final String NOT_FOUND = "Strategy not found";
-
     private final StrategyRepository strategyRepository;
 
     private final StrategyIndicatorRepository strategyIndicatorRepository;
@@ -135,9 +134,7 @@ public class StrategyService {
         StrategyEntity template = findVisible(userId, templateId);
         boolean copyAllowed = isPublic(template) || strategyShareRepository
                 .findByStrategyIdAndUserId(templateId, userId).map(StrategyShareEntity::isAllowCopy).orElse(false);
-        if (!copyAllowed) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Strategy copy is not allowed");
-        }
+        BusinessValidationChain.validate(copyAllowed, new StrategyCopyAllowedConstraint());
         StrategyEntity clone = new StrategyEntity();
         clone.setUserId(userId);
         clone.setName(name);
@@ -181,16 +178,14 @@ public class StrategyService {
 
     @Transactional(readOnly = true)
     public StrategyEntity findVisibleByIdForRuntime(long strategyId) {
-        return strategyRepository.findById(strategyId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        return strategyRepository.getRequiredById(strategyId);
     }
 
     @Transactional(readOnly = true)
     public StrategyEntity findVisible(long userId, long strategyId) {
-        StrategyEntity strategy = strategyRepository.findById(strategyId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        StrategyEntity strategy = strategyRepository.getRequiredById(strategyId);
         if (!canExecute(userId, strategyId)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND);
+            throw new ResourceNotFoundException("Strategy not found");
         }
         return strategy;
     }
@@ -255,18 +250,16 @@ public class StrategyService {
     }
 
     private StrategyEntity findOwned(long userId, long strategyId) {
-        StrategyEntity entity = strategyRepository.findById(strategyId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
-        if (!Objects.equals(entity.getUserId(), userId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "System and foreign strategies are read-only");
-        }
+        StrategyEntity entity = strategyRepository.getRequiredById(strategyId);
+        BusinessValidationChain.validate(Objects.equals(entity.getUserId(), userId),
+                new StrategyOwnerEditableConstraint());
         return entity;
     }
 
     private void saveIndicators(long strategyId, List<StrategyRequest.IndicatorRequest> definitions) {
         for (StrategyRequest.IndicatorRequest definition : definitions) {
             if (!indicatorRepository.existsById(definition.indicatorId())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indicator not found");
+                throw new ResourceNotFoundException("Indicator not found");
             }
             StrategyIndicatorEntity entity = mapper.toIndicatorEntity(strategyId, definition);
             strategyIndicatorRepository.save(entity);

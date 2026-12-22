@@ -9,12 +9,12 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.mapper.BrokerClientMapper;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
@@ -58,7 +58,7 @@ class BrokerClientServiceTest {
         broker.setId(BROKER_ID);
         broker.setCode(BrokerCode.BYBIT);
         lenient().when(brokerRepository.findByCode(BrokerCode.BYBIT)).thenReturn(Optional.of(broker));
-        lenient().when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker));
+        lenient().when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker);
         lenient().when(brokerClientRepository.save(any(BrokerClientEntity.class))).thenAnswer(invocation -> {
             BrokerClientEntity entity = invocation.getArgument(0);
             entity.setId(CLIENT_ID);
@@ -106,8 +106,8 @@ class BrokerClientServiceTest {
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update(USER_ID, CLIENT_ID, request()))
-                .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("404 NOT_FOUND");
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Broker client not found");
     }
 
     @Test
@@ -119,7 +119,7 @@ class BrokerClientServiceTest {
         entity.setEncryptedApiSecret(AesGcmCipher.encrypt("private-secret-5678", MASTER_KEY));
         entity.setPaper(true);
         entity.setExternalAccountId("account");
-        when(brokerClientRepository.findById(CLIENT_ID)).thenReturn(Optional.of(entity));
+        when(brokerClientRepository.getRequiredById(CLIENT_ID)).thenReturn(entity);
 
         EncryptedBrokerCredentialsView credentials = service.encryptedCredentials(CLIENT_ID);
 

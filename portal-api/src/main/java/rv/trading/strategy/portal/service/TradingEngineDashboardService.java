@@ -1,17 +1,16 @@
 package rv.trading.strategy.portal.service;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClientException;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.contracts.dto.internal.PositionView;
 import rv.trading.strategy.contracts.dto.internal.SignalView;
 import rv.trading.strategy.contracts.enums.PositionStatus;
 import rv.trading.strategy.portal.client.TradingEngineClient;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 
@@ -106,7 +105,7 @@ public class TradingEngineDashboardService {
         boolean owned = algotradingRepository.findById(algotradingId)
                 .filter(bot -> clientIds.contains(bot.getBrokerClientId())).isPresent();
         if (!owned) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Algotrading not found");
+            throw new ResourceNotFoundException("Algotrading not found");
         }
     }
 

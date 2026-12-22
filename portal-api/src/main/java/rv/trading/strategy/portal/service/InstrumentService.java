@@ -1,10 +1,8 @@
 package rv.trading.strategy.portal.service;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.portal.persistence.entity.InstrumentEntity;
 import rv.trading.strategy.portal.persistence.repository.InstrumentRepository;
 import rv.trading.strategy.portal.dto.request.InstrumentRequest;
@@ -30,7 +28,7 @@ public class InstrumentService {
     }
 
     public InstrumentView get(long id) {
-        return mapper.toView(repository.findById(id).orElseThrow(InstrumentService::notFound));
+        return mapper.toView(repository.getRequiredById(id));
     }
 
     @Transactional
@@ -42,7 +40,7 @@ public class InstrumentService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public InstrumentView update(long id, InstrumentRequest request) {
-        InstrumentEntity entity = repository.findById(id).orElseThrow(InstrumentService::notFound);
+        InstrumentEntity entity = repository.getRequiredById(id);
         mapper.updateEntity(request, entity);
         return mapper.toView(repository.save(entity));
     }
@@ -50,10 +48,6 @@ public class InstrumentService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public void delete(long id) {
-        repository.delete(repository.findById(id).orElseThrow(InstrumentService::notFound));
-    }
-
-    private static ResponseStatusException notFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Instrument not found");
+        repository.delete(repository.getRequiredById(id));
     }
 }

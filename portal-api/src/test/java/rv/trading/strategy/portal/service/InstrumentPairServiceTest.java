@@ -62,7 +62,7 @@ class InstrumentPairServiceTest {
         InstrumentSpecView spec = instrumentSpec(InstrumentMarketType.LINEAR_PERPETUAL,
                 new BigDecimal("0.01"), new BigDecimal("0.001"),
                 new BigDecimal("0.001"), new BigDecimal("100"), new BigDecimal("5"), 50);
-        when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker());
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
                 .thenReturn(Optional.of(spec));
 
@@ -91,13 +91,13 @@ class InstrumentPairServiceTest {
         assertThat(savedPair.getValue().getTickSize()).isEqualByComparingTo(request.tickSize());
         assertThat(savedPair.getValue().getStepSize()).isEqualByComparingTo(request.stepSize());
         verify(metadataService, never()).find(any(), any(), any());
-        verify(brokerRepository, never()).findById(BROKER_ID);
+        verify(brokerRepository, never()).getRequiredById(BROKER_ID);
     }
 
     @Test
     void createKeepsExplicitRequiredSizesWhenMetadataLookupFails() {
         InstrumentPairRequest request = request(new BigDecimal("0.5"), new BigDecimal("0.05"));
-        when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker());
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
                 .thenReturn(Optional.empty());
 
@@ -117,8 +117,8 @@ class InstrumentPairServiceTest {
         InstrumentPairRequest request = request(new BigDecimal("0.5"), null);
         InstrumentPairEntity existing = Instancio.create(InstrumentPairEntity.class);
         existing.setId(PAIR_ID);
-        when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(existing));
-        when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
+        when(instrumentPairRepository.getRequiredById(PAIR_ID)).thenReturn(existing);
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker());
         InstrumentSpecView spec = instrumentSpec(InstrumentMarketType.LINEAR_PERPETUAL,
                 new BigDecimal("0.01"), new BigDecimal("0.001"),
                 new BigDecimal("0.01"), new BigDecimal("100"), new BigDecimal("5"), 50);
@@ -145,8 +145,8 @@ class InstrumentPairServiceTest {
         existing.setMaxOrderQty(new BigDecimal("80"));
         existing.setMinNotionalValue(new BigDecimal("3"));
         existing.setMaxLeverage(25);
-        when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(existing));
-        when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker()));
+        when(instrumentPairRepository.getRequiredById(PAIR_ID)).thenReturn(existing);
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker());
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.LINEAR_PERPETUAL))
                 .thenReturn(Optional.empty());
 
@@ -173,8 +173,8 @@ class InstrumentPairServiceTest {
         InstrumentSpecView spec = instrumentSpec(InstrumentMarketType.SPOT,
                 new BigDecimal("0.0001"), new BigDecimal("0.01"),
                 new BigDecimal("0.01"), new BigDecimal("50"), new BigDecimal("10"), 100);
-        when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(existing));
-        when(brokerRepository.findById(BROKER_ID)).thenReturn(Optional.of(broker));
+        when(instrumentPairRepository.getRequiredById(PAIR_ID)).thenReturn(existing);
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker);
         when(metadataService.find(BrokerCode.BYBIT, SYMBOL, InstrumentMarketType.SPOT))
                 .thenReturn(Optional.of(spec));
 

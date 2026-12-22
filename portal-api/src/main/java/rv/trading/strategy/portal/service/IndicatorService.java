@@ -1,10 +1,8 @@
 package rv.trading.strategy.portal.service;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.dto.request.IndicatorRequest;
@@ -30,7 +28,7 @@ public class IndicatorService {
     }
 
     public IndicatorView get(long id) {
-        return mapper.toView(repository.findById(id).orElseThrow(IndicatorService::notFound));
+        return mapper.toView(repository.getRequiredById(id));
     }
 
     @Transactional
@@ -42,7 +40,7 @@ public class IndicatorService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public IndicatorView update(long id, IndicatorRequest request) {
-        IndicatorEntity entity = repository.findById(id).orElseThrow(IndicatorService::notFound);
+        IndicatorEntity entity = repository.getRequiredById(id);
         mapper.updateEntity(request, entity);
         return mapper.toView(repository.save(entity));
     }
@@ -50,10 +48,6 @@ public class IndicatorService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public void delete(long id) {
-        repository.delete(repository.findById(id).orElseThrow(IndicatorService::notFound));
-    }
-
-    private static ResponseStatusException notFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Indicator not found");
+        repository.delete(repository.getRequiredById(id));
     }
 }

@@ -27,6 +27,7 @@ import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.client.TradingEngineClient;
 import rv.trading.strategy.portal.mapper.AlgotradingMapper;
 import rv.trading.strategy.portal.mapper.StrategyMapper;
@@ -123,20 +124,19 @@ class AlgotradingServiceTest {
     @Test
     void preventsAccessWhenBotBrokerClientIsNotOwned() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.start(USER_ID, BOT_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Broker client not found");
         verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
     void conflictsWhenDeletingAnActiveBot() {
         AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 3L, 4L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
 
         assertThatThrownBy(() -> service.delete(USER_ID, BOT_ID))
@@ -150,7 +150,7 @@ class AlgotradingServiceTest {
     @Test
     void archivesStoppedBotWhenExecutionHistoryExistsOnDelete() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, false));
@@ -172,7 +172,7 @@ class AlgotradingServiceTest {
     @Test
     void physicallyDeletesStoppedBotWhenNoExecutionHistoryExists() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, false, false, false));
@@ -188,7 +188,7 @@ class AlgotradingServiceTest {
     @Test
     void conflictsWhenArchivingOrDeletingBotWithOpenPositionOrActiveOrders() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, true, false));
@@ -211,7 +211,7 @@ class AlgotradingServiceTest {
     @Test
     void doesNotDeleteStoppedBotWhenExecutionSummaryIsUnavailable() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenThrow(new RestClientException("Trading engine is offline"));
@@ -229,7 +229,7 @@ class AlgotradingServiceTest {
     void archivedBotRejectsMutationsAndControlCommands() {
         AlgotradingEntity bot = bot(AlgotradingStatus.ARCHIVED, 3L, 4L);
         AlgotradingRequest request = Instancio.create(AlgotradingRequest.class);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
 
         assertThatThrownBy(() -> service.start(USER_ID, BOT_ID))
@@ -270,7 +270,7 @@ class AlgotradingServiceTest {
     @Test
     void publishesStartStopAndReloadCommandsAndAppliesStateTransitions() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 3L, 4L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(strategyService.canExecute(USER_ID, bot.getStrategyId())).thenReturn(true);
 
@@ -297,14 +297,14 @@ class AlgotradingServiceTest {
                 .thenReturn(List.of(first, second, third));
         InstrumentPairEntity pair = pair(8L);
         InstrumentPairEntity otherPair = pair(9L);
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(pair));
-        when(instrumentPairRepository.findById(9L)).thenReturn(Optional.of(otherPair));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(pair);
+        when(instrumentPairRepository.getRequiredById(9L)).thenReturn(otherPair);
         BrokerEntity broker = new BrokerEntity();
         broker.setId(7L);
         broker.setCode(BrokerCode.BYBIT);
         when(brokerRepository.findById(7L)).thenReturn(Optional.of(broker));
-        when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
-        when(timeframeRepository.findById(4L)).thenReturn(Optional.of(timeframe(TimeframeCode.M5)));
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.M1));
+        when(timeframeRepository.getRequiredById(4L)).thenReturn(timeframe(TimeframeCode.M5));
 
         List<MarketSubscription> subscriptions = service.activeSubscriptions();
 
@@ -330,8 +330,8 @@ class AlgotradingServiceTest {
                 .create();
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
-        when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(linearPair);
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.M1));
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
 
         service.create(USER_ID, request);
@@ -345,7 +345,7 @@ class AlgotradingServiceTest {
     void rejectsLeverageGreaterThanOneForSpotExceedingMaxLeverageOrSignalMarket() {
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
-        when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.M1));
 
         AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
                 .set(Select.field(AlgotradingRequest.class, "brokerClientId"), CLIENT_ID)
@@ -356,7 +356,7 @@ class AlgotradingServiceTest {
                 .create();
 
         InstrumentPairEntity spotPair = pair(8L);
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(spotPair));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(spotPair);
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
                 .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
@@ -365,7 +365,7 @@ class AlgotradingServiceTest {
         InstrumentPairEntity cappedLinearPair = pair(8L);
         cappedLinearPair.setMarketType(InstrumentMarketType.LINEAR_PERPETUAL);
         cappedLinearPair.setMaxLeverage(3);
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(cappedLinearPair));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(cappedLinearPair);
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
                 .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
@@ -386,12 +386,12 @@ class AlgotradingServiceTest {
     void activeSubscriptionsIncludesAllOrchestratedTimeframes() {
         AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
         when(algotradingRepository.findByStatusNot(AlgotradingStatus.ARCHIVED)).thenReturn(List.of(bot));
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(pair(8L)));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(pair(8L));
         BrokerEntity broker = new BrokerEntity();
         broker.setId(7L);
         broker.setCode(BrokerCode.BYBIT);
         when(brokerRepository.findById(7L)).thenReturn(Optional.of(broker));
-        when(timeframeRepository.findById(3L)).thenReturn(Optional.of(timeframe(TimeframeCode.M1)));
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.M1));
         when(botOrchestratorService.findEnabledTimeframesByBotIds(List.of(BOT_ID)))
                 .thenReturn(Map.of(BOT_ID, List.of(TimeframeCode.H1, TimeframeCode.M15, TimeframeCode.M1)));
 
@@ -407,7 +407,7 @@ class AlgotradingServiceTest {
         AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
         TimeframeEntity h1 = timeframe(TimeframeCode.H1);
         h1.setId(9L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(timeframeRepository.findByCode(TimeframeCode.H1)).thenReturn(Optional.of(h1));
 
         service.updateActiveTimeframeFromEngine(BOT_ID, TimeframeCode.H1);
@@ -426,9 +426,9 @@ class AlgotradingServiceTest {
         StrategyEntity strategy = Instancio.of(StrategyEntity.class)
                 .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
                 .create();
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(linearPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, false));
@@ -448,7 +448,7 @@ class AlgotradingServiceTest {
     @Test
     void updateParametersDoesNotEmitReloadForStoppedBot() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
 
         AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.5"), 1);
@@ -467,9 +467,9 @@ class AlgotradingServiceTest {
         StrategyEntity strategy = Instancio.of(StrategyEntity.class)
                 .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
                 .create();
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(spotPair));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(spotPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
 
         AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 3);
@@ -490,9 +490,9 @@ class AlgotradingServiceTest {
         StrategyEntity strategy = Instancio.of(StrategyEntity.class)
                 .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
                 .create();
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(linearPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
 
         AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.75"), 5);
@@ -512,9 +512,9 @@ class AlgotradingServiceTest {
         StrategyEntity strategy = Instancio.of(StrategyEntity.class)
                 .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
                 .create();
-        when(algotradingRepository.findById(BOT_ID)).thenReturn(Optional.of(bot));
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        when(instrumentPairRepository.findById(8L)).thenReturn(Optional.of(linearPair));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(linearPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, true, false));

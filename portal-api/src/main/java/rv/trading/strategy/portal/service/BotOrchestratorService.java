@@ -24,6 +24,7 @@ import rv.trading.strategy.portal.dto.request.BotOrchestratorRuleRequest;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.mapper.BotOrchestratorMapper;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEntity;
@@ -278,8 +279,7 @@ public class BotOrchestratorService {
     }
 
     public BotOrchestratorRuleView update(long userId, long ruleId, BotOrchestratorRuleRequest request) {
-        BotOrchestratorRuleEntity rule = ruleRepository.findById(ruleId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Orchestrator rule not found"));
+        BotOrchestratorRuleEntity rule = ruleRepository.getRequiredById(ruleId);
         AlgotradingEntity bot = findOwnedBot(userId, rule.getAlgotradingId());
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
@@ -330,8 +330,7 @@ public class BotOrchestratorService {
     }
 
     public void toggleEnabled(long userId, long ruleId) {
-        BotOrchestratorRuleEntity rule = ruleRepository.findById(ruleId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Orchestrator rule not found"));
+        BotOrchestratorRuleEntity rule = ruleRepository.getRequiredById(ruleId);
         AlgotradingEntity bot = findOwnedBot(userId, rule.getAlgotradingId());
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
@@ -342,8 +341,7 @@ public class BotOrchestratorService {
     }
 
     public void delete(long userId, long ruleId) {
-        BotOrchestratorRuleEntity rule = ruleRepository.findById(ruleId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Orchestrator rule not found"));
+        BotOrchestratorRuleEntity rule = ruleRepository.getRequiredById(ruleId);
         AlgotradingEntity bot = findOwnedBot(userId, rule.getAlgotradingId());
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
@@ -352,10 +350,9 @@ public class BotOrchestratorService {
     }
 
     private AlgotradingEntity findOwnedBot(long userId, long algotradingId) {
-        AlgotradingEntity bot = algotradingRepository.findById(algotradingId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Algotrading not found"));
+        AlgotradingEntity bot = algotradingRepository.getRequiredById(algotradingId);
         brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Broker account is not owned"));
+                .orElseThrow(() -> new ResourceNotFoundException("Broker client not found"));
         return bot;
     }
 

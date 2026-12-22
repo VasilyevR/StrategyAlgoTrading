@@ -7,18 +7,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.enums.PortalRole;
+import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.dto.view.UserView;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.exception.UserLoginAlreadyExistsException;
 import rv.trading.strategy.portal.persistence.entity.UserEntity;
 import rv.trading.strategy.portal.persistence.repository.UserRepository;
+import rv.trading.strategy.portal.validation.PortalBusinessError;
 import rv.trading.strategy.portal.validator.UserManagementValidator;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -106,7 +106,7 @@ class UserManagementServiceTest {
     @Test
     void changesEnabledStatusForAnotherUser() {
         UserEntity target = user(USER_ID, PortalRole.ROLE_USER, true);
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(target));
+        when(userRepository.getRequiredById(USER_ID)).thenReturn(target);
         when(userRepository.save(target)).thenReturn(target);
 
         UserView result = service.setEnabled(USER_ID, false, ADMIN_ID);
@@ -119,23 +119,23 @@ class UserManagementServiceTest {
     @Test
     void preventsAdministratorFromDisablingTheirOwnAccount() {
         assertThatThrownBy(() -> service.setEnabled(ADMIN_ID, false, ADMIN_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.ADMIN_SELF_DISABLE_FORBIDDEN.code());
 
-        verify(userRepository, never()).findById(ADMIN_ID);
+        verify(userRepository, never()).getRequiredById(ADMIN_ID);
         verify(userRepository, never()).save(any(UserEntity.class));
     }
 
     @Test
     void reportsMissingTargetWhenChangingEnabledStatus() {
         long missingId = Instancio.create(Long.class);
-        when(userRepository.findById(missingId)).thenReturn(Optional.empty());
+        when(userRepository.getRequiredById(missingId))
+                .thenThrow(new ResourceNotFoundException("User not found"));
 
         assertThatThrownBy(() -> service.setEnabled(missingId, true, ADMIN_ID))
-                .isInstanceOf(ResponseStatusException.class)
-                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
-                .isEqualTo(HttpStatus.NOT_FOUND);
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("User not found");
     }
 
     private static UserEntity user(long id, PortalRole role, boolean enabled) {

@@ -1,10 +1,8 @@
 package rv.trading.strategy.portal.service;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.dto.request.IndicatorParameterRequest;
@@ -34,7 +32,7 @@ public class IndicatorParameterService {
     }
 
     public IndicatorParameterView get(long id) {
-        return mapper.toView(repository.findById(id).orElseThrow(IndicatorParameterService::notFound));
+        return mapper.toView(repository.getRequiredById(id));
     }
 
     @Transactional
@@ -46,7 +44,7 @@ public class IndicatorParameterService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public IndicatorParameterView update(long id, IndicatorParameterRequest request) {
-        IndicatorParameterEntity entity = repository.findById(id).orElseThrow(IndicatorParameterService::notFound);
+        IndicatorParameterEntity entity = repository.getRequiredById(id);
         mapper.updateEntity(request, entity);
         return mapper.toView(repository.save(entity));
     }
@@ -54,10 +52,6 @@ public class IndicatorParameterService {
     @Transactional
     @PreAuthorize("hasAuthority(T(rv.trading.strategy.portal.security.PortalSecurityAuthorities).ROLE_ADMIN)")
     public void delete(long id) {
-        repository.delete(repository.findById(id).orElseThrow(IndicatorParameterService::notFound));
-    }
-
-    private static ResponseStatusException notFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Indicator parameter not found");
+        repository.delete(repository.getRequiredById(id));
     }
 }

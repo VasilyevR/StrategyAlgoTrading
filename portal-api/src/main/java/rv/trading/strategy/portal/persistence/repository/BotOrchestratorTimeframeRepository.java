@@ -1,12 +1,16 @@
 package rv.trading.strategy.portal.persistence.repository;
 
-import org.springframework.data.jpa.repository.JpaRepository;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 
 import java.util.Collection;
 import java.util.List;
 
-public interface BotOrchestratorTimeframeRepository extends JpaRepository<BotOrchestratorTimeframeEntity, Long> {
+public interface BotOrchestratorTimeframeRepository extends PortalRepository<BotOrchestratorTimeframeEntity, Long> {
+
+    @Override
+    default String resourceName() {
+        return "Orchestrator timeframe";
+    }
 
     List<BotOrchestratorTimeframeEntity> findByRuleId(Long ruleId);
 
