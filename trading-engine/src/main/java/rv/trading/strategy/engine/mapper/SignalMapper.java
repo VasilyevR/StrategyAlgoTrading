@@ -1,19 +1,19 @@
-package rv.trading.strategy.engine.service.mapper;
+package rv.trading.strategy.engine.mapper;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.MappingConstants;
 import org.mapstruct.ReportingPolicy;
 import org.springframework.data.domain.Page;
-import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
-import rv.trading.strategy.engine.persistence.entity.OrderEntity;
+import rv.trading.strategy.contracts.dto.internal.SignalView;
+import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.ERROR)
-public interface OrderMapper {
+public interface SignalMapper {
 
-    OrderView toView(OrderEntity order);
+    SignalView toView(SignalEntity signal);
 
-    default PageResponse<OrderView> toPageResponse(Page<OrderEntity> page) {
+    default PageResponse<SignalView> toPageResponse(Page<SignalEntity> page) {
         return new PageResponse<>(
                 page.getContent().stream().map(this::toView).toList(),
                 page.getNumber(),

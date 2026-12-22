@@ -135,13 +135,7 @@ public class StrategyService {
         boolean copyAllowed = isPublic(template) || strategyShareRepository
                 .findByStrategyIdAndUserId(templateId, userId).map(StrategyShareEntity::isAllowCopy).orElse(false);
         BusinessValidationChain.validate(copyAllowed, new StrategyCopyAllowedConstraint());
-        StrategyEntity clone = new StrategyEntity();
-        clone.setUserId(userId);
-        clone.setName(name);
-        clone.setDescription(template.getDescription());
-        clone.setExitMode(template.getExitMode());
-        clone.setCreatedAt(Instant.now());
-        clone.setUpdatedAt(clone.getCreatedAt());
+        StrategyEntity clone = mapper.toCloneEntity(userId, name, template, Instant.now());
         clone = strategyRepository.save(clone);
         for (StrategyIndicatorEntity source : strategyIndicatorRepository.findByStrategyId(templateId)) {
             strategyIndicatorRepository.save(mapper.copyIndicatorEntity(clone.getId(), source));
@@ -152,14 +146,12 @@ public class StrategyService {
     public void share(long ownerId, long strategyId, long recipientId, boolean allowCopy) {
         findOwned(ownerId, strategyId);
         StrategyShareEntity share = strategyShareRepository.findByStrategyIdAndUserId(strategyId, recipientId)
-                .orElseGet(StrategyShareEntity::new);
-        share.setStrategyId(strategyId);
-        share.setUserId(recipientId);
-        share.setAllowCopy(allowCopy);
-        share.setGrantedBy(ownerId);
-        if (share.getCreatedAt() == null) {
-            share.setCreatedAt(Instant.now());
-        }
+                .map(existing -> {
+                    existing.setAllowCopy(allowCopy);
+                    existing.setGrantedBy(ownerId);
+                    return existing;
+                })
+                .orElseGet(() -> mapper.toShareEntity(strategyId, recipientId, allowCopy, ownerId, Instant.now()));
         strategyShareRepository.save(share);
     }
 

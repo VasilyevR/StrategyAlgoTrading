@@ -4,6 +4,7 @@ import org.instancio.Instancio;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -13,6 +14,7 @@ import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.dto.view.UserView;
 import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.exception.UserLoginAlreadyExistsException;
+import rv.trading.strategy.portal.mapper.UserMapper;
 import rv.trading.strategy.portal.persistence.entity.UserEntity;
 import rv.trading.strategy.portal.persistence.repository.UserRepository;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
@@ -44,7 +46,8 @@ class UserManagementServiceTest {
     @BeforeEach
     void setUp() {
         UserManagementValidator validator = new UserManagementValidator(userRepository);
-        service = new UserManagementService(userRepository, passwordEncoder, validator);
+        service = new UserManagementService(userRepository, passwordEncoder, validator,
+                Mappers.getMapper(UserMapper.class));
     }
 
     @Test

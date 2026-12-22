@@ -1,4 +1,4 @@
-package rv.trading.strategy.collector.persistence.mapper;
+package rv.trading.strategy.collector.mapper;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;

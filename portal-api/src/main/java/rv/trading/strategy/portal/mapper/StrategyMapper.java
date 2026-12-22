@@ -4,16 +4,20 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
 import org.mapstruct.MappingTarget;
+import org.mapstruct.Named;
 import org.mapstruct.ReportingPolicy;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.ExitMode;
+import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.portal.dto.request.StrategyRequest;
 import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyShareEntity;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -46,6 +50,23 @@ public interface StrategyMapper {
     void updateEntity(StrategyRequest request, @MappingTarget StrategyEntity entity);
 
     @Mapping(target = "id", ignore = true)
+    @Mapping(target = "userId", source = "userId")
+    @Mapping(target = "name", source = "name")
+    @Mapping(target = "description", source = "template.description")
+    @Mapping(target = "exitMode", source = "template.exitMode")
+    @Mapping(target = "createdAt", source = "now")
+    @Mapping(target = "updatedAt", source = "now")
+    StrategyEntity toCloneEntity(long userId, String name, StrategyEntity template, Instant now);
+
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "strategyId", source = "strategyId")
+    @Mapping(target = "userId", source = "userId")
+    @Mapping(target = "allowCopy", source = "allowCopy")
+    @Mapping(target = "grantedBy", source = "grantedBy")
+    @Mapping(target = "createdAt", source = "now")
+    StrategyShareEntity toShareEntity(long strategyId, long userId, boolean allowCopy, long grantedBy, Instant now);
+
+    @Mapping(target = "id", ignore = true)
     @Mapping(target = "strategyId", source = "strategyId")
     StrategyIndicatorEntity toIndicatorEntity(long strategyId, StrategyRequest.IndicatorRequest definition);
 
@@ -54,7 +75,7 @@ public interface StrategyMapper {
     StrategyIndicatorEntity copyIndicatorEntity(long strategyId, StrategyIndicatorEntity source);
 
     @Mapping(target = "indicatorId", source = "entity.indicatorId")
-    @Mapping(target = "indicatorCode", expression = "java(indicator.getCode().name())")
+    @Mapping(target = "indicatorCode", source = "indicator.code", qualifiedByName = "toIndicatorCodeName")
     @Mapping(target = "alias", source = "entity.alias")
     @Mapping(target = "role", source = "entity.role")
     @Mapping(target = "conditionGroup", source = "entity.conditionGroup")
@@ -73,4 +94,9 @@ public interface StrategyMapper {
 
     StrategyRequest toStrategyRequest(String name, String description, ExitMode exitMode,
                                       List<StrategyRequest.IndicatorRequest> indicators);
+
+    @Named("toIndicatorCodeName")
+    default String toIndicatorCodeName(IndicatorCode indicatorCode) {
+        return indicatorCode == null ? null : indicatorCode.name();
+    }
 }

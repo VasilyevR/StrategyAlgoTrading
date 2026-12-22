@@ -5,7 +5,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
-import rv.trading.strategy.contracts.enums.BrokerClientStatus;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
@@ -45,12 +44,11 @@ public class BrokerClientService {
     }
 
     public BrokerClientView create(long userId, BrokerClientRequest request) {
-        BrokerClientEntity entity = mapper.toEntity(request);
-        entity.setUserId(userId);
-        applyResolvedAndEncryptedFields(entity, request);
-        entity.setStatus(BrokerClientStatus.ACTIVE);
-        entity.setCreatedAt(Instant.now());
-        entity.setUpdatedAt(entity.getCreatedAt());
+        long brokerId = resolveBrokerId(request.brokerCode());
+        String encryptedApiKey = AesGcmCipher.encrypt(request.apiKey(), masterEncryptionKey);
+        String encryptedApiSecret = AesGcmCipher.encrypt(request.apiSecret(), masterEncryptionKey);
+        BrokerClientEntity entity = mapper.toEntity(
+                userId, brokerId, request, encryptedApiKey, encryptedApiSecret, Instant.now());
         return toView(brokerClientRepository.save(entity));
     }
 
@@ -70,8 +68,7 @@ public class BrokerClientService {
     public EncryptedBrokerCredentialsView encryptedCredentials(long id) {
         BrokerClientEntity entity = brokerClientRepository.getRequiredById(id);
         BrokerCode code = brokerRepository.getRequiredById(entity.getBrokerId()).getCode();
-        return new EncryptedBrokerCredentialsView(entity.getId(), code, entity.getEncryptedApiKey(),
-                entity.getEncryptedApiSecret(), entity.isPaper(), entity.getExternalAccountId());
+        return mapper.toEncryptedCredentials(entity, code);
     }
 
     @Transactional(readOnly = true)
@@ -81,10 +78,15 @@ public class BrokerClientService {
     }
 
     private void applyResolvedAndEncryptedFields(BrokerClientEntity entity, BrokerClientRequest request) {
-        entity.setBrokerId(brokerRepository.findByCode(request.brokerCode()).orElseThrow(
-                () -> new ResourceNotFoundException("Broker not found")).getId());
+        entity.setBrokerId(resolveBrokerId(request.brokerCode()));
         entity.setEncryptedApiKey(AesGcmCipher.encrypt(request.apiKey(), masterEncryptionKey));
         entity.setEncryptedApiSecret(AesGcmCipher.encrypt(request.apiSecret(), masterEncryptionKey));
+    }
+
+    private long resolveBrokerId(BrokerCode brokerCode) {
+        return brokerRepository.findByCode(brokerCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Broker not found"))
+                .getId();
     }
 
     private BrokerClientView toView(BrokerClientEntity entity) {

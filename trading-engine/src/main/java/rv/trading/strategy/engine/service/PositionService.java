@@ -6,7 +6,7 @@ import rv.trading.strategy.contracts.dto.internal.PositionView;
 import rv.trading.strategy.contracts.enums.PositionStatus;
 import rv.trading.strategy.engine.persistence.repository.PositionRepository;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.PositionMapper;
+import rv.trading.strategy.engine.mapper.PositionMapper;
 
 import java.util.Collection;
 import java.util.List;

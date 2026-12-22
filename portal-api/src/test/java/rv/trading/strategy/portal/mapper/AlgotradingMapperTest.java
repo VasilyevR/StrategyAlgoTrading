@@ -5,8 +5,13 @@ import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
+import rv.trading.strategy.contracts.enums.InstrumentMarketType;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
@@ -55,6 +60,21 @@ class AlgotradingMapperTest {
     }
 
     @Test
+    void updateParametersDefaultsNullLeverageToOne() {
+        AlgotradingEntity entity = Instancio.of(AlgotradingEntity.class)
+                .set(Select.field(AlgotradingEntity.class, "leverage"), 5)
+                .create();
+        AlgotradingParametersRequest request = Instancio.of(AlgotradingParametersRequest.class)
+                .set(Select.field(AlgotradingParametersRequest.class, "leverage"), null)
+                .create();
+
+        mapper.updateParameters(request, entity);
+
+        assertThat(entity.getLeverage()).isEqualTo(1);
+        assertThat(entity.getOrderVolume()).isEqualByComparingTo(request.orderVolume());
+    }
+
+    @Test
     void mapsInstrumentPairOrderLimitsIntoRuntimeConfig() {
         BigDecimal minOrderQty = new BigDecimal("0.03");
         BigDecimal maxOrderQty = new BigDecimal("30.00");
@@ -72,5 +92,22 @@ class AlgotradingMapperTest {
         assertThat(config.minOrderQty()).isEqualByComparingTo(minOrderQty);
         assertThat(config.maxOrderQty()).isEqualByComparingTo(maxOrderQty);
         assertThat(config.minNotionalValue()).isEqualByComparingTo(minNotionalValue);
+    }
+
+    @Test
+    void mapsMarketSubscriptionFromPairBrokerAndTimeframes() {
+        InstrumentPairEntity pair = Instancio.of(InstrumentPairEntity.class)
+                .set(Select.field(InstrumentPairEntity.class, "marketType"), InstrumentMarketType.LINEAR_PERPETUAL)
+                .create();
+        BrokerEntity broker = Instancio.create(BrokerEntity.class);
+        List<TimeframeCode> timeframes = List.of(TimeframeCode.M1, TimeframeCode.H1);
+
+        MarketSubscription subscription = mapper.toMarketSubscription(pair, broker, timeframes);
+
+        assertThat(subscription.instrumentPairId()).isEqualTo(pair.getId());
+        assertThat(subscription.brokerCode()).isEqualTo(broker.getCode());
+        assertThat(subscription.symbol()).isEqualTo(pair.getSymbol());
+        assertThat(subscription.marketCategory()).isEqualTo(pair.getMarketType().marketCategory());
+        assertThat(subscription.timeframes()).isEqualTo(timeframes);
     }
 }

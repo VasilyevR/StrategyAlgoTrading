@@ -3,24 +3,62 @@ package rv.trading.strategy.portal.mapper;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
+import org.mapstruct.Named;
 import org.mapstruct.ReportingPolicy;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorConditionConfig;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.ERROR)
 public interface BotOrchestratorMapper {
+
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "algotradingId", source = "algotradingId")
+    @Mapping(target = "enabled", source = "enabled")
+    @Mapping(target = "createdAt", source = "now")
+    @Mapping(target = "updatedAt", source = "now")
+    BotOrchestratorRuleEntity toRuleEntity(long algotradingId, boolean enabled, Instant now);
+
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "ruleId", source = "ruleId")
+    @Mapping(target = "timeframeId", source = "timeframeId")
+    BotOrchestratorTimeframeEntity toTimeframeEntity(long ruleId, long timeframeId);
+
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "ruleId", source = "ruleId")
+    @Mapping(target = "leftIndicatorId", source = "request.leftIndicatorId")
+    @Mapping(target = "leftParams", source = "leftParams")
+    @Mapping(target = "leftMetricKey", source = "request.leftMetricKey")
+    @Mapping(target = "operator", source = "request.operator")
+    @Mapping(target = "rightOperandType", source = "request.rightOperandType")
+    @Mapping(target = "rightThreshold", source = "request", qualifiedByName = "resolveRightThreshold")
+    @Mapping(target = "rightIndicatorId", source = "request", qualifiedByName = "resolveRightIndicatorId")
+    @Mapping(target = "rightParams", source = "rightParams")
+    @Mapping(target = "rightMetricKey", source = "request", qualifiedByName = "resolveRightMetricKey")
+    @Mapping(target = "sortOrder", source = "sortOrder")
+    @Mapping(target = "conditionGroup", source = "request", qualifiedByName = "resolveConditionGroup")
+    BotOrchestratorConditionEntity toConditionEntity(long ruleId,
+                                                     BotOrchestratorConditionRequest request,
+                                                     Map<String, Object> leftParams,
+                                                     Map<String, Object> rightParams,
+                                                     int sortOrder);
 
     @Mapping(target = "leftIndicatorCode", source = "leftIndicator.code")
     @Mapping(target = "leftParams", source = "entity.leftParams")
@@ -28,7 +66,7 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "operator", source = "entity.operator")
     @Mapping(target = "rightOperandType", source = "entity.rightOperandType")
     @Mapping(target = "rightThreshold", source = "entity.rightThreshold")
-    @Mapping(target = "rightIndicatorCode", expression = "java(rightIndicator != null ? rightIndicator.getCode() : null)")
+    @Mapping(target = "rightIndicatorCode", source = "rightIndicator.code")
     @Mapping(target = "rightParams", source = "entity.rightParams")
     @Mapping(target = "rightMetricKey", source = "entity.rightMetricKey")
     @Mapping(target = "conditionGroup", source = "entity.conditionGroup")
@@ -78,4 +116,30 @@ public interface BotOrchestratorMapper {
                                        List<TimeframeCode> timeframes,
                                        List<Long> timeframeIds,
                                        List<BotOrchestratorConditionView> conditions);
+
+    @Named("resolveRightThreshold")
+    default BigDecimal resolveRightThreshold(BotOrchestratorConditionRequest request) {
+        return request != null && request.rightOperandType() == OrchestratorRightOperandType.THRESHOLD
+                ? request.rightThreshold()
+                : null;
+    }
+
+    @Named("resolveRightIndicatorId")
+    default Long resolveRightIndicatorId(BotOrchestratorConditionRequest request) {
+        return request != null && request.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
+                ? request.rightIndicatorId()
+                : null;
+    }
+
+    @Named("resolveRightMetricKey")
+    default String resolveRightMetricKey(BotOrchestratorConditionRequest request) {
+        return request != null && request.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
+                ? request.rightMetricKey()
+                : null;
+    }
+
+    @Named("resolveConditionGroup")
+    default int resolveConditionGroup(BotOrchestratorConditionRequest request) {
+        return request == null || request.conditionGroup() == null ? 1 : request.conditionGroup();
+    }
 }

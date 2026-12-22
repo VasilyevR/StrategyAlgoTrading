@@ -8,7 +8,7 @@ import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.engine.persistence.repository.OrderRepository;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.OrderMapper;
+import rv.trading.strategy.engine.mapper.OrderMapper;
 
 import java.util.List;
 

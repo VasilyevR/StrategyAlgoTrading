@@ -3,7 +3,7 @@ package rv.trading.strategy.collector.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import rv.trading.strategy.collector.persistence.entity.CandleEntity;
-import rv.trading.strategy.collector.persistence.mapper.CandleMapper;
+import rv.trading.strategy.collector.mapper.CandleMapper;
 import rv.trading.strategy.collector.persistence.repository.CandleRepository;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.enums.TimeframeDurations;

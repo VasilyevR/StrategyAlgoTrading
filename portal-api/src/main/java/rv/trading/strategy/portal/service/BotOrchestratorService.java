@@ -263,11 +263,7 @@ public class BotOrchestratorService {
                 loadParametersByIndicator(indicatorsById.keySet());
 
         Instant now = Instant.now();
-        BotOrchestratorRuleEntity rule = new BotOrchestratorRuleEntity();
-        rule.setAlgotradingId(bot.getId());
-        rule.setEnabled(request.enabled());
-        rule.setCreatedAt(now);
-        rule.setUpdatedAt(now);
+        BotOrchestratorRuleEntity rule = mapper.toRuleEntity(bot.getId(), request.enabled(), now);
         BotOrchestratorRuleEntity savedRule = ruleRepository.save(rule);
 
         saveTimeframes(savedRule.getId(), resolvedTimeframes);
@@ -412,10 +408,7 @@ public class BotOrchestratorService {
     private void saveTimeframes(long ruleId, List<TimeframeEntity> timeframes) {
         List<BotOrchestratorTimeframeEntity> entities = new ArrayList<>(timeframes.size());
         for (TimeframeEntity timeframe : timeframes) {
-            BotOrchestratorTimeframeEntity link = new BotOrchestratorTimeframeEntity();
-            link.setRuleId(ruleId);
-            link.setTimeframeId(timeframe.getId());
-            entities.add(link);
+            entities.add(mapper.toTimeframeEntity(ruleId, timeframe.getId()));
         }
         timeframeLinkRepository.saveAll(entities);
     }
@@ -446,26 +439,7 @@ public class BotOrchestratorService {
                 );
             }
 
-            BotOrchestratorConditionEntity entity = new BotOrchestratorConditionEntity();
-            entity.setRuleId(ruleId);
-            entity.setLeftIndicatorId(req.leftIndicatorId());
-            entity.setLeftParams(parsedLeftParams);
-            entity.setLeftMetricKey(req.leftMetricKey());
-            entity.setOperator(req.operator());
-            entity.setRightOperandType(req.rightOperandType());
-            entity.setRightThreshold(req.rightOperandType() == OrchestratorRightOperandType.THRESHOLD
-                    ? req.rightThreshold()
-                    : null);
-            entity.setRightIndicatorId(req.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
-                    ? req.rightIndicatorId()
-                    : null);
-            entity.setRightParams(parsedRightParams);
-            entity.setRightMetricKey(req.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
-                    ? req.rightMetricKey()
-                    : null);
-            entity.setSortOrder(i);
-            entity.setConditionGroup(req.conditionGroup() == null ? 1 : req.conditionGroup());
-            entities.add(entity);
+            entities.add(mapper.toConditionEntity(ruleId, req, parsedLeftParams, parsedRightParams, i));
         }
         return entities;
     }

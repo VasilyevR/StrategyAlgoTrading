@@ -8,7 +8,7 @@ import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.contracts.dto.internal.SignalView;
 import rv.trading.strategy.engine.persistence.repository.SignalRepository;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.SignalMapper;
+import rv.trading.strategy.engine.mapper.SignalMapper;
 
 @Service
 public class SignalService {

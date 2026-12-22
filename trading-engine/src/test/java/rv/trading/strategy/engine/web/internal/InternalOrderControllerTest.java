@@ -14,7 +14,7 @@ import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.engine.TestFixtures;
 import rv.trading.strategy.engine.service.OrderService;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.OrderMapperImpl;
+import rv.trading.strategy.engine.mapper.OrderMapperImpl;
 import rv.trading.strategy.engine.security.InternalTokenAuthFilter;
 import rv.trading.strategy.engine.web.GlobalExceptionHandler;
 

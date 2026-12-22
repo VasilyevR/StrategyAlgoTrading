@@ -1,4 +1,4 @@
-package rv.trading.strategy.engine.service.mapper;
+package rv.trading.strategy.engine.mapper;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.MappingConstants;

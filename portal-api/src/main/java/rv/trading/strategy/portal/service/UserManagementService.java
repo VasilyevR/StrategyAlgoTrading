@@ -8,6 +8,7 @@ import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.portal.dto.view.UserView;
 import rv.trading.strategy.portal.exception.UserLoginAlreadyExistsException;
+import rv.trading.strategy.portal.mapper.UserMapper;
 import rv.trading.strategy.portal.persistence.entity.UserEntity;
 import rv.trading.strategy.portal.persistence.repository.UserRepository;
 import rv.trading.strategy.portal.validation.AdminCannotDisableSelfConstraint;
@@ -25,11 +26,14 @@ public class UserManagementService {
 
     private final UserManagementValidator validator;
 
+    private final UserMapper userMapper;
+
     public UserManagementService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                                 UserManagementValidator validator) {
+                                 UserManagementValidator validator, UserMapper userMapper) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
+        this.userMapper = userMapper;
     }
 
     public UserView createUser(String login, String rawPassword, PortalRole role) {
@@ -37,16 +41,10 @@ public class UserManagementService {
         PortalRole assignedRole = role == null ? PortalRole.ROLE_USER : role;
         Instant now = Instant.now();
 
-        UserEntity user = new UserEntity();
-        user.setLogin(normalizedLogin);
-        user.setPasswordHash(passwordEncoder.encode(rawPassword));
-        user.setRole(assignedRole);
-        user.setEnabled(true);
-        user.setCreatedAt(now);
-        user.setUpdatedAt(now);
+        UserEntity user = userMapper.toEntity(normalizedLogin, passwordEncoder.encode(rawPassword), assignedRole, now);
 
         try {
-            return toView(userRepository.saveAndFlush(user));
+            return userMapper.toView(userRepository.saveAndFlush(user));
         } catch (DataIntegrityViolationException exception) {
             throw new UserLoginAlreadyExistsException(exception);
         }
@@ -55,7 +53,7 @@ public class UserManagementService {
     @Transactional(readOnly = true)
     public List<UserView> listUsers() {
         return userRepository.findAllByOrderByIdAsc().stream()
-                .map(UserManagementService::toView)
+                .map(userMapper::toView)
                 .toList();
     }
 
@@ -66,10 +64,6 @@ public class UserManagementService {
         UserEntity user = userRepository.getRequiredById(targetUserId);
         user.setEnabled(enabled);
         user.setUpdatedAt(Instant.now());
-        return toView(userRepository.save(user));
-    }
-
-    private static UserView toView(UserEntity user) {
-        return new UserView(user.getId(), user.getLogin(), user.getRole(), user.isEnabled());
+        return userMapper.toView(userRepository.save(user));
     }
 }

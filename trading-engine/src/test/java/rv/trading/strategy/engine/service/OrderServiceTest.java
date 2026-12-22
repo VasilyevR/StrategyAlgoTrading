@@ -16,7 +16,7 @@ import rv.trading.strategy.engine.TestFixtures;
 import rv.trading.strategy.engine.persistence.entity.OrderEntity;
 import rv.trading.strategy.engine.persistence.repository.OrderRepository;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.OrderMapperImpl;
+import rv.trading.strategy.engine.mapper.OrderMapperImpl;
 
 import java.util.List;
 import java.util.Optional;

@@ -16,7 +16,7 @@ import rv.trading.strategy.engine.TestFixtures;
 import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 import rv.trading.strategy.engine.persistence.repository.SignalRepository;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.SignalMapperImpl;
+import rv.trading.strategy.engine.mapper.SignalMapperImpl;
 
 import java.util.List;
 import java.util.Optional;

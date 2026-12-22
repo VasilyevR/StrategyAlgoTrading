@@ -14,7 +14,7 @@ import rv.trading.strategy.contracts.dto.internal.SignalView;
 import rv.trading.strategy.engine.TestFixtures;
 import rv.trading.strategy.engine.service.SignalService;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.SignalMapperImpl;
+import rv.trading.strategy.engine.mapper.SignalMapperImpl;
 import rv.trading.strategy.engine.security.InternalTokenAuthFilter;
 import rv.trading.strategy.engine.web.GlobalExceptionHandler;
 

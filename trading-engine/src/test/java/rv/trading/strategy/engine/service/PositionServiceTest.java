@@ -11,7 +11,7 @@ import rv.trading.strategy.engine.TestFixtures;
 import rv.trading.strategy.engine.persistence.entity.PositionEntity;
 import rv.trading.strategy.engine.persistence.repository.PositionRepository;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.PositionMapperImpl;
+import rv.trading.strategy.engine.mapper.PositionMapperImpl;
 
 import java.util.List;
 import java.util.Optional;

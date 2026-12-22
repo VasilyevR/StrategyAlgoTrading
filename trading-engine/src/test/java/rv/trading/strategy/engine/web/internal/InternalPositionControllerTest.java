@@ -13,7 +13,7 @@ import rv.trading.strategy.contracts.dto.internal.PositionView;
 import rv.trading.strategy.engine.TestFixtures;
 import rv.trading.strategy.engine.service.PositionService;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
-import rv.trading.strategy.engine.service.mapper.PositionMapperImpl;
+import rv.trading.strategy.engine.mapper.PositionMapperImpl;
 import rv.trading.strategy.engine.security.InternalTokenAuthFilter;
 import rv.trading.strategy.engine.web.GlobalExceptionHandler;
 

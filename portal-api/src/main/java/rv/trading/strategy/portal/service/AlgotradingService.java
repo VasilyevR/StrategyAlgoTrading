@@ -13,7 +13,6 @@ import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
-import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessConstraint;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
@@ -51,11 +50,12 @@ import rv.trading.strategy.portal.validation.PortalBusinessError;
 import rv.trading.strategy.portal.validation.StrategyExecutableConstraint;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 @Transactional
@@ -309,21 +309,24 @@ public class AlgotradingService {
         Map<Long, List<TimeframeCode>> orchestratedTimeframesByBot =
                 botOrchestratorService.findEnabledTimeframesByBotIds(botIds);
 
-        Map<Long, SubscriptionBuilder> grouped = new LinkedHashMap<>();
+        Map<Long, SubscriptionAccumulator> grouped = new LinkedHashMap<>();
         for (AlgotradingEntity bot : bots) {
             InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(bot.getInstrumentPairId());
             BrokerEntity broker = brokerRepository.findById(pair.getBrokerId())
                     .orElseThrow(() -> new IllegalStateException("Instrument pair references an unknown broker"));
             TimeframeEntity timeframe = timeframeRepository.getRequiredById(bot.getTimeframeId());
-            SubscriptionBuilder builder = grouped.computeIfAbsent(pair.getId(), ignored -> new SubscriptionBuilder(
-                    pair.getId(), broker.getCode(), pair.getSymbol(), pair.getMarketType().marketCategory()));
-            builder.timeframes.add(timeframe.getCode());
+            SubscriptionAccumulator accumulator = grouped.computeIfAbsent(pair.getId(),
+                    ignored -> new SubscriptionAccumulator(pair, broker));
+            accumulator.timeframes.add(timeframe.getCode());
             List<TimeframeCode> orchestrated = orchestratedTimeframesByBot.get(bot.getId());
             if (orchestrated != null && !orchestrated.isEmpty()) {
-                builder.timeframes.addAll(orchestrated);
+                accumulator.timeframes.addAll(orchestrated);
             }
         }
-        return grouped.values().stream().map(SubscriptionBuilder::toSubscription).toList();
+        return grouped.values().stream()
+                .map(accumulator -> algotradingMapper.toMarketSubscription(
+                        accumulator.pair, accumulator.broker, List.copyOf(accumulator.timeframes)))
+                .toList();
     }
 
     private AlgotradingRuntimeConfig runtimeConfig(AlgotradingEntity entity) {
@@ -401,27 +404,16 @@ public class AlgotradingService {
         eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(entity.getId(), command));
     }
 
-    private static final class SubscriptionBuilder {
-        private final long instrumentPairId;
+    private static final class SubscriptionAccumulator {
+        private final InstrumentPairEntity pair;
 
-        private final BrokerCode brokerCode;
+        private final BrokerEntity broker;
 
-        private final String symbol;
+        private final Set<TimeframeCode> timeframes = new LinkedHashSet<>();
 
-        private final String marketCategory;
-
-        private final List<TimeframeCode> timeframes = new ArrayList<>();
-
-        private SubscriptionBuilder(long instrumentPairId, BrokerCode brokerCode, String symbol, String marketCategory) {
-            this.instrumentPairId = instrumentPairId;
-            this.brokerCode = brokerCode;
-            this.symbol = symbol;
-            this.marketCategory = marketCategory;
-        }
-
-        private MarketSubscription toSubscription() {
-            return new MarketSubscription(instrumentPairId, brokerCode, symbol, marketCategory,
-                    timeframes.stream().distinct().toList());
+        private SubscriptionAccumulator(InstrumentPairEntity pair, BrokerEntity broker) {
+            this.pair = pair;
+            this.broker = broker;
         }
     }
 }
