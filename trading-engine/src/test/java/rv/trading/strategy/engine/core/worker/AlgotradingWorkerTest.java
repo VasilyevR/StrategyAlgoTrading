@@ -816,6 +816,79 @@ class AlgotradingWorkerTest {
     }
 
     @Test
+    void onTickReusesDeterministicOpenClientOrderIdOnSameBarRetryAndChangesOnNextBar() {
+        stubSignalPersistence();
+        stubPositionPersistence();
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(config.brokerClientId(), config.instrumentPairId())).thenReturn(false);
+        when(persistence.findOrderByClientOrderId(any())).thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), DirectionBitMask.of(true, false)));
+        when(positionSizer.calculateQuantity(eq(config), any(BarSeries.class), eq(PositionSide.LONG), any()))
+                .thenReturn(QUANTITY);
+        when(broker.placeOrder(any()))
+                .thenThrow(new ResourceAccessException("read timeout"))
+                .thenThrow(new ResourceAccessException("read timeout"))
+                .thenReturn(receipt("open-order", QUANTITY, ENTRY_PRICE, BigDecimal.ZERO));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:00:10Z"), ENTRY_PRICE));
+        worker.onTick(tick(Instant.parse("2025-01-01T10:00:40Z"), ENTRY_PRICE));
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:10Z"), ENTRY_PRICE));
+
+        ArgumentCaptor<PlaceOrderCommand> commandCaptor = ArgumentCaptor.forClass(PlaceOrderCommand.class);
+        verify(broker, times(3)).placeOrder(commandCaptor.capture());
+        List<PlaceOrderCommand> commands = commandCaptor.getAllValues();
+        assertThat(commands.get(0).clientOrderId())
+                .startsWith(AlgotradingWorker.MARKET_CLIENT_ORDER_PREFIX)
+                .hasSize(34)
+                .isEqualTo(commands.get(1).clientOrderId())
+                .isNotEqualTo(commands.get(2).clientOrderId());
+    }
+
+    @Test
+    void onTickSkipsDuplicateCloseWhenDeterministicOrderAlreadyExists() {
+        stubSignalPersistence();
+        PositionEntity openPosition = position(PositionSide.LONG, new BigDecimal("95"));
+        String expectedCloseId = DeterministicClientOrderIds.closeClientOrderId(
+                config.algotradingId(), openPosition.getId(), OrderSide.SELL);
+        OrderEntity existingOrder = Instancio.of(OrderEntity.class)
+                .set(Select.field(OrderEntity.class, "clientOrderId"), expectedCloseId)
+                .set(Select.field(OrderEntity.class, "status"), OrderStatus.OPEN)
+                .create();
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.of(openPosition));
+        when(persistence.findOrderByClientOrderId(expectedCloseId)).thenReturn(Optional.of(existingOrder));
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_CLOSE), DirectionBitMask.of(false, true)));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:00:10Z"), ENTRY_PRICE));
+
+        verify(broker, never()).placeOrder(any());
+    }
+
+    @Test
+    void ensureStopLossSkipsDuplicateWhenDeterministicStopOrderAlreadyExists() {
+        config = config(ExitMode.HYBRID);
+        worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        PositionEntity openPosition = position(PositionSide.LONG, null);
+        String expectedStopId = DeterministicClientOrderIds.stopClientOrderId(
+                config.algotradingId(), openPosition.getId());
+        OrderEntity existingStop = Instancio.of(OrderEntity.class)
+                .set(Select.field(OrderEntity.class, "clientOrderId"), expectedStopId)
+                .set(Select.field(OrderEntity.class, "status"), OrderStatus.OPEN)
+                .create();
+        when(persistence.loadPositionById(openPosition.getId())).thenReturn(Optional.of(openPosition));
+        when(persistence.loadStopOrder(openPosition.getId())).thenReturn(Optional.empty());
+        when(persistence.findOrderByClientOrderId(expectedStopId)).thenReturn(Optional.of(existingStop));
+
+        worker.ensureStopLossForPosition(openPosition.getId());
+
+        verify(broker, never()).placeOrder(any());
+    }
+
+    @Test
     void warmUpTranslatesPortfolioMarginBrokerExceptionToDomainError() {
         AlgotradingRuntimeConfig leveragedConfig = Instancio.of(AlgotradingRuntimeConfig.class)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "algotradingId"), config.algotradingId())

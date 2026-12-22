@@ -113,6 +113,14 @@ public class WorkerPersistenceService {
                 positionId, OrderType.STOP, ACTIVE_ORDER_STATUSES);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<OrderEntity> findOrderByClientOrderId(String clientOrderId) {
+        if (clientOrderId == null || clientOrderId.isBlank()) {
+            return Optional.empty();
+        }
+        return orderRepository.findByClientOrderId(clientOrderId);
+    }
+
     public static Optional<OrderSide> directionFor(SignalType signalType) {
         if (signalType == SignalType.BUY_OPEN || signalType == SignalType.SELL_CLOSE) {
             return Optional.of(OrderSide.BUY);

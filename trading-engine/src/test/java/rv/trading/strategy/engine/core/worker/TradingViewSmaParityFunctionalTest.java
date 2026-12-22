@@ -15,11 +15,9 @@ import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.contracts.enums.OrderSide;
 import rv.trading.strategy.contracts.enums.OrderStatus;
-import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.PositionStatus;
 import rv.trading.strategy.contracts.enums.SignalStatus;
-import rv.trading.strategy.contracts.enums.SignalType;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.event.CandleEvent;
@@ -352,6 +350,16 @@ class TradingViewSmaParityFunctionalTest {
         @Override
         public Optional<OrderEntity> loadStopOrder(Long positionId) {
             return Optional.empty();
+        }
+
+        @Override
+        public Optional<OrderEntity> findOrderByClientOrderId(String clientOrderId) {
+            if (clientOrderId == null || clientOrderId.isBlank()) {
+                return Optional.empty();
+            }
+            return orders.stream()
+                    .filter(order -> clientOrderId.equals(order.getClientOrderId()))
+                    .findFirst();
         }
 
         public List<SignalEntity> getSignals() {

@@ -10,6 +10,7 @@ public final class BybitProtocolConstants {
     public static final String CATEGORY_PARAM = "category";
     public static final String SYMBOL_PARAM = "symbol";
     public static final String ORDER_ID_PARAM = "orderId";
+    public static final String ORDER_LINK_ID_PARAM = "orderLinkId";
     public static final String ACCOUNT_TYPE_PARAM = "accountType";
 
     public static final String SIDE_KEY = "side";

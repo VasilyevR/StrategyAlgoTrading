@@ -10,6 +10,7 @@ import rv.trading.strategy.contracts.enums.PositionStatus;
 import rv.trading.strategy.contracts.enums.SignalStatus;
 import rv.trading.strategy.contracts.enums.SignalType;
 import rv.trading.strategy.contracts.enums.TimeInForce;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
 import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
 import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
@@ -49,26 +50,46 @@ class WorkerOrderExecutor {
     }
 
     void executeAction(SignalType action, BigDecimal triggerPrice, SignalEntity signal) {
+        executeAction(action, triggerPrice, signal, null);
+    }
+
+    void executeAction(SignalType action, BigDecimal triggerPrice, SignalEntity signal, Instant barBeginTime) {
         if (action == SignalType.BUY_CLOSE || action == SignalType.SELL_CLOSE) {
             executeClose(action, triggerPrice, signal);
         } else {
-            executeOpen(action, triggerPrice, signal);
+            executeOpen(action, triggerPrice, signal, barBeginTime);
         }
     }
 
     void executeOpen(SignalType action, BigDecimal triggerPrice, SignalEntity signal) {
+        executeOpen(action, triggerPrice, signal, null);
+    }
+
+    void executeOpen(SignalType action, BigDecimal triggerPrice, SignalEntity signal, Instant barBeginTime) {
         if (persistenceService.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()).isPresent()
                 || persistenceService.hasActiveOrders(config.brokerClientId(), config.instrumentPairId())) {
             persistenceService.updateSignalStatus(signal, SignalStatus.IGNORED, null);
             return;
         }
 
+        OrderSide orderSide = action == SignalType.BUY_OPEN ? OrderSide.BUY : OrderSide.SELL;
+        TimeframeCode timeframeCode = signal.getTimeframeCode() != null
+                ? signal.getTimeframeCode()
+                : config.timeframeCode();
+        String clientOrderId = DeterministicClientOrderIds.openClientOrderId(
+                config.algotradingId(), timeframeCode, barBeginTime, orderSide);
+        if (persistenceService.findOrderByClientOrderId(clientOrderId).isPresent()) {
+            log.info("Skipping duplicate open order for existing clientOrderId={}, algotradingId={}, signalId={}",
+                    clientOrderId, config.algotradingId(), signal.getId());
+            persistenceService.updateSignalStatus(signal, SignalStatus.IGNORED, null);
+            return;
+        }
+
         PositionSide positionSide = action == SignalType.BUY_OPEN ? PositionSide.LONG : PositionSide.SHORT;
         BigDecimal quantity = positionSizer.calculateQuantity(config, activeBufferSupplier.get().series(), positionSide, triggerPrice);
-        OrderSide orderSide = action == SignalType.BUY_OPEN ? OrderSide.BUY : OrderSide.SELL;
         PlaceOrderCommand command = new PlaceOrderCommand(
                 config.brokerClientId(), config.instrumentPairId(), config.symbol(),
-                AlgotradingWorker.uniqueClientOrderId(AlgotradingWorker.MARKET_CLIENT_ORDER_PREFIX),
+                clientOrderId,
                 orderSide, OrderType.MARKET, TimeInForce.GTC, quantity, null, null, false);
         OrderExecutionReceipt receipt = brokerExecutionPort.placeOrder(command);
 
@@ -122,6 +143,21 @@ class WorkerOrderExecutor {
             return;
         }
 
+        OrderSide orderSide = action == SignalType.BUY_CLOSE ? OrderSide.SELL : OrderSide.BUY;
+        String clientOrderId = DeterministicClientOrderIds.closeClientOrderId(
+                config.algotradingId(), position.getId(), orderSide);
+        Optional<OrderEntity> existingCloseOrder = persistenceService.findOrderByClientOrderId(clientOrderId);
+        if (existingCloseOrder.isPresent()) {
+            log.info("Skipping duplicate close order for existing clientOrderId={}, algotradingId={}, positionId={}, signalId={}",
+                    clientOrderId, config.algotradingId(), position.getId(), signal.getId());
+            if (WorkerPersistenceService.ACTIVE_ORDER_STATUSES.contains(existingCloseOrder.get().getStatus())) {
+                markSignalDetected(signal);
+            } else {
+                persistenceService.updateSignalStatus(signal, SignalStatus.IGNORED, null);
+            }
+            return;
+        }
+
         WorkerStopLossManager.StopReconciliation reconciliation =
                 stopLossManager.reconcileOrCancelActiveStop(position, triggerPrice);
         if (reconciliation == WorkerStopLossManager.StopReconciliation.CLOSED_BY_STOP) {
@@ -132,10 +168,9 @@ class WorkerOrderExecutor {
             return;
         }
 
-        OrderSide orderSide = action == SignalType.BUY_CLOSE ? OrderSide.SELL : OrderSide.BUY;
         PlaceOrderCommand command = new PlaceOrderCommand(
                 config.brokerClientId(), config.instrumentPairId(), config.symbol(),
-                AlgotradingWorker.uniqueClientOrderId(AlgotradingWorker.MARKET_CLIENT_ORDER_PREFIX),
+                clientOrderId,
                 orderSide, OrderType.MARKET, TimeInForce.GTC, position.getQuantity(), null, null, true);
         OrderExecutionReceipt receipt = brokerExecutionPort.placeOrder(command);
 

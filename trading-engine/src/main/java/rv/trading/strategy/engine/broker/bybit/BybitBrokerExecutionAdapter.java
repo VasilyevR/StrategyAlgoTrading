@@ -3,6 +3,8 @@ package rv.trading.strategy.engine.broker.bybit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.OrderStatus;
@@ -27,6 +29,7 @@ import java.util.Optional;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.LINEAR;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.UNIFIED;
 import static rv.trading.strategy.engine.broker.bybit.BybitApiValues.USDT;
+import static rv.trading.strategy.engine.broker.bybit.BybitErrorCodes.DUPLICATE_ORDER_LINK_ID_RET_CODE;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorCodes.INSUFFICIENT_FUNDS_RET_CODES;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorCodes.LEVERAGE_NOT_MODIFIED_RET_CODE;
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorCodes.PORTFOLIO_MARGIN_LEVERAGE_RET_CODE;
@@ -123,11 +126,33 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
                                             PlaceOrderCommand command) {
         String category = payloadMapper.category(credentials);
         ObjectNode body = payloadMapper.placeOrderPayload(command, category);
-        JsonNode response = httpClient.post(credentials, BybitV5Endpoint.CREATE_ORDER, payloadMapper.serialize(body));
+        JsonNode response;
+        try {
+            response = httpClient.post(credentials, BybitV5Endpoint.CREATE_ORDER, payloadMapper.serialize(body));
+        } catch (ResourceAccessException | HttpServerErrorException exception) {
+            log.warn("Transient I/O error placing Bybit order, attempting reconciliation by orderLinkId={}",
+                    command.clientOrderId());
+            OrderExecutionReceipt reconciled = tryReconcileByOrderLinkId(credentials, category, command);
+            if (reconciled != null) {
+                log.info("Reconciled timed-out Bybit order: orderLinkId={}, orderId={}, status={}",
+                        command.clientOrderId(), reconciled.exchangeOrderId(), reconciled.status());
+                return reconciled;
+            }
+            throw exception;
+        }
         if (response == null) {
             return responseHandler.rejected(EMPTY_BYBIT_RESPONSE, false);
         }
         int responseCode = response.path(RET_CODE_KEY).asInt(-1);
+        if (responseCode == DUPLICATE_ORDER_LINK_ID_RET_CODE) {
+            OrderExecutionReceipt reconciled = tryReconcileByOrderLinkId(credentials, category, command);
+            if (reconciled != null) {
+                log.info("Reconciled duplicate Bybit orderLinkId={} to existing orderId={}, status={}",
+                        command.clientOrderId(), reconciled.exchangeOrderId(), reconciled.status());
+                return reconciled;
+            }
+            return responseHandler.rejected(response.path(RET_MSG_KEY).asString(), false);
+        }
         if (responseCode != 0) {
             return responseHandler.rejected(response.path(RET_MSG_KEY).asString(),
                     INSUFFICIENT_FUNDS_RET_CODES.contains(responseCode));
@@ -211,6 +236,35 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
                 payloadMapper.decimal(row.path(CUM_EXEC_QTY_KEY)),
                 payloadMapper.decimal(row.path(BybitProtocolConstants.AVG_PRICE_KEY)),
                 payloadMapper.decimal(row.path(CUM_EXEC_FEE_KEY)), USDT, rejectionReason));
+    }
+
+    private OrderExecutionReceipt tryReconcileByOrderLinkId(DecryptedBrokerCredentials credentials,
+                                                            String category,
+                                                            PlaceOrderCommand command) {
+        if (command.clientOrderId() == null || command.clientOrderId().isBlank()) {
+            return null;
+        }
+        JsonNode row;
+        try {
+            row = executedOrderLookup.findByOrderLinkId(
+                    credentials, category, command.symbol(), command.clientOrderId());
+        } catch (RuntimeException lookupException) {
+            log.warn("Failed to reconcile Bybit order by orderLinkId={}: {}",
+                    command.clientOrderId(), lookupException.getMessage());
+            return null;
+        }
+        if (row == null) {
+            return null;
+        }
+        String orderId = row.path(ORDER_ID_KEY).asString();
+        if (orderId == null || orderId.isBlank()) {
+            return null;
+        }
+        OrderExecutionReceipt receipt = receiptFromExecutedOrder(orderId, row);
+        if (command.orderType() == OrderType.MARKET && !isTerminal(receipt.status())) {
+            return receiptForMarketOrder(credentials, category, command.symbol(), orderId);
+        }
+        return receipt;
     }
 
     private OrderExecutionReceipt receiptForMarketOrder(DecryptedBrokerCredentials credentials,

@@ -11,6 +11,7 @@ import tools.jackson.databind.JsonNode;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.QUESTION_MARK;
@@ -18,8 +19,8 @@ import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.X_B
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.X_BAPI_RECV_WINDOW;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.X_BAPI_SIGN;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.X_BAPI_TIMESTAMP;
-import static rv.trading.strategy.engine.broker.bybit.BybitRequestSettings.CONNECT_TIMEOUT;
-import static rv.trading.strategy.engine.broker.bybit.BybitRequestSettings.READ_TIMEOUT;
+import static rv.trading.strategy.engine.broker.bybit.BybitRequestSettings.DEFAULT_CONNECT_TIMEOUT_MILLIS;
+import static rv.trading.strategy.engine.broker.bybit.BybitRequestSettings.DEFAULT_READ_TIMEOUT_MILLIS;
 
 final class BybitSignedHttpClient {
 
@@ -31,7 +32,7 @@ final class BybitSignedHttpClient {
     BybitSignedHttpClient(TradingEngineProperties properties, BybitResponseHandler responseHandler) {
         this.properties = properties;
         this.responseHandler = responseHandler;
-        JdkClientHttpRequestFactory requestFactory = createRequestFactory();
+        JdkClientHttpRequestFactory requestFactory = createRequestFactory(properties);
         liveRestClient = RestClient.builder()
                 .baseUrl(properties.getBybitLiveBaseUrl())
                 .requestFactory(requestFactory)
@@ -96,12 +97,18 @@ final class BybitSignedHttpClient {
         return credentials.paper() ? demoRestClient : liveRestClient;
     }
 
-    private static JdkClientHttpRequestFactory createRequestFactory() {
+    private static JdkClientHttpRequestFactory createRequestFactory(TradingEngineProperties properties) {
+        long connectTimeoutMillis = properties.getBybitConnectTimeoutMillis() > 0
+                ? properties.getBybitConnectTimeoutMillis()
+                : DEFAULT_CONNECT_TIMEOUT_MILLIS;
+        long readTimeoutMillis = properties.getBybitReadTimeoutMillis() > 0
+                ? properties.getBybitReadTimeoutMillis()
+                : DEFAULT_READ_TIMEOUT_MILLIS;
         HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(CONNECT_TIMEOUT)
+                .connectTimeout(Duration.ofMillis(connectTimeoutMillis))
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(READ_TIMEOUT);
+        requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMillis));
         return requestFactory;
     }
 }

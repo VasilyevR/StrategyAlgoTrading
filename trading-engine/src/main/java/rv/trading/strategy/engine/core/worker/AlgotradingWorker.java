@@ -256,7 +256,7 @@ public class AlgotradingWorker {
                         setLeverageWithDomainTranslation(effectiveLeverage());
                         leveragePending = false;
                     }
-                    orderExecutor.executeAction(action, tick.lastPrice(), signal);
+                    orderExecutor.executeAction(action, tick.lastPrice(), signal, currentBarBegin);
                     if (signal.getStatus() == SignalStatus.IGNORED
                             || signal.getStatus() == SignalStatus.FAILED
                             || signal.getStatus() == SignalStatus.DETECTED) {

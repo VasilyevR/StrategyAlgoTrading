@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.ResourceAccessException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.OrderSide;
@@ -380,6 +381,81 @@ class BybitBrokerExecutionAdapterTest {
                 .hasMessageContaining("pm mode cannot set leverage");
     }
 
+    @Test
+    void defaultsTimeoutPropertiesToTenAndFifteenSeconds() {
+        TradingEngineProperties properties = new TradingEngineProperties();
+
+        assertThat(properties.getBybitConnectTimeoutMillis()).isEqualTo(10_000L);
+        assertThat(properties.getBybitReadTimeoutMillis()).isEqualTo(15_000L);
+    }
+
+    @Test
+    void reconcilesDuplicateOrderLinkIdByQueryingOrderLinkId() {
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path()))
+                .willReturn(jsonResponse(exchangeResponse(
+                        BybitErrorCodes.DUPLICATE_ORDER_LINK_ID_RET_CODE, "Duplicate orderLinkId"))));
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .withQueryParam(BybitProtocolConstants.CATEGORY_PARAM, equalTo(CATEGORY))
+                .withQueryParam(SYMBOL_KEY, equalTo(SYMBOL))
+                .withQueryParam(BybitProtocolConstants.ORDER_LINK_ID_PARAM, equalTo(CLIENT_MARKET_ORDER_ID))
+                .willReturn(jsonResponse(filledOrderResponseWithId())));
+
+        OrderExecutionReceipt receipt = adapter.placeOrder(credentials(true), marketOrder());
+
+        assertThat(receipt.exchangeOrderId()).isEqualTo(EXCHANGE_ORDER_ID);
+        assertThat(receipt.status()).isEqualTo(OrderStatus.FILLED);
+        assertThat(receipt.filledQuantity()).isEqualByComparingTo(FILLED_QUANTITY);
+        assertThat(receipt.avgFillPrice()).isEqualByComparingTo(FILLED_AVERAGE_PRICE);
+        demoServer.verify(1, postRequestedFor(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path())));
+        demoServer.verify(1, getRequestedFor(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .withQueryParam(BybitProtocolConstants.ORDER_LINK_ID_PARAM, equalTo(CLIENT_MARKET_ORDER_ID)));
+    }
+
+    @Test
+    void reconcilesTimedOutCreateOrderByQueryingOrderLinkId() {
+        BybitBrokerExecutionAdapter shortTimeoutAdapter = shortTimeoutAdapter();
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path()))
+                .willReturn(jsonResponse(orderCreatedResponse()).withFixedDelay(600)));
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .withQueryParam(BybitProtocolConstants.ORDER_LINK_ID_PARAM, equalTo(CLIENT_MARKET_ORDER_ID))
+                .willReturn(jsonResponse(filledOrderResponseWithId())));
+
+        OrderExecutionReceipt receipt = shortTimeoutAdapter.placeOrder(credentials(true), marketOrder());
+
+        assertThat(receipt.exchangeOrderId()).isEqualTo(EXCHANGE_ORDER_ID);
+        assertThat(receipt.status()).isEqualTo(OrderStatus.FILLED);
+        assertThat(receipt.filledQuantity()).isEqualByComparingTo(FILLED_QUANTITY);
+        assertThat(receipt.avgFillPrice()).isEqualByComparingTo(FILLED_AVERAGE_PRICE);
+        demoServer.verify(1, getRequestedFor(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .withQueryParam(BybitProtocolConstants.ORDER_LINK_ID_PARAM, equalTo(CLIENT_MARKET_ORDER_ID)));
+    }
+
+    @Test
+    void rethrowsResourceAccessExceptionWhenTimedOutOrderIsNotFoundOnExchange() {
+        BybitBrokerExecutionAdapter shortTimeoutAdapter = shortTimeoutAdapter();
+        demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path()))
+                .willReturn(jsonResponse(orderCreatedResponse()).withFixedDelay(600)));
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.REALTIME_ORDER.path()))
+                .withQueryParam(BybitProtocolConstants.ORDER_LINK_ID_PARAM, equalTo(CLIENT_MARKET_ORDER_ID))
+                .willReturn(jsonResponse(emptyOrderListResponse())));
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.HISTORY_ORDER.path()))
+                .withQueryParam(BybitProtocolConstants.ORDER_LINK_ID_PARAM, equalTo(CLIENT_MARKET_ORDER_ID))
+                .willReturn(jsonResponse(emptyOrderListResponse())));
+
+        assertThatThrownBy(() -> shortTimeoutAdapter.placeOrder(credentials(true), marketOrder()))
+                .isInstanceOf(ResourceAccessException.class);
+    }
+
+    private BybitBrokerExecutionAdapter shortTimeoutAdapter() {
+        TradingEngineProperties properties = new TradingEngineProperties();
+        properties.setBybitLiveBaseUrl(liveServer.baseUrl());
+        properties.setBybitDemoBaseUrl(demoServer.baseUrl());
+        properties.setBybitRecvWindowMillis(RECV_WINDOW_MILLIS);
+        properties.setBybitConnectTimeoutMillis(500L);
+        properties.setBybitReadTimeoutMillis(200L);
+        return new BybitBrokerExecutionAdapter(properties, JSON_MAPPER, runtimeConfigPort(), 0);
+    }
+
     private static void assertSignature(LoggedRequest request, String payload) {
         String timestamp = request.getHeader(BybitProtocolConstants.X_BAPI_TIMESTAMP);
         assertThat(request.getHeader(BybitProtocolConstants.X_BAPI_API_KEY)).isEqualTo(API_KEY);
@@ -437,6 +513,24 @@ class BybitBrokerExecutionAdapterTest {
         order.put(CUM_EXEC_FEE_KEY, FILLED_COMMISSION);
         ObjectNode response = responseRoot(SUCCESS_CODE);
         response.putObject(RESULT_KEY).putArray(BybitProtocolConstants.LIST_KEY).add(order);
+        return response;
+    }
+
+    private static JsonNode filledOrderResponseWithId() {
+        ObjectNode order = JSON_MAPPER.createObjectNode();
+        order.put(ORDER_ID_KEY, EXCHANGE_ORDER_ID);
+        order.put(ORDER_STATUS_KEY, FILLED_STATUS);
+        order.put(CUM_EXEC_QTY_KEY, FILLED_QUANTITY);
+        order.put(AVG_PRICE_KEY, FILLED_AVERAGE_PRICE);
+        order.put(CUM_EXEC_FEE_KEY, FILLED_COMMISSION);
+        ObjectNode response = responseRoot(SUCCESS_CODE);
+        response.putObject(RESULT_KEY).putArray(BybitProtocolConstants.LIST_KEY).add(order);
+        return response;
+    }
+
+    private static JsonNode emptyOrderListResponse() {
+        ObjectNode response = responseRoot(SUCCESS_CODE);
+        response.putObject(RESULT_KEY).putArray(BybitProtocolConstants.LIST_KEY);
         return response;
     }
 

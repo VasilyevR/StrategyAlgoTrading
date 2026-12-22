@@ -57,4 +57,6 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
             OrderType orderType,
             Collection<OrderStatus> statuses
     );
+
+    Optional<OrderEntity> findByClientOrderId(String clientOrderId);
 }

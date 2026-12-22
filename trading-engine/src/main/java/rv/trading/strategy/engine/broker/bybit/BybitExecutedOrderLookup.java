@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.CATEGORY_PARAM;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ORDER_ID_PARAM;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ORDER_LINK_ID_PARAM;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.QUERY_EQUALS;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.QUERY_SEPARATOR;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.SYMBOL_PARAM;
@@ -20,9 +21,24 @@ final class BybitExecutedOrderLookup {
     }
 
     JsonNode find(DecryptedBrokerCredentials credentials, String category, String symbol, String orderId) {
+        return findByQueryParam(credentials, category, symbol, ORDER_ID_PARAM, orderId);
+    }
+
+    JsonNode findByOrderLinkId(DecryptedBrokerCredentials credentials,
+                               String category,
+                               String symbol,
+                               String orderLinkId) {
+        return findByQueryParam(credentials, category, symbol, ORDER_LINK_ID_PARAM, orderLinkId);
+    }
+
+    private JsonNode findByQueryParam(DecryptedBrokerCredentials credentials,
+                                      String category,
+                                      String symbol,
+                                      String paramName,
+                                      String paramValue) {
         String queryString = CATEGORY_PARAM + QUERY_EQUALS + category + QUERY_SEPARATOR
                 + SYMBOL_PARAM + QUERY_EQUALS + symbol + QUERY_SEPARATOR
-                + ORDER_ID_PARAM + QUERY_EQUALS + orderId;
+                + paramName + QUERY_EQUALS + paramValue;
         JsonNode realtimeResponse = httpClient.get(credentials, BybitV5Endpoint.REALTIME_ORDER, queryString);
         JsonNode realtimeOrder = responseHandler.firstListRow(realtimeResponse);
         if (realtimeOrder != null) {

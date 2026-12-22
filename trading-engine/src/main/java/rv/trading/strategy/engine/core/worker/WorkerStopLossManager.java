@@ -1,5 +1,6 @@
 package rv.trading.strategy.engine.core.worker;
 
+import lombok.extern.slf4j.Slf4j;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.ExitMode;
@@ -27,6 +28,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Supplier;
 
+@Slf4j
 class WorkerStopLossManager {
 
     enum StopReconciliation {
@@ -71,6 +73,13 @@ class WorkerStopLossManager {
                 || persistenceService.loadStopOrder(positionId).isPresent()) {
             return;
         }
+        String clientOrderId = DeterministicClientOrderIds.stopClientOrderId(
+                config.algotradingId(), position.getId());
+        if (persistenceService.findOrderByClientOrderId(clientOrderId).isPresent()) {
+            log.info("Skipping duplicate stop order for existing clientOrderId={}, algotradingId={}, positionId={}",
+                    clientOrderId, config.algotradingId(), position.getId());
+            return;
+        }
 
         BigDecimal roundedStop = roundStop(calculateTrailingStop(position.getSide()), position.getSide());
         BigDecimal entryPrice = position.getAvgEntryPrice();
@@ -83,7 +92,7 @@ class WorkerStopLossManager {
         persistenceService.savePosition(position);
         PlaceOrderCommand command = new PlaceOrderCommand(
                 config.brokerClientId(), config.instrumentPairId(), config.symbol(),
-                AlgotradingWorker.uniqueClientOrderId(AlgotradingWorker.STOP_CLIENT_ORDER_PREFIX),
+                clientOrderId,
                 position.getSide() == PositionSide.LONG ? OrderSide.SELL : OrderSide.BUY,
                 OrderType.STOP, TimeInForce.GTC, position.getQuantity(), null, roundedStop, true);
         OrderExecutionReceipt receipt = brokerExecutionPort.placeOrder(command);
