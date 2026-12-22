@@ -1,11 +1,6 @@
 package rv.trading.strategy.portal.mapper;
 
-import org.mapstruct.Mapper;
-import org.mapstruct.Mapping;
-import org.mapstruct.MappingConstants;
-import org.mapstruct.MappingTarget;
-import org.mapstruct.Named;
-import org.mapstruct.ReportingPolicy;
+import org.mapstruct.*;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
@@ -54,7 +49,8 @@ public interface AlgotradingMapper {
     @Mapping(target = "instrumentPairId", ignore = true)
     @Mapping(target = "timeframeId", ignore = true)
     @Mapping(target = "directionMode", ignore = true)
-    @Mapping(target = "sizingMode", ignore = true)
+    @Mapping(target = "sizingMode",
+            nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "errorMessage", ignore = true)
     @Mapping(target = "version", ignore = true)

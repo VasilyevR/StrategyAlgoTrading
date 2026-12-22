@@ -54,7 +54,7 @@
                     </select>
                 </div>
                 <div class="col-sm-6 col-lg-3">
-                    <label class="form-label small fw-semibold" for="botOrderVolume">Order volume</label>
+                    <label class="form-label small fw-semibold" data-order-volume-label for="botOrderVolume">Order volume</label>
                     <input id="botOrderVolume" class="form-control num-col" name="orderVolume" type="text"
                            inputmode="decimal" placeholder="0.01" data-order-volume-input required>
                 </div>
@@ -154,41 +154,55 @@
                         <tr th:if="${bot.status != archivedStatus}" class="border-0">
                             <td colspan="11" class="p-0 border-0">
                                 <div class="collapse" th:id="${'editBot-' + bot.id}">
-                                    <form class="p-3 bg-body-tertiary border-bottom row g-2 align-items-end"
+                                    <form class="p-3 bg-body-tertiary border-bottom row g-2 align-items-end text-wrap"
                                           th:action="@{/bots/{id}/parameters(id=${bot.id}, showArchived=${showArchived})}"
                                           method="post"
                                           th:hx-post="@{/bots/{id}/parameters(id=${bot.id}, showArchived=${showArchived})}"
                                           hx-target="#botRows" hx-swap="outerHTML">
-                                        <div class="col-sm-4 col-md-3">
+                                        <div class="col-sm-4 col-md-2">
+                                            <label class="form-label small fw-semibold" th:for="${'editSizingMode-' + bot.id}">Sizing</label>
+                                            <select th:id="${'editSizingMode-' + bot.id}" class="form-select form-select-sm"
+                                                    name="sizingMode" data-sizing-mode-select>
+                                                <option th:each="mode : ${sizingModes}" th:value="${mode}" th:text="${mode}"
+                                                        th:selected="${mode == bot.sizingMode}"></option>
+                                            </select>
+                                        </div>
+                                        <div class="col-sm-4 col-md-2">
                                             <label class="form-label small fw-semibold" th:for="${'editOrderVolume-' + bot.id}"
+                                                   data-order-volume-label
                                                    th:text="${bot.sizingMode.name() == 'RISK_PERCENT'} ? 'Risk %' : 'Order volume'">Order volume</label>
                                             <input th:id="${'editOrderVolume-' + bot.id}" class="form-control form-control-sm num-col"
-                                                   name="orderVolume" type="text" inputmode="decimal"
+                                                   name="orderVolume" type="text" inputmode="decimal" data-order-volume-input
                                                    th:value="${@fmt.qty(bot.orderVolume)}" required>
                                         </div>
-                                        <div class="col-sm-3 col-md-2">
+                                        <div class="col-sm-4 col-md-2">
                                             <label class="form-label small fw-semibold" th:for="${'editLeverage-' + bot.id}">Leverage</label>
                                             <select th:id="${'editLeverage-' + bot.id}" class="form-select form-select-sm num-col" name="leverage">
                                                 <option th:each="lev : ${leverageOptions}" th:value="${lev}" th:text="${lev + 'x'}"
                                                         th:selected="${lev == bot.leverage}"></option>
                                             </select>
                                         </div>
-                                        <div class="col-sm-5 col-md-5">
+                                        <div class="col-sm-8 col-md-4">
                                             <div class="d-flex flex-wrap align-items-center gap-2"
-                                                 th:if="${bot.sizingMode.name() == 'RISK_PERCENT' and botsWithClosedPositions != null and botsWithClosedPositions.contains(bot.id)}">
+                                                 th:if="${botsWithClosedPositions != null and botsWithClosedPositions.contains(bot.id)}"
+                                                 th:classappend="${bot.sizingMode.name() != 'RISK_PERCENT'} ? 'd-none'"
+                                                 data-kelly-container>
                                                 <button type="button" class="btn btn-sm btn-outline-info"
                                                         data-kelly-risk
                                                         th:data-url="@{/bots/{id}/kelly-risk(id=${bot.id})}"
                                                         th:data-target-input="${'editOrderVolume-' + bot.id}"
                                                         th:data-status-target="${'kellyHint-' + bot.id}">Calculate Kelly
                                                 </button>
-                                                <div class="form-text small text-info-emphasis m-0"
+                                                <div class="form-text small text-info-emphasis m-0 text-wrap"
                                                      th:id="${'kellyHint-' + bot.id}"></div>
                                             </div>
-                                            <div class="form-text small m-0"
-                                                 th:unless="${bot.sizingMode.name() == 'RISK_PERCENT' and botsWithClosedPositions != null and botsWithClosedPositions.contains(bot.id)}">Order volume applies to the next entry; leverage changes require the bot to be flat when active.</div>
+                                            <div class="form-text small m-0 text-wrap"
+                                                 th:classappend="${bot.sizingMode.name() == 'RISK_PERCENT' and botsWithClosedPositions != null and botsWithClosedPositions.contains(bot.id)} ? 'd-none'"
+                                                 data-default-params-hint>
+                                                Sizing &amp; volume apply to the next entry; leverage changes require the bot to be flat when active.
+                                            </div>
                                         </div>
-                                        <div class="col-12 col-md-2 d-grid">
+                                        <div class="col-sm-4 col-md-2 d-grid">
                                             <button class="btn btn-sm btn-primary" type="submit">Save</button>
                                         </div>
                                     </form>

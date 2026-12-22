@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.eq;
@@ -98,7 +99,7 @@ class AlgotradingControllerWebTest {
     }
 
     @Test
-    void rendersCalculateKellyButtonOnlyForRiskPercentBotsWithClosedPositions() throws Exception {
+    void rendersCalculateKellyButtonForBotsWithClosedPositionsAndHidesItForFixedVolume() throws Exception {
         AlgotradingView riskWithHistory = new AlgotradingView(
                 42L, 1L, 2L, 3L, 4L,
                 DirectionMode.BOTH, SizingMode.RISK_PERCENT,
@@ -111,19 +112,46 @@ class AlgotradingControllerWebTest {
                 new BigDecimal("0.05"), 1,
                 AlgotradingStatus.ACTIVE, null, Instant.now(), Instant.now(), null
         );
-        when(algotradingService.list(USER_ID, false)).thenReturn(List.of(riskWithHistory, fixedWithHistory));
-        when(botOrchestratorService.findEnabledBotIds(List.of(42L, 43L))).thenReturn(Set.of());
-        when(algotradingService.findBotIdsWithClosedPositions(List.of(42L))).thenReturn(Set.of(42L));
+        AlgotradingView riskWithoutHistory = new AlgotradingView(
+                44L, 1L, 2L, 3L, 4L,
+                DirectionMode.BOTH, SizingMode.RISK_PERCENT,
+                new BigDecimal("1.0"), 1,
+                AlgotradingStatus.ACTIVE, null, Instant.now(), Instant.now(), null
+        );
+        when(algotradingService.list(USER_ID, false))
+                .thenReturn(List.of(riskWithHistory, fixedWithHistory, riskWithoutHistory));
+        when(botOrchestratorService.findEnabledBotIds(List.of(42L, 43L, 44L))).thenReturn(Set.of());
+        when(algotradingService.findBotIdsWithClosedPositions(List.of(42L, 43L, 44L)))
+                .thenReturn(Set.of(42L, 43L));
         when(brokerClientService.list(USER_ID)).thenReturn(List.of());
         when(strategyService.list(USER_ID)).thenReturn(List.of());
         when(instrumentPairService.list()).thenReturn(List.of());
         when(timeframeService.list()).thenReturn(List.of());
 
-        mockMvc.perform(get("/bots").with(user(principal())))
+        String html = mockMvc.perform(get("/bots").with(user(principal())))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("data-url=\"/bots/42/kelly-risk\"")))
-                .andExpect(content().string(not(containsString("data-url=\"/bots/43/kelly-risk\""))));
-        verify(algotradingService).findBotIdsWithClosedPositions(List.of(42L));
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        int bot42Start = html.indexOf("id=\"editBot-42\"");
+        int bot43Start = html.indexOf("id=\"editBot-43\"");
+        int bot44Start = html.indexOf("id=\"editBot-44\"");
+
+        String bot42Section = html.substring(bot42Start, bot43Start);
+        String bot43Section = html.substring(bot43Start, bot44Start);
+        String bot44Section = html.substring(bot44Start);
+
+        assertThat(bot42Section)
+                .contains("data-url=\"/bots/42/kelly-risk\"")
+                .containsPattern("class=\"[^\"]*gap-2\"\\s+data-kelly-container");
+        assertThat(bot43Section)
+                .contains("data-url=\"/bots/43/kelly-risk\"")
+                .containsPattern("class=\"[^\"]*d-none\"\\s+data-kelly-container");
+        assertThat(bot44Section)
+                .doesNotContain("data-kelly-risk");
+
+        verify(algotradingService).findBotIdsWithClosedPositions(List.of(42L, 43L, 44L));
     }
 
     @Test
@@ -154,6 +182,7 @@ class AlgotradingControllerWebTest {
                         .with(csrf())
                         .param("showArchived", "true")
                         .param("orderVolume", "0.25")
+                        .param("sizingMode", "RISK_PERCENT")
                         .param("leverage", "5"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("bots :: botRows"))
@@ -162,7 +191,7 @@ class AlgotradingControllerWebTest {
         verify(algotradingService).updateParameters(
                 eq(USER_ID),
                 eq(42L),
-                eq(new AlgotradingParametersRequest(new BigDecimal("0.25"), 5))
+                eq(new AlgotradingParametersRequest(new BigDecimal("0.25"), 5, SizingMode.RISK_PERCENT))
         );
         verify(algotradingService).list(USER_ID, true);
     }

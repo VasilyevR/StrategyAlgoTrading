@@ -259,10 +259,24 @@ document.addEventListener('click', function (event) {
     function syncOrderVolumeDefaults(select) {
         const form = select.closest('form');
         const input = form?.querySelector('[data-order-volume-input]');
+        const label = form?.querySelector('[data-order-volume-label]');
+        const kellyContainer = form?.querySelector('[data-kelly-container]');
+        const defaultHint = form?.querySelector('[data-default-params-hint]');
+        const isRisk = select.value === 'RISK_PERCENT';
+
+        if (label) {
+            label.textContent = isRisk ? 'Risk %' : 'Order volume';
+        }
+        if (kellyContainer) {
+            kellyContainer.classList.toggle('d-none', !isRisk);
+        }
+        if (defaultHint) {
+            defaultHint.classList.toggle('d-none', isRisk && Boolean(kellyContainer));
+        }
         if (!input) {
             return;
         }
-        if (select.value === 'RISK_PERCENT') {
+        if (isRisk) {
             input.placeholder = '1.0';
             if (!input.value.trim()) {
                 input.value = '1.0';

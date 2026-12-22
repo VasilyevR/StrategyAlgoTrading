@@ -437,7 +437,7 @@ class AlgotradingServiceTest {
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, false));
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.25"), 5);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.25"), 5, SizingMode.FIXED_VOLUME);
         AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
 
         assertThat(view.orderVolume()).isEqualByComparingTo("0.25");
@@ -455,7 +455,7 @@ class AlgotradingServiceTest {
         when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.5"), 1);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME);
         AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
 
         assertThat(view.orderVolume()).isEqualByComparingTo("0.5");
@@ -476,7 +476,7 @@ class AlgotradingServiceTest {
         when(instrumentPairRepository.getRequiredById(8L)).thenReturn(spotPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 3);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 3, SizingMode.FIXED_VOLUME);
 
         assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -499,7 +499,7 @@ class AlgotradingServiceTest {
         when(instrumentPairRepository.getRequiredById(8L)).thenReturn(linearPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.75"), 5);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.75"), 5, SizingMode.FIXED_VOLUME);
         AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
 
         assertThat(view.orderVolume()).isEqualByComparingTo("0.75");
@@ -523,7 +523,7 @@ class AlgotradingServiceTest {
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, true, false));
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 5);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 5, SizingMode.FIXED_VOLUME);
 
         assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -585,6 +585,29 @@ class AlgotradingServiceTest {
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID + 1)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.calculateKellyRisk(USER_ID + 1, BOT_ID))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void updateParametersRejectsSwitchingToRiskPercentWithoutTrailingStop() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        StrategyEntity strategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .create();
+        strategy.setId(bot.getStrategyId());
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(strategyService.findVisibleByIdForRuntime(bot.getStrategyId())).thenReturn(strategy);
+        when(strategyIndicatorRepository.existsByStrategyIdAndRole(bot.getStrategyId(), IndicatorRole.TRAILING_STOP))
+                .thenReturn(false);
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(
+                new BigDecimal("1.0"), 1, SizingMode.RISK_PERCENT);
+
+        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.RISK_PERCENT_REQUIRES_TRAILING_STOP.code());
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     private static AlgotradingEntity bot(AlgotradingStatus status, long pairId, long timeframeId) {

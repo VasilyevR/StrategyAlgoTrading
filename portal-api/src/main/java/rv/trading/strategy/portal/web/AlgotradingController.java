@@ -157,16 +157,15 @@ public class AlgotradingController {
     private void populate(long userId, boolean showArchived, Model model) {
         List<AlgotradingView> bots = algotradingService.list(userId, showArchived);
         List<Long> botIds = bots.stream().map(AlgotradingView::id).toList();
-        List<Long> riskPercentBotIds = bots.stream()
-                .filter(bot -> bot.sizingMode() == SizingMode.RISK_PERCENT
-                        && bot.status() != AlgotradingStatus.ARCHIVED)
+        List<Long> editableBotIds = bots.stream()
+                .filter(bot -> bot.status() != AlgotradingStatus.ARCHIVED)
                 .map(AlgotradingView::id)
                 .toList();
         model.addAttribute("showArchived", showArchived);
         model.addAttribute("archivedStatus", AlgotradingStatus.ARCHIVED);
         model.addAttribute("bots", bots);
         model.addAttribute("orchestratedBotIds", botOrchestratorService.findEnabledBotIds(botIds));
-        model.addAttribute("botsWithClosedPositions", algotradingService.findBotIdsWithClosedPositions(riskPercentBotIds));
+        model.addAttribute("botsWithClosedPositions", algotradingService.findBotIdsWithClosedPositions(editableBotIds));
         model.addAttribute("accounts", brokerClientService.list(userId));
         model.addAttribute("strategies", strategyService.list(userId));
         model.addAttribute("instrumentPairs", instrumentPairService.list().stream()

@@ -178,10 +178,14 @@ public class AlgotradingService {
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
 
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
+        SizingMode targetSizingMode = request.sizingMode() != null ? request.sizingMode() : entity.getSizingMode();
+        boolean riskPercent = targetSizingMode == SizingMode.RISK_PERCENT;
         InstrumentPairEntity pair = leverage > 1
                 ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
-        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
+        StrategyEntity strategy = leverage > 1 || riskPercent
+                ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
+        validateRiskPercentStrategy(riskPercent, strategy);
 
         boolean leverageChanged = !Objects.equals(Objects.requireNonNullElse(entity.getLeverage(), 1), leverage);
         if (leverageChanged && entity.getStatus() == AlgotradingStatus.ACTIVE) {
