@@ -70,6 +70,27 @@ class StrategyConfigValidatorTest {
     }
 
     @Test
+    void rejectsRiskPercentWithoutProtectiveTrailingStop() {
+        AlgotradingRuntimeConfig signalMarket = runtimeConfig(1, 2, 3, SYMBOL, TimeframeCode.M1, DirectionMode.BOTH,
+                ExitMode.SIGNAL_MARKET, SizingMode.RISK_PERCENT, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
+                1, List.of(
+                        indicator(IndicatorCode.SMA_CROSS, ALIAS_ENTRY, IndicatorRole.TRIGGER),
+                        indicator(IndicatorCode.SAR, ALIAS_STOP, IndicatorRole.TRAILING_STOP)));
+        AlgotradingRuntimeConfig missingStop = runtimeConfig(1, 2, 3, SYMBOL, TimeframeCode.M1, DirectionMode.BOTH,
+                ExitMode.TRAILING_STOP, SizingMode.RISK_PERCENT, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
+                1, List.of(indicator(IndicatorCode.SMA_CROSS, ALIAS_ENTRY, IndicatorRole.TRIGGER)));
+
+        assertThatThrownBy(() -> validator.validate(signalMarket))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(TradingEngineBusinessError.RISK_PERCENT_REQUIRES_TRAILING_STOP.code());
+        assertThatThrownBy(() -> validator.validate(missingStop))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(TradingEngineBusinessError.TRAILING_STOP_INDICATOR_REQUIRED.code());
+    }
+
+    @Test
     void rejectsNullOrInvalidTopLevelRuntimeFields() {
         assertInvalidConfig(null);
         assertInvalidConfig(runtimeConfig(0, 2, 3, SYMBOL, TimeframeCode.M1, DirectionMode.BOTH,

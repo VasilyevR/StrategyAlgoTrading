@@ -122,29 +122,31 @@ class PositionSizerTest {
     }
 
     @Test
-    void riskPercentAppliesOrderQuantityAndNotionalLimitsAfterRounding() {
+    void riskPercentCapsToMaxOrderQtyAndThrowsSkippableOnMinLimits() {
         when(broker.getAvailableBalance(12L, 24L)).thenReturn(new BigDecimal("1000"));
         when(trailingStop.calculateStopLoss(series, PositionSide.LONG, Map.of()))
                 .thenReturn(Optional.of(new BigDecimal("95")));
+
+        BigDecimal capped = sizer.calculateQuantity(
+                config(SizingMode.RISK_PERCENT, BigDecimal.ONE, new BigDecimal("0.25"), List.of(stopIndicator()),
+                        null, new BigDecimal("1.99"), null),
+                series, PositionSide.LONG, new BigDecimal("100"));
+        assertThat(capped).isEqualByComparingTo("1.75");
 
         assertThatThrownBy(() -> sizer.calculateQuantity(
                 config(SizingMode.RISK_PERCENT, BigDecimal.ONE, new BigDecimal("0.25"), List.of(stopIndicator()),
                         new BigDecimal("2.01"), null, null),
                 series, PositionSide.LONG, new BigDecimal("100")))
                 .isExactlyInstanceOf(OrderSizingException.class)
-                .hasMessage(PositionSizer.BELOW_MIN_ORDER_QTY_MESSAGE);
-        assertThatThrownBy(() -> sizer.calculateQuantity(
-                config(SizingMode.RISK_PERCENT, BigDecimal.ONE, new BigDecimal("0.25"), List.of(stopIndicator()),
-                        null, new BigDecimal("1.99"), null),
-                series, PositionSide.LONG, new BigDecimal("100")))
-                .isExactlyInstanceOf(OrderSizingException.class)
-                .hasMessage(PositionSizer.ABOVE_MAX_ORDER_QTY_MESSAGE);
+                .hasMessage(PositionSizer.BELOW_MIN_ORDER_QTY_MESSAGE)
+                .matches(ex -> ((OrderSizingException) ex).isInsufficientFunds());
         assertThatThrownBy(() -> sizer.calculateQuantity(
                 config(SizingMode.RISK_PERCENT, BigDecimal.ONE, new BigDecimal("0.25"), List.of(stopIndicator()),
                         null, null, new BigDecimal("200.01")),
                 series, PositionSide.LONG, new BigDecimal("100")))
                 .isExactlyInstanceOf(OrderSizingException.class)
-                .hasMessage(PositionSizer.BELOW_MIN_NOTIONAL_MESSAGE);
+                .hasMessage(PositionSizer.BELOW_MIN_NOTIONAL_MESSAGE)
+                .matches(ex -> ((OrderSizingException) ex).isInsufficientFunds());
     }
 
     @Test
@@ -156,7 +158,8 @@ class PositionSizerTest {
         assertThatThrownBy(() -> sizer.calculateQuantity(
                 config(SizingMode.RISK_PERCENT, BigDecimal.ONE, BigDecimal.ONE, List.of(stopIndicator())),
                 series, PositionSide.LONG, new BigDecimal("100")))
-                .isExactlyInstanceOf(OrderSizingException.class);
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .matches(ex -> ((OrderSizingException) ex).isInsufficientFunds());
     }
 
     @Test

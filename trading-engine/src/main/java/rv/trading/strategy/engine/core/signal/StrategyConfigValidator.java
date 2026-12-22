@@ -6,6 +6,7 @@ import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.validation.BusinessConstraint;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.contracts.validation.BusinessViolation;
@@ -79,6 +80,9 @@ public final class StrategyConfigValidator {
                 },
                 config -> requiresTrailingStop(config.exitMode()) && !hasTrailingStopIndicator(config.indicators())
                         ? BusinessValidationChain.violation(TradingEngineBusinessError.TRAILING_STOP_INDICATOR_REQUIRED)
+                        : Optional.empty(),
+                config -> config.sizingMode() == SizingMode.RISK_PERCENT && !hasProtectiveTrailingStop(config)
+                        ? BusinessValidationChain.violation(TradingEngineBusinessError.RISK_PERCENT_REQUIRES_TRAILING_STOP)
                         : Optional.empty()
         );
         this.indicatorConstraints = List.of(
@@ -144,6 +148,10 @@ public final class StrategyConfigValidator {
                 .filter(indicator -> indicator.role() == IndicatorRole.TRAILING_STOP)
                 .anyMatch(indicator -> indicatorRegistry.getTrailingStopIndicator(indicator.indicatorCode().name())
                         .isPresent());
+    }
+
+    private boolean hasProtectiveTrailingStop(AlgotradingRuntimeConfig config) {
+        return config.exitMode() != ExitMode.SIGNAL_MARKET && hasTrailingStopIndicator(config.indicators());
     }
 
     private static boolean requiresTrailingStop(ExitMode exitMode) {

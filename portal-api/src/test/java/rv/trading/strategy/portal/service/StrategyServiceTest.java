@@ -15,6 +15,7 @@ import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.dto.request.StrategyFormRequest;
 import rv.trading.strategy.portal.dto.request.StrategyRequest;
@@ -139,6 +140,31 @@ class StrategyServiceTest {
                 .isInstanceOf(BusinessValidationException.class)
                 .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
                 .isEqualTo(PortalBusinessError.STRATEGY_SIGNAL_MARKET_BLOCKED_BY_LEVERAGED_BOT.code());
+        verify(strategyRepository, never()).save(any(StrategyEntity.class));
+    }
+
+    @Test
+    void rejectsRemovingTrailingStopOrSwitchingToSignalMarketWhenRiskPercentBotUsesStrategy() {
+        StrategyEntity owned = ownedStrategy();
+        when(strategyRepository.getRequiredById(STRATEGY_ID)).thenReturn(owned);
+        when(algotradingRepository.existsByStrategyIdAndStatusNotAndSizingMode(
+                STRATEGY_ID, AlgotradingStatus.ARCHIVED, SizingMode.RISK_PERCENT)).thenReturn(true);
+
+        StrategyRequest withoutTrailingStop = new StrategyRequest(
+                "Strat", "desc", ExitMode.TRAILING_STOP, List.of(indicator(5L, "entry")));
+        assertThatThrownBy(() -> service.update(OWNER_ID, STRATEGY_ID, withoutTrailingStop))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_TRAILING_STOP_REQUIRED_BY_RISK_PERCENT_BOT.code());
+
+        StrategyRequest.IndicatorRequest trailing = new StrategyRequest.IndicatorRequest(
+                6L, "stop", IndicatorRole.TRAILING_STOP, 1, Map.of());
+        StrategyRequest signalMarketWithTrailing = new StrategyRequest(
+                "Strat", "desc", ExitMode.SIGNAL_MARKET, List.of(indicator(5L, "entry"), trailing));
+        assertThatThrownBy(() -> service.update(OWNER_ID, STRATEGY_ID, signalMarketWithTrailing))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.STRATEGY_TRAILING_STOP_REQUIRED_BY_RISK_PERCENT_BOT.code());
         verify(strategyRepository, never()).save(any(StrategyEntity.class));
     }
 

@@ -9,6 +9,8 @@ public final class InternalApiPaths {
     public static final String ALGOTRADING_TIMEFRAME = ALGOTRADINGS + "/{id}/timeframe";
     public static final String ALGOTRADING_EXECUTION_HISTORY = ALGOTRADING_BY_ID + "/history";
     public static final String ALGOTRADING_EXECUTION_SUMMARY = ALGOTRADING_BY_ID + "/execution-summary";
+    public static final String ALGOTRADING_KELLY_RISK = ALGOTRADINGS + "/{id}/kelly-risk";
+    public static final String ALGOTRADINGS_WITH_CLOSED_POSITIONS = ALGOTRADINGS + "/closed-positions";
     public static final String BROKER_CLIENT_CREDENTIALS = INTERNAL + "/broker-clients/{id}/credentials";
     public static final String SUBSCRIPTIONS = INTERNAL + "/subscriptions";
     public static final String POSITIONS = INTERNAL + "/positions";

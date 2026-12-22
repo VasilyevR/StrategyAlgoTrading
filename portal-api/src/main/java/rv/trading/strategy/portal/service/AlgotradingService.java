@@ -8,11 +8,13 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
+import rv.trading.strategy.contracts.dto.internal.BotKellyRiskView;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
+import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessConstraint;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
@@ -47,6 +49,7 @@ import rv.trading.strategy.portal.validation.LeveragedMarketTypeConstraint;
 import rv.trading.strategy.portal.validation.MaxPairLeverageConstraint;
 import rv.trading.strategy.portal.validation.MinimumLeverageConstraint;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
+import rv.trading.strategy.portal.validation.RiskPercentRequiresTrailingStopConstraint;
 import rv.trading.strategy.portal.validation.StrategyExecutableConstraint;
 
 import java.time.Instant;
@@ -62,6 +65,9 @@ import java.util.Set;
 public class AlgotradingService {
     private static final String EXECUTION_SUMMARY_UNAVAILABLE =
             "Bot execution state could not be verified because the trading engine is unavailable. Try again later.";
+
+    private static final String KELLY_RISK_UNAVAILABLE =
+            "Kelly risk calculation is unavailable because the trading engine is unavailable. Try again later.";
 
     private static final List<BusinessConstraint<AlgotradingLeverageContext>> LEVERAGE_CONSTRAINTS = List.of(
             new MinimumLeverageConstraint(),
@@ -130,8 +136,11 @@ public class AlgotradingService {
         InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(request.instrumentPairId());
         timeframeRepository.getRequiredById(request.timeframeId());
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
-        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
+        boolean riskPercent = request.sizingMode() == SizingMode.RISK_PERCENT;
+        StrategyEntity strategy = leverage > 1 || riskPercent
+                ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
+        validateRiskPercentStrategy(riskPercent, strategy);
         AlgotradingEntity entity = algotradingMapper.toEntity(request);
         entity.setStatus(AlgotradingStatus.STOPPED);
         entity.setCreatedAt(Instant.now());
@@ -150,8 +159,11 @@ public class AlgotradingService {
         InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(request.instrumentPairId());
         timeframeRepository.getRequiredById(request.timeframeId());
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
-        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
+        boolean riskPercent = request.sizingMode() == SizingMode.RISK_PERCENT;
+        StrategyEntity strategy = leverage > 1 || riskPercent
+                ? strategyService.findVisibleByIdForRuntime(request.strategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
+        validateRiskPercentStrategy(riskPercent, strategy);
         algotradingMapper.updateEntity(request, entity);
         entity.setUpdatedAt(Instant.now());
         AlgotradingEntity saved = algotradingRepository.save(entity);
@@ -231,6 +243,28 @@ public class AlgotradingService {
         return bots.stream().map(algotradingMapper::toView).toList();
     }
 
+    @Transactional(readOnly = true)
+    public BotKellyRiskView calculateKellyRisk(long userId, long id) {
+        findOwned(userId, id);
+        try {
+            return tradingEngineClient.kellyRisk(id);
+        } catch (RestClientException exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, KELLY_RISK_UNAVAILABLE, exception);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Set<Long> findBotIdsWithClosedPositions(List<Long> botIds) {
+        if (botIds == null || botIds.isEmpty()) {
+            return Set.of();
+        }
+        try {
+            return Set.copyOf(tradingEngineClient.botsWithClosedPositions(botIds));
+        } catch (RestClientException exception) {
+            return Set.of();
+        }
+    }
+
     public void start(long userId, long id) {
         AlgotradingEntity entity = findOwned(userId, id);
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
@@ -238,8 +272,11 @@ public class AlgotradingService {
         int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
         InstrumentPairEntity pair = leverage > 1
                 ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
-        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
+        boolean riskPercent = entity.getSizingMode() == SizingMode.RISK_PERCENT;
+        StrategyEntity strategy = leverage > 1 || riskPercent
+                ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
+        validateRiskPercentStrategy(riskPercent, strategy);
         entity.setStatus(AlgotradingStatus.ACTIVE);
         entity.setErrorMessage(null);
         publish(entity, BotControlCommand.START);
@@ -259,8 +296,11 @@ public class AlgotradingService {
         int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
         InstrumentPairEntity pair = leverage > 1
                 ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
-        StrategyEntity strategy = leverage > 1 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
+        boolean riskPercent = entity.getSizingMode() == SizingMode.RISK_PERCENT;
+        StrategyEntity strategy = leverage > 1 || riskPercent
+                ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
         BusinessValidationChain.validate(new AlgotradingLeverageContext(leverage, pair, strategy), LEVERAGE_CONSTRAINTS);
+        validateRiskPercentStrategy(riskPercent, strategy);
         publish(entity, BotControlCommand.RELOAD_PARAMS);
     }
 
@@ -396,6 +436,14 @@ public class AlgotradingService {
     private void ensureExecutableStrategy(long userId, long strategyId) {
         BusinessValidationChain.validate(strategyService.canExecute(userId, strategyId),
                 new StrategyExecutableConstraint());
+    }
+
+    private void validateRiskPercentStrategy(boolean riskPercent, StrategyEntity strategy) {
+        if (!riskPercent) {
+            return;
+        }
+        BusinessValidationChain.validate(
+                strategy, new RiskPercentRequiresTrailingStopConstraint(strategyIndicatorRepository));
     }
 
     private void publish(AlgotradingEntity entity, BotControlCommand command) {

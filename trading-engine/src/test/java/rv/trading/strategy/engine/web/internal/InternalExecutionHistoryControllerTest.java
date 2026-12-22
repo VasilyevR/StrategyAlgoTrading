@@ -14,6 +14,7 @@ import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.engine.security.InternalTokenAuthFilter;
 import rv.trading.strategy.engine.service.ExecutionHistoryCleanupService;
+import rv.trading.strategy.engine.service.KellyRiskService;
 import rv.trading.strategy.engine.web.GlobalExceptionHandler;
 
 import static org.mockito.BDDMockito.given;
@@ -41,6 +42,9 @@ class InternalExecutionHistoryControllerTest {
 
     @MockitoBean
     private ExecutionHistoryCleanupService cleanupService;
+
+    @MockitoBean
+    private KellyRiskService kellyRiskService;
 
     @Test
     void returnsBotExecutionSummary() throws Exception {

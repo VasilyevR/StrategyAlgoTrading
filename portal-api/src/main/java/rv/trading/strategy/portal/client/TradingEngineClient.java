@@ -8,6 +8,7 @@ import org.springframework.web.service.annotation.HttpExchange;
 import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
 import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
+import rv.trading.strategy.contracts.dto.internal.BotKellyRiskView;
 import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.contracts.dto.internal.PositionView;
@@ -21,6 +22,12 @@ public interface TradingEngineClient {
 
     @GetExchange(InternalApiPaths.ALGOTRADING_EXECUTION_SUMMARY)
     BotExecutionSummaryView executionSummary(@PathVariable(InternalApiParams.ID_PATH_PARAM) long algotradingId);
+
+    @GetExchange(InternalApiPaths.ALGOTRADING_KELLY_RISK)
+    BotKellyRiskView kellyRisk(@PathVariable(InternalApiParams.ID_PATH_PARAM) long algotradingId);
+
+    @GetExchange(InternalApiPaths.ALGOTRADINGS_WITH_CLOSED_POSITIONS)
+    List<Long> botsWithClosedPositions(@RequestParam(InternalApiParams.ALGOTRADING_IDS_PARAM) List<Long> algotradingIds);
 
     @DeleteExchange(InternalApiPaths.ALGOTRADING_EXECUTION_HISTORY)
     void deleteExecutionHistory(@PathVariable(InternalApiParams.ID_PATH_PARAM) long algotradingId);

@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
+import rv.trading.strategy.contracts.dto.internal.BotKellyRiskView;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.SizingMode;
@@ -140,6 +142,13 @@ public class AlgotradingController {
         return refreshRows(principal.id(), showArchived, model);
     }
 
+    @GetMapping("/bots/{id}/kelly-risk")
+    @ResponseBody
+    public BotKellyRiskView kellyRisk(@AuthenticationPrincipal PortalUserPrincipal principal,
+                                      @PathVariable long id) {
+        return algotradingService.calculateKellyRisk(principal.id(), id);
+    }
+
     private String refreshRows(long userId, boolean showArchived, Model model) {
         populate(userId, showArchived, model);
         return "bots :: botRows";
@@ -148,10 +157,16 @@ public class AlgotradingController {
     private void populate(long userId, boolean showArchived, Model model) {
         List<AlgotradingView> bots = algotradingService.list(userId, showArchived);
         List<Long> botIds = bots.stream().map(AlgotradingView::id).toList();
+        List<Long> riskPercentBotIds = bots.stream()
+                .filter(bot -> bot.sizingMode() == SizingMode.RISK_PERCENT
+                        && bot.status() != AlgotradingStatus.ARCHIVED)
+                .map(AlgotradingView::id)
+                .toList();
         model.addAttribute("showArchived", showArchived);
         model.addAttribute("archivedStatus", AlgotradingStatus.ARCHIVED);
         model.addAttribute("bots", bots);
         model.addAttribute("orchestratedBotIds", botOrchestratorService.findEnabledBotIds(botIds));
+        model.addAttribute("botsWithClosedPositions", algotradingService.findBotIdsWithClosedPositions(riskPercentBotIds));
         model.addAttribute("accounts", brokerClientService.list(userId));
         model.addAttribute("strategies", strategyService.list(userId));
         model.addAttribute("instrumentPairs", instrumentPairService.list().stream()

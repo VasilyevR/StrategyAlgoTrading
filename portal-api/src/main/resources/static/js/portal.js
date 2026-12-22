@@ -254,3 +254,90 @@ document.addEventListener('click', function (event) {
         }
     });
 })();
+
+(function () {
+    function syncOrderVolumeDefaults(select) {
+        const form = select.closest('form');
+        const input = form?.querySelector('[data-order-volume-input]');
+        if (!input) {
+            return;
+        }
+        if (select.value === 'RISK_PERCENT') {
+            input.placeholder = '1.0';
+            if (!input.value.trim()) {
+                input.value = '1.0';
+                input.dataset.autoDefault = 'true';
+            }
+        } else {
+            input.placeholder = '0.01';
+            if (input.dataset.autoDefault === 'true') {
+                input.value = '';
+                delete input.dataset.autoDefault;
+            }
+        }
+    }
+
+    document.addEventListener('change', function (event) {
+        if (event.target.matches('[data-sizing-mode-select]')) {
+            syncOrderVolumeDefaults(event.target);
+        }
+    });
+
+    document.addEventListener('input', function (event) {
+        if (event.target.matches('[data-order-volume-input]')) {
+            delete event.target.dataset.autoDefault;
+        }
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('[data-sizing-mode-select]').forEach(syncOrderVolumeDefaults);
+    });
+
+    document.addEventListener('click', function (event) {
+        const btn = event.target.closest('[data-kelly-risk]');
+        if (!btn) {
+            return;
+        }
+        const targetInput = document.getElementById(btn.dataset.targetInput);
+        const statusTarget = document.getElementById(btn.dataset.statusTarget);
+        btn.disabled = true;
+        if (statusTarget) {
+            statusTarget.textContent = 'Calculating...';
+        }
+        fetch(btn.dataset.url, {
+            headers: {'Accept': 'application/json'}
+        })
+            .then(function (response) {
+                if (!response.ok) {
+                    throw new Error('Request failed');
+                }
+                return response.json();
+            })
+            .then(function (data) {
+                const recommended = Number(data.recommendedRiskPercent).toFixed(1);
+                if (targetInput) {
+                    targetInput.value = recommended;
+                }
+                if (statusTarget) {
+                    const trades = data.closedTrades ?? 0;
+                    const winRate = Number(data.winRatePercent ?? 0).toFixed(1);
+                    if (!data.positiveExpectancy) {
+                        statusTarget.textContent = 'Kelly: ' + recommended + '% default (negative expectancy; ' + trades + ' trades, WR ' + winRate + '%)';
+                    } else if (data.payoffRatio == null) {
+                        statusTarget.textContent = 'Kelly: ' + recommended + '% default (no losses yet; ' + trades + ' trades, WR ' + winRate + '%)';
+                    } else {
+                        const ratio = Number(data.payoffRatio).toFixed(2);
+                        statusTarget.textContent = 'Kelly: ' + recommended + '% (' + trades + ' trades, WR ' + winRate + '%, R=' + ratio + ')';
+                    }
+                }
+            })
+            .catch(function () {
+                if (statusTarget) {
+                    statusTarget.textContent = 'Kelly calculation unavailable.';
+                }
+            })
+            .finally(function () {
+                btn.disabled = false;
+            });
+    });
+})();

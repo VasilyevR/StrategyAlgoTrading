@@ -26,6 +26,13 @@ public interface PositionRepository extends JpaRepository<PositionEntity, Long> 
             PositionStatus status
     );
 
+    List<PositionEntity> findByAlgotradingIdAndStatus(long algotradingId, PositionStatus status);
+
+    @Query("select distinct p.algotradingId from PositionEntity p "
+            + "where p.algotradingId in :algotradingIds and p.status = :status")
+    List<Long> findDistinctAlgotradingIdsByStatus(@Param("algotradingIds") Collection<Long> algotradingIds,
+                                                  @Param("status") PositionStatus status);
+
     boolean existsByAlgotradingId(long algotradingId);
 
     boolean existsByAlgotradingIdAndStatus(long algotradingId, PositionStatus status);

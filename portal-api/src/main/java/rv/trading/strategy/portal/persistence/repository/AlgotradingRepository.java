@@ -2,6 +2,7 @@ package rv.trading.strategy.portal.persistence.repository;
 
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.SizingMode;
 
 import java.util.List;
 
@@ -21,4 +22,6 @@ public interface AlgotradingRepository extends PortalRepository<AlgotradingEntit
     List<AlgotradingEntity> findByBrokerClientIdInAndStatusNot(List<Long> brokerClientIds, AlgotradingStatus status);
 
     boolean existsByStrategyIdAndStatusNotAndLeverageGreaterThan(Long strategyId, AlgotradingStatus status, int leverage);
+
+    boolean existsByStrategyIdAndStatusNotAndSizingMode(Long strategyId, AlgotradingStatus status, SizingMode sizingMode);
 }

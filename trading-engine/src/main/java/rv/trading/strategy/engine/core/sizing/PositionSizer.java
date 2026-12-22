@@ -34,10 +34,11 @@ public class PositionSizer {
 
     public BigDecimal calculateQuantity(AlgotradingRuntimeConfig config, BarSeries series, PositionSide side,
                                         BigDecimal entryPrice) {
+        boolean riskPercent = config.sizingMode() == SizingMode.RISK_PERCENT;
         BigDecimal quantity;
         if (config.sizingMode() == SizingMode.FIXED_VOLUME) {
-            quantity = floorToStep(config.orderVolume(), config.stepSize());
-        } else if (config.sizingMode() == SizingMode.RISK_PERCENT) {
+            quantity = floorToStep(config.orderVolume(), config.stepSize(), false);
+        } else if (riskPercent) {
             StrategyIndicatorConfig stopConfig = config.indicators().stream()
                     .filter(indicator -> indicator.role() == IndicatorRole.TRAILING_STOP)
                     .findFirst()
@@ -70,39 +71,42 @@ public class PositionSizer {
                     .multiply(BUYING_POWER_BUFFER);
             BigDecimal maxBuyingPowerQty = maxNotional.divide(entryPrice, 12, RoundingMode.DOWN);
             BigDecimal cappedQty = rawQty.min(maxBuyingPowerQty);
-            quantity = floorToStep(cappedQty, config.stepSize());
+            if (config.maxOrderQty() != null) {
+                cappedQty = cappedQty.min(config.maxOrderQty());
+            }
+            quantity = floorToStep(cappedQty, config.stepSize(), true);
         } else {
             throw new OrderSizingException(ZERO_QUANTITY_MESSAGE);
         }
         if (quantity.signum() <= 0) {
-            throw new OrderSizingException(ZERO_QUANTITY_MESSAGE);
+            throw new OrderSizingException(ZERO_QUANTITY_MESSAGE, riskPercent);
         }
-        validateConfiguredLimits(config, quantity, entryPrice);
+        validateConfiguredLimits(config, quantity, entryPrice, riskPercent);
         return quantity;
     }
 
     private static void validateConfiguredLimits(AlgotradingRuntimeConfig config, BigDecimal quantity,
-                                                  BigDecimal entryPrice) {
+                                                 BigDecimal entryPrice, boolean skippable) {
         if (config.minOrderQty() != null && quantity.compareTo(config.minOrderQty()) < 0) {
-            throw new OrderSizingException(BELOW_MIN_ORDER_QTY_MESSAGE);
+            throw new OrderSizingException(BELOW_MIN_ORDER_QTY_MESSAGE, skippable);
         }
         if (config.maxOrderQty() != null && quantity.compareTo(config.maxOrderQty()) > 0) {
             throw new OrderSizingException(ABOVE_MAX_ORDER_QTY_MESSAGE);
         }
         if (config.minNotionalValue() != null && entryPrice != null
                 && quantity.multiply(entryPrice).compareTo(config.minNotionalValue()) < 0) {
-            throw new OrderSizingException(BELOW_MIN_NOTIONAL_MESSAGE);
+            throw new OrderSizingException(BELOW_MIN_NOTIONAL_MESSAGE, skippable);
         }
     }
 
-    private static BigDecimal floorToStep(BigDecimal value, BigDecimal stepSize) {
+    private static BigDecimal floorToStep(BigDecimal value, BigDecimal stepSize, boolean skippable) {
         if (value == null || stepSize == null || stepSize.signum() <= 0) {
-            throw new OrderSizingException(ZERO_QUANTITY_MESSAGE);
+            throw new OrderSizingException(ZERO_QUANTITY_MESSAGE, skippable);
         }
         BigDecimal units = value.divide(stepSize, 0, RoundingMode.DOWN);
         BigDecimal quantity = units.multiply(stepSize);
         if (quantity.signum() <= 0) {
-            throw new OrderSizingException(ZERO_QUANTITY_MESSAGE);
+            throw new OrderSizingException(ZERO_QUANTITY_MESSAGE, skippable);
         }
         return quantity;
     }

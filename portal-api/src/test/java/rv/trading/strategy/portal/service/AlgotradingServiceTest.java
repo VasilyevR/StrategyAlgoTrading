@@ -15,12 +15,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
+import rv.trading.strategy.contracts.dto.internal.BotKellyRiskView;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.ExitMode;
+import rv.trading.strategy.contracts.enums.IndicatorRole;
 import rv.trading.strategy.contracts.enums.InstrumentMarketType;
+import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
@@ -320,6 +323,7 @@ class AlgotradingServiceTest {
                 .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
                 .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
                 .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "sizingMode"), SizingMode.FIXED_VOLUME)
                 .set(Select.field(AlgotradingRequest.class, "leverage"), 5)
                 .create();
         InstrumentPairEntity linearPair = pair(8L);
@@ -529,6 +533,60 @@ class AlgotradingServiceTest {
         verify(eventPublisher, never()).publishEvent(any());
     }
 
+    @Test
+    void rejectsRiskPercentWithoutTrailingStopOnCreateAndStart() {
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.M1));
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(pair(8L));
+        StrategyEntity strategy = Instancio.of(StrategyEntity.class)
+                .set(Select.field(StrategyEntity.class, "exitMode"), ExitMode.TRAILING_STOP)
+                .create();
+        strategy.setId(44L);
+        when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
+        when(strategyIndicatorRepository.existsByStrategyIdAndRole(44L, IndicatorRole.TRAILING_STOP))
+                .thenReturn(false);
+
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "brokerClientId"), CLIENT_ID)
+                .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
+                .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
+                .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "sizingMode"), SizingMode.RISK_PERCENT)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), 1)
+                .create();
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.RISK_PERCENT_REQUIRES_TRAILING_STOP.code());
+
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        bot.setSizingMode(SizingMode.RISK_PERCENT);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        assertThatThrownBy(() -> service.start(USER_ID, BOT_ID))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.RISK_PERCENT_REQUIRES_TRAILING_STOP.code());
+    }
+
+    @Test
+    void calculateKellyRiskEnforcesOwnershipAndDelegatesToTradingEngine() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        BotKellyRiskView expected = new BotKellyRiskView(
+                BOT_ID, 24, 13, new BigDecimal("54.17"), new BigDecimal("1.60"),
+                new BigDecimal("10.00"), new BigDecimal("2.5"), true, true);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(tradingEngineClient.kellyRisk(BOT_ID)).thenReturn(expected);
+
+        BotKellyRiskView actual = service.calculateKellyRisk(USER_ID, BOT_ID);
+        assertThat(actual).isEqualTo(expected);
+
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID + 1)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.calculateKellyRisk(USER_ID + 1, BOT_ID))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
     private static AlgotradingEntity bot(AlgotradingStatus status, long pairId, long timeframeId) {
         AlgotradingEntity entity = Instancio.of(AlgotradingEntity.class)
                 .set(Select.field(AlgotradingEntity.class, "brokerClientId"), CLIENT_ID)
@@ -536,6 +594,7 @@ class AlgotradingServiceTest {
                 .set(Select.field(AlgotradingEntity.class, "instrumentPairId"), pairId)
                 .set(Select.field(AlgotradingEntity.class, "timeframeId"), timeframeId)
                 .set(Select.field(AlgotradingEntity.class, "status"), status)
+                .set(Select.field(AlgotradingEntity.class, "sizingMode"), SizingMode.FIXED_VOLUME)
                 .set(Select.field(AlgotradingEntity.class, "leverage"), 1)
                 .create();
         entity.setId(BOT_ID);

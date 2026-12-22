@@ -113,8 +113,10 @@ public class StrategyService {
 
     public StrategyView update(long userId, long strategyId, StrategyRequest request) {
         StrategyEntity entity = findOwned(userId, strategyId);
+        boolean hasTrailingStop = request.indicators().stream()
+                .anyMatch(indicator -> indicator.role() == IndicatorRole.TRAILING_STOP);
         BusinessValidationChain.validate(
-                new StrategyExitModeUpdateContext(strategyId, request.exitMode()),
+                new StrategyExitModeUpdateContext(strategyId, request.exitMode(), hasTrailingStop),
                 new StrategyExitModeConstraint(algotradingRepository)
         );
         mapper.updateEntity(request, entity);

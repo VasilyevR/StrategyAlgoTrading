@@ -7,6 +7,7 @@ import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
@@ -47,7 +48,7 @@ public class GlobalExceptionHandler {
                                   RedirectAttributes redirectAttributes) {
         HttpStatusCode status = status(exception);
         String message = message(exception);
-        if (isInternalRequest(request)) {
+        if (isInternalRequest(request) || prefersJson(request)) {
             ProblemDetail problem = ProblemDetail.forStatus(status);
             problem.setDetail(message);
             if (exception instanceof BusinessValidationException businessValidationException) {
@@ -73,6 +74,14 @@ public class GlobalExceptionHandler {
         }
         return path != null && (path.equals(InternalApiPaths.INTERNAL)
                 || path.startsWith(InternalApiPaths.INTERNAL + "/"));
+    }
+
+    private boolean prefersJson(HttpServletRequest request) {
+        String accept = request.getHeader("Accept");
+        if (accept == null || accept.isBlank()) {
+            return false;
+        }
+        return accept.contains(MediaType.APPLICATION_JSON_VALUE) && !accept.contains(MediaType.TEXT_HTML_VALUE);
     }
 
     private HttpStatusCode status(Exception exception) {
