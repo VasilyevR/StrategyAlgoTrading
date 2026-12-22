@@ -41,7 +41,29 @@ public class KellyRiskService {
     public BotKellyRiskView calculateForBot(long algotradingId) {
         List<PositionEntity> closed = positionRepository.findByAlgotradingIdAndStatus(
                 algotradingId, PositionStatus.CLOSED);
-        if (closed.isEmpty()) {
+
+        int wins = 0;
+        int losses = 0;
+        BigDecimal totalWin = BigDecimal.ZERO;
+        BigDecimal totalLoss = BigDecimal.ZERO;
+
+        int totalClosed = 0;
+        for (PositionEntity position : closed) {
+            if (position.getQuantity() == null || position.getQuantity().signum() <= 0) {
+                continue;
+            }
+            totalClosed++;
+            BigDecimal netPnl = nonNullOrZero(position.getRealizedPnl());
+            if (netPnl.signum() > 0) {
+                wins++;
+                totalWin = totalWin.add(netPnl);
+            } else if (netPnl.signum() < 0) {
+                losses++;
+                totalLoss = totalLoss.add(netPnl.abs());
+            }
+        }
+
+        if (totalClosed == 0) {
             return new BotKellyRiskView(
                     algotradingId,
                     0,
@@ -55,24 +77,6 @@ public class KellyRiskService {
             );
         }
 
-        int wins = 0;
-        int losses = 0;
-        BigDecimal totalWin = BigDecimal.ZERO;
-        BigDecimal totalLoss = BigDecimal.ZERO;
-
-        for (PositionEntity position : closed) {
-            BigDecimal netPnl = nonNullOrZero(position.getRealizedPnl())
-                    .subtract(nonNullOrZero(position.getTotalCommission()));
-            if (netPnl.signum() > 0) {
-                wins++;
-                totalWin = totalWin.add(netPnl);
-            } else if (netPnl.signum() < 0) {
-                losses++;
-                totalLoss = totalLoss.add(netPnl.abs());
-            }
-        }
-
-        int totalClosed = closed.size();
         BigDecimal winRatePercent = BigDecimal.valueOf(wins)
                 .multiply(HUNDRED)
                 .divide(BigDecimal.valueOf(totalClosed), 2, RoundingMode.HALF_UP);

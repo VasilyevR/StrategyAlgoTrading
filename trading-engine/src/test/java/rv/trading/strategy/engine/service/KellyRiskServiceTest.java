@@ -52,8 +52,8 @@ class KellyRiskServiceTest {
     void returnsDefaultWhenExpectancyIsNegativeAfterCommission() {
         when(positionRepository.findByAlgotradingIdAndStatus(BOT_ID, PositionStatus.CLOSED))
                 .thenReturn(List.of(
-                        closedPosition("10", "12"),
-                        closedPosition("-5", "1")
+                        closedPosition("-2", "12"),
+                        closedPosition("-7", "1")
                 ));
 
         BotKellyRiskView view = service.calculateForBot(BOT_ID);
@@ -92,8 +92,8 @@ class KellyRiskServiceTest {
     void clampsQuarterKellyAtMaximumFourPercent() {
         when(positionRepository.findByAlgotradingIdAndStatus(BOT_ID, PositionStatus.CLOSED))
                 .thenReturn(List.of(
-                        closedPosition("22", "2"),
-                        closedPosition("-9", "1")
+                        closedPosition("20", "2"),
+                        closedPosition("-10", "1")
                 ));
 
         BotKellyRiskView view = service.calculateForBot(BOT_ID);
@@ -109,10 +109,10 @@ class KellyRiskServiceTest {
     void snapsQuarterKellyToNearestHalfPercent() {
         List<PositionEntity> closed = new ArrayList<>();
         for (int i = 0; i < 9; i++) {
-            closed.add(closedPosition("17", "2"));
+            closed.add(closedPosition("15", "2"));
         }
         for (int i = 0; i < 11; i++) {
-            closed.add(closedPosition("-8", "2"));
+            closed.add(closedPosition("-10", "2"));
         }
         when(positionRepository.findByAlgotradingIdAndStatus(BOT_ID, PositionStatus.CLOSED))
                 .thenReturn(closed);
