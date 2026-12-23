@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.validation.annotation.Validated;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.engine.broker.BrokerClientEntry;
+import rv.trading.strategy.engine.broker.bitfinex.BitfinexRequestSettings;
 import rv.trading.strategy.engine.broker.bybit.BybitRequestSettings;
 
 import java.util.ArrayList;
@@ -30,6 +31,12 @@ public class TradingEngineProperties {
     private long bybitConnectTimeoutMillis = BybitRequestSettings.DEFAULT_CONNECT_TIMEOUT_MILLIS;
     @Positive
     private long bybitReadTimeoutMillis = BybitRequestSettings.DEFAULT_READ_TIMEOUT_MILLIS;
+    @NotBlank
+    private String bitfinexBaseUrl = BitfinexRequestSettings.DEFAULT_BASE_URL;
+    @Positive
+    private long bitfinexConnectTimeoutMillis = BitfinexRequestSettings.DEFAULT_CONNECT_TIMEOUT_MILLIS;
+    @Positive
+    private long bitfinexReadTimeoutMillis = BitfinexRequestSettings.DEFAULT_READ_TIMEOUT_MILLIS;
     private String masterEncryptionKey;
     private List<BrokerClientEntry> brokerClients = new ArrayList<>();
     private List<AlgotradingRuntimeConfig> algotradings = new ArrayList<>();
