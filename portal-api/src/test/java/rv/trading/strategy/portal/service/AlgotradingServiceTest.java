@@ -71,6 +71,8 @@ class AlgotradingServiceTest {
 
     private static final long CLIENT_ID = 34L;
 
+    private static final long BROKER_ID = 7L;
+
     @Mock
     private AlgotradingRepository algotradingRepository;
 
@@ -114,6 +116,7 @@ class AlgotradingServiceTest {
                 instrumentPairRepository, timeframeRepository, strategyIndicatorRepository, indicatorRepository,
                 strategyService, eventPublisher, algotradingMapper, Mappers.getMapper(StrategyMapper.class),
                 tradingEngineClient, botOrchestratorService);
+        lenient().when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker(BrokerCode.BYBIT));
         lenient().when(algotradingRepository.save(any(AlgotradingEntity.class)))
                 .thenAnswer(invocation -> {
                     AlgotradingEntity entity = invocation.getArgument(0);
@@ -276,6 +279,8 @@ class AlgotradingServiceTest {
         when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
         when(strategyService.canExecute(USER_ID, bot.getStrategyId())).thenReturn(true);
+        when(instrumentPairRepository.getRequiredById(3L)).thenReturn(pair(3L));
+        when(timeframeRepository.getRequiredById(4L)).thenReturn(timeframe(TimeframeCode.M5));
 
         service.start(USER_ID, BOT_ID);
         assertThat(bot.getStatus()).isEqualTo(AlgotradingStatus.ACTIVE);
@@ -363,6 +368,7 @@ class AlgotradingServiceTest {
         when(instrumentPairRepository.getRequiredById(8L)).thenReturn(spotPair);
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
+                .hasMessage("Leverage greater than 1x is only supported for LINEAR_PERPETUAL and MARGIN pairs")
                 .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
                 .isEqualTo(PortalBusinessError.LEVERAGE_UNSUPPORTED_MARKET.code());
 
@@ -480,6 +486,7 @@ class AlgotradingServiceTest {
 
         assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
+                .hasMessage("Leverage greater than 1x is only supported for LINEAR_PERPETUAL and MARGIN pairs")
                 .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
                 .isEqualTo(PortalBusinessError.LEVERAGE_UNSUPPORTED_MARKET.code());
     }
@@ -610,6 +617,72 @@ class AlgotradingServiceTest {
         verify(eventPublisher, never()).publishEvent(any());
     }
 
+    @Test
+    void rejectsBitfinexPaperSymbolMismatchOnCreateAndStart() {
+        BrokerClientEntity paperClient = client();
+        paperClient.setPaper(true);
+        InstrumentPairEntity livePair = pair(8L);
+        livePair.setSymbol("tBTCUSD");
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker(BrokerCode.BITFINEX));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(paperClient));
+        when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(livePair);
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.H1));
+
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "brokerClientId"), CLIENT_ID)
+                .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
+                .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
+                .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), 1)
+                .create();
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BITFINEX_PAPER_SYMBOL_MISMATCH.code());
+
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        assertThatThrownBy(() -> service.start(USER_ID, BOT_ID))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BITFINEX_PAPER_SYMBOL_MISMATCH.code());
+    }
+
+    @Test
+    void rejectsBitfinexH4TimeframeOnCreateAndReload() {
+        BrokerClientEntity paperClient = client();
+        paperClient.setPaper(true);
+        InstrumentPairEntity paperPair = pair(8L);
+        paperPair.setSymbol("tTESTBTC:TESTUSD");
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker(BrokerCode.BITFINEX));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(paperClient));
+        when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(paperPair);
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.H4));
+
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "brokerClientId"), CLIENT_ID)
+                .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
+                .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
+                .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), 1)
+                .create();
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        assertThatThrownBy(() -> service.reloadParameters(USER_ID, BOT_ID))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+    }
+
     private static AlgotradingEntity bot(AlgotradingStatus status, long pairId, long timeframeId) {
         AlgotradingEntity entity = Instancio.of(AlgotradingEntity.class)
                 .set(Select.field(AlgotradingEntity.class, "brokerClientId"), CLIENT_ID)
@@ -628,7 +701,15 @@ class AlgotradingServiceTest {
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         client.setId(CLIENT_ID);
         client.setUserId(USER_ID);
+        client.setBrokerId(BROKER_ID);
         return client;
+    }
+
+    private static BrokerEntity broker(BrokerCode code) {
+        BrokerEntity broker = new BrokerEntity();
+        broker.setId(BROKER_ID);
+        broker.setCode(code);
+        return broker;
     }
 
     private static InstrumentPairEntity pair(long id) {

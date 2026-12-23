@@ -10,7 +10,7 @@ public enum PortalBusinessError implements BusinessErrorCode {
             "Cannot archive or delete bot with an open position or active orders"),
     LEVERAGE_MINIMUM_REQUIRED("LEVERAGE_MINIMUM_REQUIRED", "Leverage must be at least 1"),
     LEVERAGE_UNSUPPORTED_MARKET("LEVERAGE_UNSUPPORTED_MARKET",
-            "Leverage greater than 1x is only supported for LINEAR_PERPETUAL pairs"),
+            "Leverage greater than 1x is only supported for LINEAR_PERPETUAL and MARGIN pairs"),
     LEVERAGE_EXCEEDS_PAIR_MAX("LEVERAGE_EXCEEDS_PAIR_MAX", "Leverage %dx exceeds pair max leverage %dx"),
     LEVERAGE_REQUIRES_PROTECTIVE_STOP("LEVERAGE_REQUIRES_PROTECTIVE_STOP",
             "Leverage greater than 1x requires TRAILING_STOP or HYBRID exit mode"),
@@ -51,7 +51,11 @@ public enum PortalBusinessError implements BusinessErrorCode {
     STRATEGY_READ_ONLY("STRATEGY_READ_ONLY",
             "System and foreign strategies are read-only"),
     ADMIN_SELF_DISABLE_FORBIDDEN("ADMIN_SELF_DISABLE_FORBIDDEN",
-            "Administrators cannot disable their own account");
+            "Administrators cannot disable their own account"),
+    BITFINEX_PAPER_SYMBOL_MISMATCH("BITFINEX_PAPER_SYMBOL_MISMATCH",
+            "Bitfinex paper accounts can only trade TEST symbols, and live accounts cannot trade TEST symbols"),
+    UNSUPPORTED_BROKER_TIMEFRAME("UNSUPPORTED_BROKER_TIMEFRAME",
+            "Timeframe %s is not supported for broker %s");
 
     private final String code;
     private final String messageTemplate;

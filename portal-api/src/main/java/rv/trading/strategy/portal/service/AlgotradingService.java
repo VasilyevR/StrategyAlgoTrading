@@ -21,6 +21,7 @@ import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.portal.client.TradingEngineClient;
 import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
@@ -41,9 +42,13 @@ import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.mapper.AlgotradingMapper;
 import rv.trading.strategy.portal.mapper.StrategyMapper;
 import rv.trading.strategy.portal.validation.AlgotradingLeverageContext;
+import rv.trading.strategy.portal.validation.BitfinexPaperSymbolConstraint;
+import rv.trading.strategy.portal.validation.BitfinexPaperSymbolContext;
 import rv.trading.strategy.portal.validation.BotNoOpenExecutionConstraint;
 import rv.trading.strategy.portal.validation.BotNotActiveConstraint;
 import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
+import rv.trading.strategy.portal.validation.BrokerTimeframeConstraint;
+import rv.trading.strategy.portal.validation.BrokerTimeframeContext;
 import rv.trading.strategy.portal.validation.LeveragedExitModeConstraint;
 import rv.trading.strategy.portal.validation.LeveragedMarketTypeConstraint;
 import rv.trading.strategy.portal.validation.MaxPairLeverageConstraint;
@@ -75,6 +80,12 @@ public class AlgotradingService {
             new MaxPairLeverageConstraint(),
             new LeveragedExitModeConstraint()
     );
+
+    private static final BusinessConstraint<BitfinexPaperSymbolContext> BITFINEX_PAPER_SYMBOL_CONSTRAINT =
+            new BitfinexPaperSymbolConstraint();
+
+    private static final BusinessConstraint<BrokerTimeframeContext> BROKER_TIMEFRAME_CONSTRAINT =
+            new BrokerTimeframeConstraint();
 
     private final AlgotradingRepository algotradingRepository;
 
@@ -131,10 +142,11 @@ public class AlgotradingService {
     }
 
     public AlgotradingView create(long userId, AlgotradingRequest request) {
-        ensureOwnedBrokerClient(userId, request.brokerClientId());
+        BrokerClientEntity client = ensureOwnedBrokerClient(userId, request.brokerClientId());
         ensureExecutableStrategy(userId, request.strategyId());
         InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(request.instrumentPairId());
-        timeframeRepository.getRequiredById(request.timeframeId());
+        TimeframeEntity timeframe = timeframeRepository.getRequiredById(request.timeframeId());
+        validateBrokerCompatibility(client, pair, timeframe);
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         boolean riskPercent = request.sizingMode() == SizingMode.RISK_PERCENT;
         StrategyEntity strategy = leverage > 1 || riskPercent
@@ -154,10 +166,11 @@ public class AlgotradingService {
         AlgotradingEntity entity = findOwned(userId, id);
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         boolean subscriptionChanged = isSubscriptionChanged(entity, request);
-        ensureOwnedBrokerClient(userId, request.brokerClientId());
+        BrokerClientEntity client = ensureOwnedBrokerClient(userId, request.brokerClientId());
         ensureExecutableStrategy(userId, request.strategyId());
         InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(request.instrumentPairId());
-        timeframeRepository.getRequiredById(request.timeframeId());
+        TimeframeEntity timeframe = timeframeRepository.getRequiredById(request.timeframeId());
+        validateBrokerCompatibility(client, pair, timeframe);
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         boolean riskPercent = request.sizingMode() == SizingMode.RISK_PERCENT;
         StrategyEntity strategy = leverage > 1 || riskPercent
@@ -270,12 +283,14 @@ public class AlgotradingService {
     }
 
     public void start(long userId, long id) {
-        AlgotradingEntity entity = findOwned(userId, id);
+        OwnedBot owned = findOwnedBot(userId, id);
+        AlgotradingEntity entity = owned.bot();
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
+        InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(entity.getInstrumentPairId());
+        TimeframeEntity timeframe = timeframeRepository.getRequiredById(entity.getTimeframeId());
+        validateBrokerCompatibility(owned.client(), pair, timeframe);
         int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
-        InstrumentPairEntity pair = leverage > 1
-                ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
         boolean riskPercent = entity.getSizingMode() == SizingMode.RISK_PERCENT;
         StrategyEntity strategy = leverage > 1 || riskPercent
                 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
@@ -294,12 +309,14 @@ public class AlgotradingService {
     }
 
     public void reloadParameters(long userId, long id) {
-        AlgotradingEntity entity = findOwned(userId, id);
+        OwnedBot owned = findOwnedBot(userId, id);
+        AlgotradingEntity entity = owned.bot();
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
         ensureExecutableStrategy(userId, entity.getStrategyId());
+        InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(entity.getInstrumentPairId());
+        TimeframeEntity timeframe = timeframeRepository.getRequiredById(entity.getTimeframeId());
+        validateBrokerCompatibility(owned.client(), pair, timeframe);
         int leverage = Objects.requireNonNullElse(entity.getLeverage(), 1);
-        InstrumentPairEntity pair = leverage > 1
-                ? instrumentPairRepository.getRequiredById(entity.getInstrumentPairId()) : null;
         boolean riskPercent = entity.getSizingMode() == SizingMode.RISK_PERCENT;
         StrategyEntity strategy = leverage > 1 || riskPercent
                 ? strategyService.findVisibleByIdForRuntime(entity.getStrategyId()) : null;
@@ -392,9 +409,13 @@ public class AlgotradingService {
     }
 
     private AlgotradingEntity findOwned(long userId, long id) {
+        return findOwnedBot(userId, id).bot();
+    }
+
+    private OwnedBot findOwnedBot(long userId, long id) {
         AlgotradingEntity entity = algotradingRepository.getRequiredById(id);
-        ensureOwnedBrokerClient(userId, entity.getBrokerClientId());
-        return entity;
+        BrokerClientEntity client = ensureOwnedBrokerClient(userId, entity.getBrokerClientId());
+        return new OwnedBot(entity, client);
     }
 
     private BotExecutionSummaryView ensureCanArchiveOrDelete(AlgotradingEntity entity) {
@@ -432,9 +453,23 @@ public class AlgotradingService {
                 || !entity.getTimeframeId().equals(request.timeframeId());
     }
 
-    private void ensureOwnedBrokerClient(long userId, long brokerClientId) {
-        brokerClientRepository.findByIdAndUserId(brokerClientId, userId)
+    private BrokerClientEntity ensureOwnedBrokerClient(long userId, long brokerClientId) {
+        return brokerClientRepository.findByIdAndUserId(brokerClientId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Broker client not found"));
+    }
+
+    private void validateBrokerCompatibility(BrokerClientEntity client,
+                                             InstrumentPairEntity pair,
+                                             TimeframeEntity timeframe) {
+        BrokerEntity broker = brokerRepository.getRequiredById(client.getBrokerId());
+        BusinessValidationChain.validate(
+                new BitfinexPaperSymbolContext(broker.getCode(), client.isPaper(), pair.getSymbol()),
+                BITFINEX_PAPER_SYMBOL_CONSTRAINT
+        );
+        BusinessValidationChain.validate(
+                new BrokerTimeframeContext(broker.getCode(), timeframe.getCode()),
+                BROKER_TIMEFRAME_CONSTRAINT
+        );
     }
 
     private void ensureExecutableStrategy(long userId, long strategyId) {
@@ -454,6 +489,9 @@ public class AlgotradingService {
         entity.setUpdatedAt(Instant.now());
         algotradingRepository.save(entity);
         eventPublisher.publishEvent(new AlgotradingControlRequestedEvent(entity.getId(), command));
+    }
+
+    private record OwnedBot(AlgotradingEntity bot, BrokerClientEntity client) {
     }
 
     private static final class SubscriptionAccumulator {

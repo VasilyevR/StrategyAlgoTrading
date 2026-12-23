@@ -3,7 +3,8 @@ package rv.trading.strategy.contracts.enums;
 public enum InstrumentMarketType {
     SPOT("spot"),
     LINEAR_PERPETUAL("linear"),
-    STOCK("stock");
+    STOCK("stock"),
+    MARGIN("margin");
 
     private final String marketCategory;
 

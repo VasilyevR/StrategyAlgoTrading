@@ -30,6 +30,8 @@ import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
@@ -39,12 +41,15 @@ import rv.trading.strategy.portal.persistence.repository.BotOrchestratorConditio
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTimeframeRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.validation.BotNoOpenExecutionConstraint;
 import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
+import rv.trading.strategy.portal.validation.BrokerTimeframeConstraint;
+import rv.trading.strategy.portal.validation.BrokerTimeframeContext;
 import rv.trading.strategy.portal.validation.OrchestratorConditionsConstraint;
 import rv.trading.strategy.portal.validation.OrchestratorRuleContext;
 import rv.trading.strategy.portal.validation.OrchestratorRuleNotDuplicateConstraint;
@@ -80,6 +85,9 @@ public class BotOrchestratorService {
             new OrchestratorConditionsConstraint()
     );
 
+    private static final BusinessConstraint<BrokerTimeframeContext> BROKER_TIMEFRAME_CONSTRAINT =
+            new BrokerTimeframeConstraint();
+
     private final BotOrchestratorRuleRepository ruleRepository;
 
     private final BotOrchestratorTimeframeRepository timeframeLinkRepository;
@@ -89,6 +97,8 @@ public class BotOrchestratorService {
     private final AlgotradingRepository algotradingRepository;
 
     private final BrokerClientRepository brokerClientRepository;
+
+    private final BrokerRepository brokerRepository;
 
     private final InstrumentPairRepository instrumentPairRepository;
 
@@ -111,6 +121,7 @@ public class BotOrchestratorService {
                                   BotOrchestratorConditionRepository conditionRepository,
                                   AlgotradingRepository algotradingRepository,
                                   BrokerClientRepository brokerClientRepository,
+                                  BrokerRepository brokerRepository,
                                   InstrumentPairRepository instrumentPairRepository,
                                   TimeframeRepository timeframeRepository,
                                   IndicatorRepository indicatorRepository,
@@ -124,6 +135,7 @@ public class BotOrchestratorService {
         this.conditionRepository = conditionRepository;
         this.algotradingRepository = algotradingRepository;
         this.brokerClientRepository = brokerClientRepository;
+        this.brokerRepository = brokerRepository;
         this.instrumentPairRepository = instrumentPairRepository;
         this.timeframeRepository = timeframeRepository;
         this.indicatorRepository = indicatorRepository;
@@ -248,10 +260,12 @@ public class BotOrchestratorService {
     }
 
     public BotOrchestratorRuleView create(long userId, BotOrchestratorRuleRequest request) {
-        AlgotradingEntity bot = findOwnedBot(userId, request.algotradingId());
+        OwnedBot owned = findOwnedBotWithClient(userId, request.algotradingId());
+        AlgotradingEntity bot = owned.bot();
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
         List<TimeframeEntity> resolvedTimeframes = resolveTimeframes(request.timeframeIds());
+        validateBrokerTimeframes(owned.client(), resolvedTimeframes);
         Map<Long, IndicatorEntity> indicatorsById = resolveIndicators(request.conditions());
         boolean exists = ruleRepository.existsByAlgotradingId(bot.getId());
 
@@ -276,10 +290,12 @@ public class BotOrchestratorService {
 
     public BotOrchestratorRuleView update(long userId, long ruleId, BotOrchestratorRuleRequest request) {
         BotOrchestratorRuleEntity rule = ruleRepository.getRequiredById(ruleId);
-        AlgotradingEntity bot = findOwnedBot(userId, rule.getAlgotradingId());
+        OwnedBot owned = findOwnedBotWithClient(userId, rule.getAlgotradingId());
+        AlgotradingEntity bot = owned.bot();
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
         List<TimeframeEntity> resolvedTimeframes = resolveTimeframes(request.timeframeIds());
+        validateBrokerTimeframes(owned.client(), resolvedTimeframes);
         Map<Long, IndicatorEntity> indicatorsById = resolveIndicators(request.conditions());
 
         OrchestratorRuleContext context = new OrchestratorRuleContext(
@@ -346,10 +362,27 @@ public class BotOrchestratorService {
     }
 
     private AlgotradingEntity findOwnedBot(long userId, long algotradingId) {
+        return findOwnedBotWithClient(userId, algotradingId).bot();
+    }
+
+    private OwnedBot findOwnedBotWithClient(long userId, long algotradingId) {
         AlgotradingEntity bot = algotradingRepository.getRequiredById(algotradingId);
-        brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId)
+        BrokerClientEntity client = brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Broker client not found"));
-        return bot;
+        return new OwnedBot(bot, client);
+    }
+
+    private void validateBrokerTimeframes(BrokerClientEntity client, List<TimeframeEntity> timeframes) {
+        if (timeframes.isEmpty()) {
+            return;
+        }
+        BrokerEntity broker = brokerRepository.getRequiredById(client.getBrokerId());
+        for (TimeframeEntity timeframe : timeframes) {
+            BusinessValidationChain.validate(
+                    new BrokerTimeframeContext(broker.getCode(), timeframe.getCode()),
+                    BROKER_TIMEFRAME_CONSTRAINT
+            );
+        }
     }
 
     private BotExecutionSummaryView fetchExecutionSummary(long algotradingId) {
@@ -532,5 +565,8 @@ public class BotOrchestratorService {
                 .map(cond -> toConditionView(cond, indicatorsById))
                 .toList();
         return mapper.toRuleView(rule, bot, pair, activeTf, orderedCodes, orderedIds, conditionViews);
+    }
+
+    private record OwnedBot(AlgotradingEntity bot, BrokerClientEntity client) {
     }
 }

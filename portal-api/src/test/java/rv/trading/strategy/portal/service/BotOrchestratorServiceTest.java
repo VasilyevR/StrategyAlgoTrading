@@ -14,6 +14,7 @@ import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
+import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
@@ -31,6 +32,7 @@ import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEnt
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
@@ -40,6 +42,7 @@ import rv.trading.strategy.portal.persistence.repository.BotOrchestratorConditio
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTimeframeRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
@@ -69,6 +72,8 @@ class BotOrchestratorServiceTest {
 
     private static final long CLIENT_ID = 30L;
 
+    private static final long BROKER_ID = 50L;
+
     private static final long PAIR_ID = 40L;
 
     private static final long TF_M1_ID = 1L;
@@ -93,6 +98,9 @@ class BotOrchestratorServiceTest {
 
     @Mock
     private BrokerClientRepository brokerClientRepository;
+
+    @Mock
+    private BrokerRepository brokerRepository;
 
     @Mock
     private InstrumentPairRepository instrumentPairRepository;
@@ -122,6 +130,7 @@ class BotOrchestratorServiceTest {
                 conditionRepository,
                 algotradingRepository,
                 brokerClientRepository,
+                brokerRepository,
                 instrumentPairRepository,
                 timeframeRepository,
                 indicatorRepository,
@@ -440,6 +449,30 @@ class BotOrchestratorServiceTest {
         verify(conditionRepository, never()).deleteByRuleId(any());
     }
 
+    @Test
+    void createAndUpdateRejectH4TimeframeForBitfinexBot() {
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot, BrokerCode.BITFINEX);
+        TimeframeEntity m1 = timeframe(TF_M1_ID, TimeframeCode.M1, 60);
+        TimeframeEntity h4 = timeframe(4L, TimeframeCode.H4, 14400);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(m1, h4));
+
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, List.of(TF_M1_ID, 4L), List.of(validMacdCondition()));
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+
+        BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
+        when(ruleRepository.getRequiredById(500L)).thenReturn(existingRule);
+        assertThatThrownBy(() -> service.update(USER_ID, 500L, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+    }
+
     private static BotOrchestratorRuleEntity existingRule(long id, boolean enabled) {
         BotOrchestratorRuleEntity rule = new BotOrchestratorRuleEntity();
         rule.setId(id);
@@ -449,9 +482,19 @@ class BotOrchestratorServiceTest {
     }
 
     private void stubOwnedBot(AlgotradingEntity bot) {
+        stubOwnedBot(bot, BrokerCode.BYBIT);
+    }
+
+    private void stubOwnedBot(AlgotradingEntity bot, BrokerCode brokerCode) {
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        client.setBrokerId(BROKER_ID);
+        BrokerEntity broker = new BrokerEntity();
+        broker.setId(BROKER_ID);
+        broker.setCode(brokerCode);
         when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID))
-                .thenReturn(Optional.of(Instancio.create(BrokerClientEntity.class)));
+                .thenReturn(Optional.of(client));
+        lenient().when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker);
     }
 
     private static AlgotradingEntity activeBot(long timeframeId) {

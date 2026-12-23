@@ -13,9 +13,14 @@ public class LeveragedMarketTypeConstraint implements BusinessConstraint<Algotra
     public Optional<BusinessViolation> validate(AlgotradingLeverageContext context) {
         if (context.leverage() > 1
                 && context.pair() != null
-                && context.pair().getMarketType() != InstrumentMarketType.LINEAR_PERPETUAL) {
+                && !isLeveragedMarketType(context.pair().getMarketType())) {
             return BusinessValidationChain.violation(PortalBusinessError.LEVERAGE_UNSUPPORTED_MARKET);
         }
         return Optional.empty();
+    }
+
+    private static boolean isLeveragedMarketType(InstrumentMarketType marketType) {
+        return marketType == InstrumentMarketType.LINEAR_PERPETUAL
+                || marketType == InstrumentMarketType.MARGIN;
     }
 }

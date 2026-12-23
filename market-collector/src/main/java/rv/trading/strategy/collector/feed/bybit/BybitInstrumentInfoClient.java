@@ -133,7 +133,7 @@ public class BybitInstrumentInfoClient {
         return switch (marketType) {
             case SPOT -> Optional.of(BybitConstants.SPOT_CATEGORY);
             case LINEAR_PERPETUAL -> Optional.of(BybitConstants.LINEAR_CATEGORY);
-            case STOCK -> Optional.empty();
+            case STOCK, MARGIN -> Optional.empty();
         };
     }
 }
