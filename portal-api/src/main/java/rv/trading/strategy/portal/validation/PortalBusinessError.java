@@ -55,7 +55,9 @@ public enum PortalBusinessError implements BusinessErrorCode {
     BITFINEX_PAPER_SYMBOL_MISMATCH("BITFINEX_PAPER_SYMBOL_MISMATCH",
             "Bitfinex paper accounts can only trade TEST symbols, and live accounts cannot trade TEST symbols"),
     UNSUPPORTED_BROKER_TIMEFRAME("UNSUPPORTED_BROKER_TIMEFRAME",
-            "Timeframe %s is not supported for broker %s");
+            "Timeframe %s is not supported for broker %s"),
+    BOT_BROKER_PAIR_MISMATCH("BOT_BROKER_PAIR_MISMATCH",
+            "Selected instrument pair does not belong to the broker account's exchange");
 
     private final String code;
     private final String messageTemplate;

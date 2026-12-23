@@ -47,6 +47,8 @@ import rv.trading.strategy.portal.validation.BitfinexPaperSymbolContext;
 import rv.trading.strategy.portal.validation.BotNoOpenExecutionConstraint;
 import rv.trading.strategy.portal.validation.BotNotActiveConstraint;
 import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
+import rv.trading.strategy.portal.validation.BrokerPairMatchConstraint;
+import rv.trading.strategy.portal.validation.BrokerPairMatchContext;
 import rv.trading.strategy.portal.validation.BrokerTimeframeConstraint;
 import rv.trading.strategy.portal.validation.BrokerTimeframeContext;
 import rv.trading.strategy.portal.validation.LeveragedExitModeConstraint;
@@ -83,6 +85,9 @@ public class AlgotradingService {
 
     private static final BusinessConstraint<BitfinexPaperSymbolContext> BITFINEX_PAPER_SYMBOL_CONSTRAINT =
             new BitfinexPaperSymbolConstraint();
+
+    private static final BusinessConstraint<BrokerPairMatchContext> BROKER_PAIR_MATCH_CONSTRAINT =
+            new BrokerPairMatchConstraint();
 
     private static final BusinessConstraint<BrokerTimeframeContext> BROKER_TIMEFRAME_CONSTRAINT =
             new BrokerTimeframeConstraint();
@@ -461,6 +466,10 @@ public class AlgotradingService {
     private void validateBrokerCompatibility(BrokerClientEntity client,
                                              InstrumentPairEntity pair,
                                              TimeframeEntity timeframe) {
+        BusinessValidationChain.validate(
+                new BrokerPairMatchContext(client.getBrokerId(), pair.getBrokerId()),
+                BROKER_PAIR_MATCH_CONSTRAINT
+        );
         BrokerEntity broker = brokerRepository.getRequiredById(client.getBrokerId());
         BusinessValidationChain.validate(
                 new BitfinexPaperSymbolContext(broker.getCode(), client.isPaper(), pair.getSymbol()),

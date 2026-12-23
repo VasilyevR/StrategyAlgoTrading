@@ -31,7 +31,7 @@ public class BitfinexPaperSymbolConstraint implements BusinessConstraint<Bitfine
     }
 
     private static String stripLeadingTypePrefix(String symbol) {
-        if (!symbol.isEmpty() && (symbol.charAt(0) == 't' || symbol.charAt(0) == 'T')) {
+        if (!symbol.isEmpty() && symbol.length() > 1 && symbol.charAt(0) == 't') {
             return symbol.substring(1);
         }
         return symbol;

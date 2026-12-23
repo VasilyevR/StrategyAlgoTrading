@@ -683,6 +683,33 @@ class AlgotradingServiceTest {
                 .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
     }
 
+    @Test
+    void rejectsMismatchedBrokerPairBeforeOtherCompatibilityChecks() {
+        BrokerClientEntity paperClient = client();
+        paperClient.setPaper(true);
+        InstrumentPairEntity otherExchangePair = pair(8L);
+        otherExchangePair.setBrokerId(BROKER_ID + 1);
+        otherExchangePair.setSymbol("tBTCUSD");
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(paperClient));
+        when(strategyService.canExecute(USER_ID, 44L)).thenReturn(true);
+        when(instrumentPairRepository.getRequiredById(8L)).thenReturn(otherExchangePair);
+        when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.H4));
+
+        AlgotradingRequest request = Instancio.of(AlgotradingRequest.class)
+                .set(Select.field(AlgotradingRequest.class, "brokerClientId"), CLIENT_ID)
+                .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
+                .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
+                .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "leverage"), 1)
+                .create();
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_BROKER_PAIR_MISMATCH.code());
+        verify(brokerRepository, never()).getRequiredById(any());
+    }
+
     private static AlgotradingEntity bot(AlgotradingStatus status, long pairId, long timeframeId) {
         AlgotradingEntity entity = Instancio.of(AlgotradingEntity.class)
                 .set(Select.field(AlgotradingEntity.class, "brokerClientId"), CLIENT_ID)

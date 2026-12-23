@@ -26,6 +26,12 @@ public class MarketCollectorProperties {
     @NotBlank
     private String bybitWebSocketBaseUrl;
 
+    @NotBlank
+    private String bitfinexRestBaseUrl = "https://api-pub.bitfinex.com";
+
+    @NotBlank
+    private String bitfinexWebSocketBaseUrl = "wss://api-pub.bitfinex.com/ws/2";
+
     @Positive
     private int backfillLimit;
 

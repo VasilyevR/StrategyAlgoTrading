@@ -210,4 +210,29 @@ class PortalValidationConstraintsTest {
                 new BrokerTimeframeContext(BrokerCode.BYBIT, TimeframeCode.H4), constraint))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    void brokerPairMatchConstraintAcceptsMatchingIdsAndRejectsMismatchesOrNulls() {
+        BrokerPairMatchConstraint constraint = new BrokerPairMatchConstraint();
+
+        assertThatCode(() -> BusinessValidationChain.validate(
+                new BrokerPairMatchContext(7L, 7L), constraint))
+                .doesNotThrowAnyException();
+
+        assertThatThrownBy(() -> BusinessValidationChain.validate(
+                new BrokerPairMatchContext(7L, 8L), constraint))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_BROKER_PAIR_MISMATCH.code());
+        assertThatThrownBy(() -> BusinessValidationChain.validate(
+                new BrokerPairMatchContext(null, 8L), constraint))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_BROKER_PAIR_MISMATCH.code());
+        assertThatThrownBy(() -> BusinessValidationChain.validate(
+                new BrokerPairMatchContext(7L, null), constraint))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_BROKER_PAIR_MISMATCH.code());
+    }
 }
