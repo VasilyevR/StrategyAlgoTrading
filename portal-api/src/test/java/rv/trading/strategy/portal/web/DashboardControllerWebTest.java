@@ -9,11 +9,19 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.contracts.dto.internal.PositionView;
+import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.PositionStatus;
+import rv.trading.strategy.portal.dto.dashboard.AccountMode;
+import rv.trading.strategy.portal.dto.dashboard.BrokerOption;
+import rv.trading.strategy.portal.dto.dashboard.ClientDisplay;
+import rv.trading.strategy.portal.dto.dashboard.CurrencyPnlSummary;
+import rv.trading.strategy.portal.dto.dashboard.DashboardData;
+import rv.trading.strategy.portal.dto.dashboard.DashboardOrdersData;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -23,6 +31,7 @@ import rv.trading.strategy.portal.web.format.PortalFormatHelper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -75,14 +84,26 @@ class DashboardControllerWebTest {
                 Instant.parse("2026-12-15T10:00:00Z"),
                 Instant.parse("2026-12-15T11:00:00Z"));
 
-        TradingEngineDashboardService.DashboardData data = new TradingEngineDashboardService.DashboardData(
+        DashboardData data = new DashboardData(
                 List.of(openPosition),
                 List.of(closedPosition),
                 new PageResponse<>(List.of(), 0, 20, 0, 0),
                 new PageResponse<>(List.of(), 0, 20, 0, 0),
-                false);
+                false,
+                AccountMode.REAL,
+                true,
+                true,
+                List.of(new BrokerOption(BrokerCode.BYBIT, "Bybit")),
+                BrokerCode.BYBIT,
+                List.of(2L),
+                null,
+                List.of(
+                        new CurrencyPnlSummary("USD", 1L, new BigDecimal("10.50000000"), new BigDecimal("0.25000000")),
+                        new CurrencyPnlSummary("USDT", 1L, new BigDecimal("23.13080000"), new BigDecimal("0.50000000"))
+                ),
+                Map.of(2L, new ClientDisplay("Main", "Bybit")));
 
-        when(dashboardService.dashboard(USER_ID, null, 0, 20)).thenReturn(data);
+        when(dashboardService.dashboard(USER_ID, null, 0, 20, null, null)).thenReturn(data);
         when(algotradingService.list(USER_ID, true)).thenReturn(List.of());
 
         mockMvc.perform(get("/dashboard").with(user(principal())))
@@ -94,7 +115,63 @@ class DashboardControllerWebTest {
                 .andExpect(content().string(containsString("id=\"signalsTable\"")))
                 .andExpect(content().string(not(containsString("0E-8"))))
                 .andExpect(content().string(containsString("23.1308")))
-                .andExpect(content().string(containsString("23.13")));
+                .andExpect(content().string(containsString("10.5")))
+                .andExpect(content().string(containsString("mode=REAL")))
+                .andExpect(content().string(containsString("mode=DEMO")))
+                .andExpect(content().string(not(containsString("mode=ALL"))))
+                .andExpect(content().string(containsString("All brokers")))
+                .andExpect(content().string(containsString("Bybit")))
+                .andExpect(content().string(not(containsString("Interactive Brokers"))))
+                .andExpect(content().string(containsString("Bybit · Main")));
+    }
+
+    @Test
+    void preservesModeAndBrokerInHtmxOrdersPagination() throws Exception {
+        PageResponse<OrderView> orders = new PageResponse<>(List.of(), 1, 20, 45, 3);
+        DashboardOrdersData ordersData = new DashboardOrdersData(
+                orders,
+                AccountMode.DEMO,
+                BrokerCode.BITFINEX,
+                Map.of(5L, new ClientDisplay("Paper", "Bitfinex")));
+
+        when(dashboardService.orders(USER_ID, 1, 20, AccountMode.DEMO, BrokerCode.BITFINEX))
+                .thenReturn(ordersData);
+
+        mockMvc.perform(get("/dashboard/orders")
+                        .param("page", "1")
+                        .param("mode", "demo")
+                        .param("broker", "bitfinex")
+                        .with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(view().name("dashboard :: ordersTable"))
+                .andExpect(content().string(containsString("/dashboard/orders?page=0&amp;mode=DEMO&amp;broker=BITFINEX")))
+                .andExpect(content().string(containsString("/dashboard/orders?page=2&amp;mode=DEMO&amp;broker=BITFINEX")));
+    }
+
+    @Test
+    void rendersInfoAlertWhenActiveModeHasNoConnectedAccounts() throws Exception {
+        DashboardData data = new DashboardData(
+                List.of(),
+                List.of(),
+                new PageResponse<>(List.of(), 0, 20, 0, 0),
+                new PageResponse<>(List.of(), 0, 20, 0, 0),
+                false,
+                AccountMode.REAL,
+                false,
+                true,
+                List.of(),
+                null,
+                List.of(),
+                null,
+                List.of(),
+                Map.of());
+
+        when(dashboardService.dashboard(USER_ID, null, 0, 20, AccountMode.REAL, null)).thenReturn(data);
+        when(algotradingService.list(USER_ID, true)).thenReturn(List.of());
+
+        mockMvc.perform(get("/dashboard").param("mode", "REAL").with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("No real broker accounts connected yet.")));
     }
 
     private static PortalUserPrincipal principal() {

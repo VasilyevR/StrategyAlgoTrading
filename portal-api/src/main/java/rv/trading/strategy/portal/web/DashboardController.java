@@ -10,12 +10,19 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
 import rv.trading.strategy.contracts.dto.internal.SignalView;
+import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.PositionStatus;
+import rv.trading.strategy.portal.dto.dashboard.AccountMode;
+import rv.trading.strategy.portal.dto.dashboard.DashboardData;
+import rv.trading.strategy.portal.dto.dashboard.DashboardOrdersData;
+import rv.trading.strategy.portal.dto.dashboard.DashboardPositionsData;
+import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.TradingEngineDashboardService;
 
 import java.util.List;
+import java.util.Set;
 
 @Validated
 @Controller
@@ -41,27 +48,49 @@ public class DashboardController {
     public String dashboard(@AuthenticationPrincipal PortalUserPrincipal principal,
                             @RequestParam(defaultValue = "0") @Min(0) int page,
                             @RequestParam(required = false) Long botId,
+                            @RequestParam(required = false) String mode,
+                            @RequestParam(required = false) String broker,
                             Model model) {
         long userId = principal.id();
-        TradingEngineDashboardService.DashboardData dashboard =
-                dashboardService.dashboard(userId, botId, page, PAGE_SIZE);
+        AccountMode requestedMode = AccountMode.parse(mode);
+        BrokerCode requestedBroker = TradingEngineDashboardService.parseBroker(broker);
+        DashboardData dashboard =
+                dashboardService.dashboard(userId, botId, page, PAGE_SIZE, requestedMode, requestedBroker);
+        Set<Long> activeClientIds = Set.copyOf(dashboard.clientIds());
+        List<AlgotradingView> bots = algotradingService.list(userId, true).stream()
+                .filter(bot -> activeClientIds.contains(bot.brokerClientId()))
+                .toList();
         model.addAttribute("openPositions", dashboard.openPositions());
         model.addAttribute("closedPositions", dashboard.closedPositions());
         model.addAttribute("orders", dashboard.orders());
-        model.addAttribute("bots", algotradingService.list(userId, true));
-        model.addAttribute("selectedBotId", botId);
+        model.addAttribute("bots", bots);
+        model.addAttribute("selectedBotId", dashboard.selectedBotId());
         model.addAttribute("signals", dashboard.signals());
         model.addAttribute("engineOffline", dashboard.engineOffline());
         model.addAttribute("page", page);
+        model.addAttribute("activeMode", dashboard.activeMode());
+        model.addAttribute("hasRealAccounts", dashboard.hasRealAccounts());
+        model.addAttribute("hasDemoAccounts", dashboard.hasDemoAccounts());
+        model.addAttribute("availableBrokers", dashboard.availableBrokers());
+        model.addAttribute("selectedBroker", dashboard.selectedBroker());
+        model.addAttribute("pnlSummaries", dashboard.pnlSummaries());
+        model.addAttribute("accountLabels", dashboard.accountLabels());
         return "dashboard";
     }
 
     @GetMapping("/dashboard/positions")
     public String positions(@AuthenticationPrincipal PortalUserPrincipal principal,
                             @RequestParam PositionStatus status,
+                            @RequestParam(required = false) String mode,
+                            @RequestParam(required = false) String broker,
                             Model model) {
-        model.addAttribute("positions", dashboardService.positions(principal.id(), status));
+        AccountMode requestedMode = AccountMode.parse(mode);
+        BrokerCode requestedBroker = TradingEngineDashboardService.parseBroker(broker);
+        DashboardPositionsData data =
+                dashboardService.positions(principal.id(), status, requestedMode, requestedBroker);
+        model.addAttribute("positions", data.positions());
         model.addAttribute("positionStatus", status);
+        model.addAttribute("accountLabels", data.accountLabels());
         return "dashboard :: positionsTable";
     }
 
@@ -69,9 +98,18 @@ public class DashboardController {
     public String orders(@AuthenticationPrincipal PortalUserPrincipal principal,
                          @RequestParam(defaultValue = "0") @Min(0) int page,
                          @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size,
+                         @RequestParam(required = false) String mode,
+                         @RequestParam(required = false) String broker,
                          Model model) {
-        model.addAttribute("orders", dashboardService.orders(principal.id(), page, size));
+        AccountMode requestedMode = AccountMode.parse(mode);
+        BrokerCode requestedBroker = TradingEngineDashboardService.parseBroker(broker);
+        DashboardOrdersData data =
+                dashboardService.orders(principal.id(), page, size, requestedMode, requestedBroker);
+        model.addAttribute("orders", data.orders());
         model.addAttribute("page", page);
+        model.addAttribute("activeMode", data.activeMode());
+        model.addAttribute("selectedBroker", data.selectedBroker());
+        model.addAttribute("accountLabels", data.accountLabels());
         return "dashboard :: ordersTable";
     }
 

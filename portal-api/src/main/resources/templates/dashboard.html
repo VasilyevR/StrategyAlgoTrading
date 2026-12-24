@@ -4,11 +4,43 @@
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
         <div>
             <div class="portal-eyebrow mb-1">Overview</div>
-            <h1 class="h2 fw-bold mb-0">Dashboard</h1>
+            <div class="d-flex align-items-center gap-2">
+                <h1 class="h2 fw-bold mb-0">Dashboard</h1>
+                <span class="badge rounded-pill border fw-semibold"
+                      th:classappend="${activeMode.name() == 'REAL'} ? 'bg-primary-subtle text-primary-emphasis border-primary-subtle' : 'bg-warning-subtle text-warning-emphasis border-warning-subtle'"
+                      th:text="${activeMode.name()}">REAL</span>
+            </div>
         </div>
-        <a class="btn btn-primary" th:href="@{/bots}">
-            <i class="bi bi-cpu me-1"></i>Manage bots
-        </a>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="btn-group" role="group" aria-label="Account mode">
+                <a class="btn btn-sm"
+                   th:classappend="${activeMode.name() == 'REAL'} ? 'btn-primary active' : 'btn-outline-primary'"
+                   th:href="@{/dashboard(mode='REAL', broker=${selectedBroker?.name()})}">Real</a>
+                <a class="btn btn-sm"
+                   th:classappend="${activeMode.name() == 'DEMO'} ? 'btn-warning active' : 'btn-outline-warning'"
+                   th:href="@{/dashboard(mode='DEMO', broker=${selectedBroker?.name()})}">Demo</a>
+            </div>
+            <form class="d-flex align-items-center" method="get" th:action="@{/dashboard}">
+                <input type="hidden" name="mode" th:value="${activeMode.name()}"/>
+                <select class="form-select form-select-sm" style="min-width: 160px;"
+                        name="broker" aria-label="Broker filter" onchange="this.form.submit()">
+                    <option value="" th:selected="${selectedBroker == null}">All brokers</option>
+                    <option th:each="option : ${availableBrokers}"
+                            th:value="${option.code().name()}"
+                            th:selected="${selectedBroker != null and selectedBroker == option.code()}"
+                            th:text="${option.name()}"></option>
+                </select>
+            </form>
+            <a class="btn btn-primary btn-sm" th:href="@{/bots}">
+                <i class="bi bi-cpu me-1"></i>Manage bots
+            </a>
+        </div>
+    </div>
+
+    <div class="alert alert-info d-flex align-items-center gap-2 mb-4" role="status"
+         th:if="${(activeMode.name() == 'REAL' and !hasRealAccounts) or (activeMode.name() == 'DEMO' and !hasDemoAccounts)}">
+        <i class="bi bi-info-circle-fill"></i>
+        <span th:text="${activeMode.name() == 'REAL'} ? 'No real broker accounts connected yet.' : 'No demo broker accounts connected yet.'"></span>
     </div>
 
     <div class="alert alert-warning d-flex align-items-center gap-2 mb-4" role="status" th:if="${engineOffline}">
@@ -16,9 +48,8 @@
         <span>Trading engine is currently unavailable. Dashboard data may be incomplete.</span>
     </div>
 
-    <div class="row g-3 mb-4"
-         th:with="totalPnl=${#lists.isEmpty(closedPositions) ? 0 : #aggregates.sum(closedPositions.![realizedPnl ?: 0])}">
-        <div class="col-6 col-lg-3">
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-4">
             <div class="card portal-card h-100">
                 <div class="card-body">
                     <div class="portal-eyebrow mb-2">Open positions</div>
@@ -26,7 +57,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-6 col-lg-3">
+        <div class="col-6 col-lg-4">
             <div class="card portal-card h-100">
                 <div class="card-body">
                     <div class="portal-eyebrow mb-2">Closed positions</div>
@@ -34,17 +65,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-6 col-lg-3">
-            <div class="card portal-card h-100">
-                <div class="card-body">
-                    <div class="portal-eyebrow mb-2">Total Realized PnL</div>
-                    <div class="kpi-value"
-                         th:classappend="${totalPnl > 0 ? 'text-success' : (totalPnl < 0 ? 'text-danger' : '')}"
-                         th:text="${#numbers.formatDecimal(totalPnl, 1, 2)}">0.00</div>
-                </div>
-            </div>
-        </div>
-        <div class="col-6 col-lg-3">
+        <div class="col-12 col-lg-4">
             <div class="card portal-card h-100">
                 <div class="card-body">
                     <div class="portal-eyebrow mb-2">Engine status</div>
@@ -57,6 +78,45 @@
             </div>
         </div>
     </div>
+
+    <section class="card portal-card mb-4">
+        <div class="card-header py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div>
+                <div class="portal-eyebrow mb-1">Performance</div>
+                <h2 class="h5 fw-bold mb-0">Realized P&amp;L by currency</h2>
+            </div>
+            <span class="badge rounded-pill border fw-semibold"
+                  th:classappend="${activeMode.name() == 'REAL'} ? 'bg-primary-subtle text-primary-emphasis border-primary-subtle' : 'bg-warning-subtle text-warning-emphasis border-warning-subtle'"
+                  th:text="${activeMode.name()}">REAL</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 portal-table">
+                    <thead>
+                    <tr>
+                        <th>Currency</th>
+                        <th>Closed trades</th>
+                        <th>Net P&amp;L</th>
+                        <th>Fees</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="summary : ${pnlSummaries}">
+                        <td class="fw-semibold" th:text="${summary.currency}"></td>
+                        <td class="num-col" th:text="${summary.trades}">0</td>
+                        <td class="num-col fw-semibold"
+                            th:classappend="${summary.netPnl.signum() > 0 ? 'text-success' : (summary.netPnl.signum() < 0 ? 'text-danger' : '')}"
+                            th:text="${@fmt.pnl(summary.netPnl)}">0</td>
+                        <td class="num-col text-body-secondary" th:text="${@fmt.pnl(summary.totalCommission)}">0</td>
+                    </tr>
+                    <th:block th:if="${#lists.isEmpty(pnlSummaries)}">
+                        <tr th:replace="~{fragments/ui :: emptyRow(4, 'No closed trades for this selection.')}"></tr>
+                    </th:block>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
 
     <section class="card portal-card mb-4">
         <div class="card-header py-3">
@@ -116,6 +176,7 @@
     <table class="table table-hover align-middle mb-0 portal-table">
         <thead>
         <tr>
+            <th>Account</th>
             <th>Pair</th>
             <th>Side</th>
             <th>Quantity</th>
@@ -127,6 +188,9 @@
         </thead>
         <tbody>
         <tr th:each="position : ${positions}">
+            <td class="small text-body-secondary"
+                th:with="account=${accountLabels != null ? accountLabels[position.brokerClientId] : null}"
+                th:text="${account != null ? account.displayName() : ('#' + position.brokerClientId)}"></td>
             <td class="num-col" th:text="${position.instrumentPairId}"></td>
             <td><span th:replace="~{fragments/ui :: statusBadge(${position.side})}"></span></td>
             <td class="num-col" th:text="${@fmt.qty(position.quantity)}"></td>
@@ -136,7 +200,7 @@
             <td class="text-body-secondary small" th:text="${@fmt.timestamp(position.openedAt)}"></td>
         </tr>
         <th:block th:if="${#lists.isEmpty(positions)}">
-            <tr th:replace="~{fragments/ui :: emptyRow(7, 'No positions to display.')}"></tr>
+            <tr th:replace="~{fragments/ui :: emptyRow(8, 'No positions to display.')}"></tr>
         </th:block>
         </tbody>
     </table>
@@ -148,6 +212,7 @@
             <thead>
             <tr>
                 <th>Created</th>
+                <th>Account</th>
                 <th>Pair</th>
                 <th>Side</th>
                 <th>Type</th>
@@ -158,6 +223,9 @@
             <tbody>
             <tr th:each="order : ${orders.content}">
                 <td class="text-body-secondary small" th:text="${@fmt.timestamp(order.createdAt)}"></td>
+                <td class="small text-body-secondary"
+                    th:with="account=${accountLabels != null ? accountLabels[order.brokerClientId] : null}"
+                    th:text="${account != null ? account.displayName() : ('#' + order.brokerClientId)}"></td>
                 <td class="num-col" th:text="${order.instrumentPairId}"></td>
                 <td><span th:replace="~{fragments/ui :: statusBadge(${order.side})}"></span></td>
                 <td th:text="${order.orderType}"></td>
@@ -165,18 +233,20 @@
                 <td><span th:replace="~{fragments/ui :: statusBadge(${order.status})}"></span></td>
             </tr>
             <th:block th:if="${#lists.isEmpty(orders.content)}">
-                <tr th:replace="~{fragments/ui :: emptyRow(6, 'No orders yet.')}"></tr>
+                <tr th:replace="~{fragments/ui :: emptyRow(7, 'No orders yet.')}"></tr>
             </th:block>
             </tbody>
         </table>
     </div>
     <div class="d-flex align-items-center justify-content-end gap-2 px-3 py-2 border-top bg-light-subtle small text-body-secondary">
         <button class="btn btn-sm btn-outline-secondary" th:if="${page > 0}"
-                th:hx-get="@{/dashboard/orders(page=${page - 1})}" hx-target="#ordersTable">Previous
+                th:hx-get="@{/dashboard/orders(page=${page - 1}, mode=${activeMode?.name()}, broker=${selectedBroker?.name()})}"
+                hx-target="#ordersTable">Previous
         </button>
         <span th:text="${'Page ' + (page + 1) + ' of ' + T(java.lang.Math).max(orders.totalPages, 1)}"></span>
         <button class="btn btn-sm btn-outline-secondary" th:if="${page + 1 < orders.totalPages}"
-                th:hx-get="@{/dashboard/orders(page=${page + 1})}" hx-target="#ordersTable">Next
+                th:hx-get="@{/dashboard/orders(page=${page + 1}, mode=${activeMode?.name()}, broker=${selectedBroker?.name()})}"
+                hx-target="#ordersTable">Next
         </button>
     </div>
 </div>
