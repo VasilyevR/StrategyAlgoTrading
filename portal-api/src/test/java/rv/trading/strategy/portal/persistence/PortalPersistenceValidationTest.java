@@ -56,7 +56,9 @@ class PortalPersistenceValidationTest {
                         "AlgotradingEntity",
                         "BotOrchestratorRuleEntity",
                         "BotOrchestratorTimeframeEntity",
-                        "BotOrchestratorConditionEntity"
+                        "BotOrchestratorConditionEntity",
+                        "BotOrchestratorRuleTemplateEntity",
+                        "BotOrchestratorTemplateConditionEntity"
                 )
                 .doesNotContain("CandleEntity", "OrderEntity", "PositionEntity", "SignalEntity");
     }

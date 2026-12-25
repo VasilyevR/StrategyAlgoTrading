@@ -11,13 +11,16 @@ import org.springframework.web.bind.annotation.PostMapping;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.indicator.IndicatorMetricCatalog;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorAttachTemplateRequest;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorRuleRequest;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorTemplateRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.BotOrchestratorService;
+import rv.trading.strategy.portal.service.BotOrchestratorTemplateService;
 import rv.trading.strategy.portal.service.IndicatorParameterService;
 import rv.trading.strategy.portal.service.IndicatorService;
 import rv.trading.strategy.portal.service.TimeframeService;
@@ -31,6 +34,8 @@ public class OrchestratorController {
 
     private final BotOrchestratorService orchestratorService;
 
+    private final BotOrchestratorTemplateService templateService;
+
     private final AlgotradingService algotradingService;
 
     private final TimeframeService timeframeService;
@@ -40,11 +45,13 @@ public class OrchestratorController {
     private final IndicatorParameterService indicatorParameterService;
 
     public OrchestratorController(BotOrchestratorService orchestratorService,
+                                  BotOrchestratorTemplateService templateService,
                                   AlgotradingService algotradingService,
                                   TimeframeService timeframeService,
                                   IndicatorService indicatorService,
                                   IndicatorParameterService indicatorParameterService) {
         this.orchestratorService = orchestratorService;
+        this.templateService = templateService;
         this.algotradingService = algotradingService;
         this.timeframeService = timeframeService;
         this.indicatorService = indicatorService;
@@ -62,6 +69,16 @@ public class OrchestratorController {
                          @Valid @ModelAttribute BotOrchestratorRuleRequest request,
                          Model model) {
         orchestratorService.create(principal.id(), request);
+        populateRuleBuilderModel(model);
+        model.addAttribute("rules", orchestratorService.listRules(principal.id()));
+        return "orchestrator :: ruleCards";
+    }
+
+    @PostMapping("/orchestrator/from-template")
+    public String createFromTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
+                                     @Valid @ModelAttribute BotOrchestratorAttachTemplateRequest request,
+                                     Model model) {
+        orchestratorService.createFromTemplate(principal.id(), request);
         populateRuleBuilderModel(model);
         model.addAttribute("rules", orchestratorService.listRules(principal.id()));
         return "orchestrator :: ruleCards";
@@ -98,11 +115,43 @@ public class OrchestratorController {
         return "orchestrator :: ruleCards";
     }
 
+    @PostMapping("/orchestrator/templates")
+    public String createTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
+                                 @Valid @ModelAttribute BotOrchestratorTemplateRequest request,
+                                 Model model) {
+        templateService.create(principal.id(), request);
+        populateRuleBuilderModel(model);
+        model.addAttribute("templates", templateService.listTemplates(principal.id()));
+        return "orchestrator :: templateSectionWithOob";
+    }
+
+    @PostMapping("/orchestrator/templates/{id}")
+    public String updateTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
+                                 @PathVariable long id,
+                                 @Valid @ModelAttribute BotOrchestratorTemplateRequest request,
+                                 Model model) {
+        templateService.update(principal.id(), id, request);
+        populateRuleBuilderModel(model);
+        model.addAttribute("templates", templateService.listTemplates(principal.id()));
+        return "orchestrator :: templateSectionWithOob";
+    }
+
+    @PostMapping("/orchestrator/templates/{id}/delete")
+    public String deleteTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
+                                 @PathVariable long id,
+                                 Model model) {
+        templateService.delete(principal.id(), id);
+        populateRuleBuilderModel(model);
+        model.addAttribute("templates", templateService.listTemplates(principal.id()));
+        return "orchestrator :: templateSectionWithOob";
+    }
+
     private void populate(long userId, Model model) {
         List<AlgotradingView> bots = algotradingService.list(userId, false);
         model.addAttribute("bots", bots);
         populateRuleBuilderModel(model);
         model.addAttribute("rules", orchestratorService.listRules(userId));
+        model.addAttribute("templates", templateService.listTemplates(userId));
     }
 
     private void populateRuleBuilderModel(Model model) {

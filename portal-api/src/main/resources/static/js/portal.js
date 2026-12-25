@@ -177,6 +177,13 @@ document.addEventListener('click', function (event) {
         syncBotTimeframeHint();
     });
 
+    document.body.addEventListener('htmx:afterSwap', function (event) {
+        const target = event.detail?.target;
+        if (target && target.id === 'orchestratorTemplates') {
+            target.querySelectorAll('#newConditionRows .condition-row').forEach(initConditionRow);
+        }
+    });
+
     document.addEventListener('change', function (event) {
         if (event.target.id === 'orchestratorBot') {
             syncBotTimeframeHint();

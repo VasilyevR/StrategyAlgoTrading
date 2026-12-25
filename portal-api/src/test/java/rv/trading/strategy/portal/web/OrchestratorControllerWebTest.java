@@ -17,6 +17,7 @@ import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
+import rv.trading.strategy.portal.dto.view.BotOrchestratorTemplateView;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
@@ -24,6 +25,7 @@ import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.BotOrchestratorService;
+import rv.trading.strategy.portal.service.BotOrchestratorTemplateService;
 import rv.trading.strategy.portal.service.IndicatorParameterService;
 import rv.trading.strategy.portal.service.IndicatorService;
 import rv.trading.strategy.portal.service.TimeframeService;
@@ -63,6 +65,9 @@ class OrchestratorControllerWebTest {
     private BotOrchestratorService orchestratorService;
 
     @MockitoBean
+    private BotOrchestratorTemplateService templateService;
+
+    @MockitoBean
     private AlgotradingService algotradingService;
 
     @MockitoBean
@@ -90,6 +95,7 @@ class OrchestratorControllerWebTest {
                         List.of("TREND", "CONTRARIAN_EXTREME"), null)
         ));
         when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(sampleRuleView()));
+        when(templateService.listTemplates(USER_ID)).thenReturn(List.of(sampleTemplateView()));
 
         mockMvc.perform(get("/orchestrator").with(user(principal())))
                 .andExpect(status().isOk())
@@ -99,12 +105,114 @@ class OrchestratorControllerWebTest {
                 .andExpect(content().string(containsString("conditions[0].conditionGroup")))
                 .andExpect(content().string(containsString("id=\"orchestratorRules\"")))
                 .andExpect(content().string(containsString("id=\"editRule-500\"")))
+                .andExpect(content().string(containsString("id=\"orchestratorTemplates\"")))
+                .andExpect(content().string(containsString("id=\"attachTemplateSelect\"")))
+                .andExpect(content().string(containsString("id=\"editTemplate-700\"")))
                 .andExpect(content().string(containsString("conditions[0].leftParams[fastPeriod]")))
                 .andExpect(content().string(not(containsString("0E-8"))))
                 .andExpect(content().string(containsString("col-md-2 cond-right-indicator-group")))
                 .andExpect(content().string(containsString("data-remove-condition")))
                 .andExpect(content().string(containsString("name=\"conditions[0].leftParams[mode]\"")))
                 .andExpect(content().string(containsString("<option value=\"CONTRARIAN_EXTREME\" selected=\"selected\">CONTRARIAN_EXTREME</option>")));
+    }
+
+    @Test
+    void attachesTemplateToBotAndRendersRuleCardsFragment() throws Exception {
+        when(timeframeService.list()).thenReturn(List.of(
+                new TimeframeView(1L, TimeframeCode.M1, 60),
+                new TimeframeView(2L, TimeframeCode.M15, 900)
+        ));
+        when(indicatorService.list()).thenReturn(List.of(
+                new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
+        ));
+        when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of());
+        when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(sampleRuleView()));
+
+        mockMvc.perform(post("/orchestrator/from-template")
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("templateId", "700")
+                        .param("algotradingId", "1")
+                        .param("enabled", "true")
+                        .param("timeframeIds", "1", "2"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("orchestrator :: ruleCards"))
+                .andExpect(content().string(containsString("id=\"editRule-500\"")));
+
+        verify(orchestratorService).createFromTemplate(eq(USER_ID), any());
+    }
+
+    @Test
+    void attachesTemplateWithEnabledOmittedWithoutBindingFailure() throws Exception {
+        when(timeframeService.list()).thenReturn(List.of(
+                new TimeframeView(1L, TimeframeCode.M1, 60),
+                new TimeframeView(2L, TimeframeCode.M15, 900)
+        ));
+        when(indicatorService.list()).thenReturn(List.of(
+                new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
+        ));
+        when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of());
+        when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(sampleRuleView()));
+
+        mockMvc.perform(post("/orchestrator/from-template")
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("templateId", "700")
+                        .param("algotradingId", "1")
+                        .param("timeframeIds", "1", "2"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("orchestrator :: ruleCards"));
+
+        verify(orchestratorService).createFromTemplate(eq(USER_ID), any());
+    }
+
+    @Test
+    void createsUpdatesAndDeletesTemplateWithOobSelectRefresh() throws Exception {
+        when(timeframeService.list()).thenReturn(List.of(
+                new TimeframeView(1L, TimeframeCode.M1, 60)
+        ));
+        when(indicatorService.list()).thenReturn(List.of(
+                new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
+        ));
+        when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of());
+        when(templateService.listTemplates(USER_ID)).thenReturn(List.of(sampleTemplateView()));
+
+        mockMvc.perform(post("/orchestrator/templates")
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("name", "MACD Filter")
+                        .param("conditions[0].conditionGroup", "1")
+                        .param("conditions[0].leftIndicatorId", "10")
+                        .param("conditions[0].leftMetricKey", "macd")
+                        .param("conditions[0].operator", "LT")
+                        .param("conditions[0].rightOperandType", "THRESHOLD")
+                        .param("conditions[0].rightThreshold", "0"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("orchestrator :: templateSectionWithOob"))
+                .andExpect(content().string(containsString("hx-swap-oob=\"outerHTML\"")))
+                .andExpect(content().string(containsString("MACD Filter")));
+        verify(templateService).create(eq(USER_ID), any());
+
+        mockMvc.perform(post("/orchestrator/templates/700")
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("name", "MACD Filter Updated")
+                        .param("conditions[0].conditionGroup", "1")
+                        .param("conditions[0].leftIndicatorId", "10")
+                        .param("conditions[0].leftMetricKey", "macd")
+                        .param("conditions[0].operator", "GT")
+                        .param("conditions[0].rightOperandType", "THRESHOLD")
+                        .param("conditions[0].rightThreshold", "0"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("orchestrator :: templateSectionWithOob"));
+        verify(templateService).update(eq(USER_ID), eq(700L), any());
+
+        mockMvc.perform(post("/orchestrator/templates/700/delete")
+                        .with(user(principal()))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(view().name("orchestrator :: templateSectionWithOob"));
+        verify(templateService).delete(USER_ID, 700L);
     }
 
     @Test
@@ -190,6 +298,15 @@ class OrchestratorControllerWebTest {
                 List.of(cond),
                 Instant.now(), Instant.now()
         );
+    }
+
+    private static BotOrchestratorTemplateView sampleTemplateView() {
+        BotOrchestratorConditionView cond = new BotOrchestratorConditionView(
+                1L, 10L, IndicatorCode.MACD, Map.of("fastPeriod", 14), "macd",
+                ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO,
+                null, null, Map.of(), null, 0, 1
+        );
+        return new BotOrchestratorTemplateView(700L, "MACD Filter", List.of(cond));
     }
 
     private static PortalUserPrincipal principal() {

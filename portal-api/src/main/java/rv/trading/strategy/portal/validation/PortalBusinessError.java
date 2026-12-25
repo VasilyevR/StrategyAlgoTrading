@@ -42,6 +42,8 @@ public enum PortalBusinessError implements BusinessErrorCode {
             "Right indicator and metric are required when comparing to an indicator metric"),
     ORCHESTRATOR_RULE_ALREADY_EXISTS("ORCHESTRATOR_RULE_ALREADY_EXISTS",
             "Bot already has an orchestrator rule"),
+    ORCHESTRATOR_TEMPLATE_NAME_EXISTS("ORCHESTRATOR_TEMPLATE_NAME_EXISTS",
+            "Orchestrator rule template '%s' already exists"),
     LEVERAGE_CHANGE_REQUIRES_FLAT("LEVERAGE_CHANGE_REQUIRES_FLAT",
             "Cannot change leverage while the bot has an open position or active orders"),
     ORCHESTRATOR_TIMEFRAME_CHANGE_REQUIRES_FLAT("ORCHESTRATOR_TIMEFRAME_CHANGE_REQUIRES_FLAT",

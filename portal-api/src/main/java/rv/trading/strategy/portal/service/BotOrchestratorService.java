@@ -16,9 +16,8 @@ import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessConstraint;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
-import rv.trading.strategy.contracts.validation.BusinessValidationException;
-import rv.trading.strategy.contracts.validation.BusinessViolation;
 import rv.trading.strategy.portal.client.TradingEngineClient;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorAttachTemplateRequest;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorRuleRequest;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
@@ -29,6 +28,8 @@ import rv.trading.strategy.portal.mapper.BotOrchestratorMapper;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleTemplateEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTemplateConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
@@ -38,10 +39,11 @@ import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorConditionRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleRepository;
+import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleTemplateRepository;
+import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTemplateConditionRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTimeframeRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
-import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
@@ -52,7 +54,6 @@ import rv.trading.strategy.portal.validation.OrchestratorRuleContext;
 import rv.trading.strategy.portal.validation.OrchestratorRuleNotDuplicateConstraint;
 import rv.trading.strategy.portal.validation.OrchestratorTimeframesConstraint;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
-import rv.trading.strategy.portal.validator.IndicatorParameterValidator;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -87,6 +88,10 @@ public class BotOrchestratorService {
 
     private final BotOrchestratorConditionRepository conditionRepository;
 
+    private final BotOrchestratorRuleTemplateRepository templateRepository;
+
+    private final BotOrchestratorTemplateConditionRepository templateConditionRepository;
+
     private final AlgotradingRepository algotradingRepository;
 
     private final BrokerClientRepository brokerClientRepository;
@@ -99,9 +104,7 @@ public class BotOrchestratorService {
 
     private final IndicatorRepository indicatorRepository;
 
-    private final IndicatorParameterRepository indicatorParameterRepository;
-
-    private final IndicatorParameterValidator indicatorParameterValidator;
+    private final OrchestratorConditionSupport conditionSupport;
 
     private final BotOrchestratorMapper mapper;
 
@@ -112,28 +115,30 @@ public class BotOrchestratorService {
     public BotOrchestratorService(BotOrchestratorRuleRepository ruleRepository,
                                   BotOrchestratorTimeframeRepository timeframeLinkRepository,
                                   BotOrchestratorConditionRepository conditionRepository,
+                                  BotOrchestratorRuleTemplateRepository templateRepository,
+                                  BotOrchestratorTemplateConditionRepository templateConditionRepository,
                                   AlgotradingRepository algotradingRepository,
                                   BrokerClientRepository brokerClientRepository,
                                   BrokerRepository brokerRepository,
                                   InstrumentPairRepository instrumentPairRepository,
                                   TimeframeRepository timeframeRepository,
                                   IndicatorRepository indicatorRepository,
-                                  IndicatorParameterRepository indicatorParameterRepository,
-                                  IndicatorParameterValidator indicatorParameterValidator,
+                                  OrchestratorConditionSupport conditionSupport,
                                   BotOrchestratorMapper mapper,
                                   ApplicationEventPublisher eventPublisher,
                                   TradingEngineClient tradingEngineClient) {
         this.ruleRepository = ruleRepository;
         this.timeframeLinkRepository = timeframeLinkRepository;
         this.conditionRepository = conditionRepository;
+        this.templateRepository = templateRepository;
+        this.templateConditionRepository = templateConditionRepository;
         this.algotradingRepository = algotradingRepository;
         this.brokerClientRepository = brokerClientRepository;
         this.brokerRepository = brokerRepository;
         this.instrumentPairRepository = instrumentPairRepository;
         this.timeframeRepository = timeframeRepository;
         this.indicatorRepository = indicatorRepository;
-        this.indicatorParameterRepository = indicatorParameterRepository;
-        this.indicatorParameterValidator = indicatorParameterValidator;
+        this.conditionSupport = conditionSupport;
         this.mapper = mapper;
         this.eventPublisher = eventPublisher;
         this.tradingEngineClient = tradingEngineClient;
@@ -258,7 +263,7 @@ public class BotOrchestratorService {
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
         List<TimeframeEntity> resolvedTimeframes = resolveTimeframes(request.timeframeIds());
-        Map<Long, IndicatorEntity> indicatorsById = resolveIndicators(request.conditions());
+        Map<Long, IndicatorEntity> indicatorsById = conditionSupport.resolveIndicators(request.conditions());
         boolean exists = ruleRepository.existsByAlgotradingId(bot.getId());
 
         OrchestratorRuleContext context = new OrchestratorRuleContext(
@@ -266,7 +271,7 @@ public class BotOrchestratorService {
         BusinessValidationChain.validate(context, RULE_CONSTRAINTS);
 
         Map<Long, Map<String, IndicatorParameterEntity>> paramsByIndicator =
-                loadParametersByIndicator(indicatorsById.keySet());
+                conditionSupport.loadParametersByIndicator(indicatorsById.keySet());
 
         Instant now = Instant.now();
         BotOrchestratorRuleEntity rule = mapper.toRuleEntity(bot.getId(), request.enabled(), now);
@@ -280,6 +285,24 @@ public class BotOrchestratorService {
         return buildSingleRuleView(savedRule, bot, resolvedTimeframes, savedConditions, indicatorsById);
     }
 
+    public BotOrchestratorRuleView createFromTemplate(long userId, BotOrchestratorAttachTemplateRequest request) {
+        BotOrchestratorRuleTemplateEntity template = templateRepository
+                .findByIdAndUserId(request.templateId(), userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Orchestrator rule template not found"));
+        List<BotOrchestratorTemplateConditionEntity> templateConditions = templateConditionRepository
+                .findByTemplateIdOrderByConditionGroupAscSortOrderAscIdAsc(template.getId());
+        List<BotOrchestratorConditionRequest> conditionRequests = templateConditions.stream()
+                .map(this::toConditionRequest)
+                .toList();
+        BotOrchestratorRuleRequest ruleRequest = new BotOrchestratorRuleRequest(
+                request.algotradingId(),
+                Boolean.TRUE.equals(request.enabled()),
+                request.timeframeIds(),
+                conditionRequests
+        );
+        return create(userId, ruleRequest);
+    }
+
     public BotOrchestratorRuleView update(long userId, long ruleId, BotOrchestratorRuleRequest request) {
         BotOrchestratorRuleEntity rule = ruleRepository.getRequiredById(ruleId);
         OwnedBot owned = findOwnedBotWithClient(userId, rule.getAlgotradingId());
@@ -287,14 +310,14 @@ public class BotOrchestratorService {
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
         List<TimeframeEntity> resolvedTimeframes = resolveTimeframes(request.timeframeIds());
-        Map<Long, IndicatorEntity> indicatorsById = resolveIndicators(request.conditions());
+        Map<Long, IndicatorEntity> indicatorsById = conditionSupport.resolveIndicators(request.conditions());
 
         OrchestratorRuleContext context = new OrchestratorRuleContext(
                 request, bot, false, true, resolvedTimeframes, indicatorsById);
         BusinessValidationChain.validate(context, RULE_CONSTRAINTS);
 
         Map<Long, Map<String, IndicatorParameterEntity>> paramsByIndicator =
-                loadParametersByIndicator(indicatorsById.keySet());
+                conditionSupport.loadParametersByIndicator(indicatorsById.keySet());
         List<BotOrchestratorConditionEntity> preparedConditions =
                 buildConditions(rule.getId(), request.conditions(), paramsByIndicator);
 
@@ -383,39 +406,6 @@ public class BotOrchestratorService {
         return timeframeRepository.findAllById(distinctIds);
     }
 
-    private Map<Long, IndicatorEntity> resolveIndicators(List<BotOrchestratorConditionRequest> conditions) {
-        if (conditions == null || conditions.isEmpty()) {
-            return Map.of();
-        }
-        Set<Long> indicatorIds = new LinkedHashSet<>();
-        for (BotOrchestratorConditionRequest condition : conditions) {
-            if (condition.leftIndicatorId() != null) {
-                indicatorIds.add(condition.leftIndicatorId());
-            }
-            if (condition.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC
-                    && condition.rightIndicatorId() != null) {
-                indicatorIds.add(condition.rightIndicatorId());
-            }
-        }
-        if (indicatorIds.isEmpty()) {
-            return Map.of();
-        }
-        return indicatorRepository.findAllById(indicatorIds).stream()
-                .collect(Collectors.toMap(IndicatorEntity::getId, Function.identity()));
-    }
-
-    private Map<Long, Map<String, IndicatorParameterEntity>> loadParametersByIndicator(Collection<Long> indicatorIds) {
-        if (indicatorIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, Map<String, IndicatorParameterEntity>> byIndicator = new LinkedHashMap<>();
-        for (IndicatorParameterEntity parameter : indicatorParameterRepository.findByIndicatorIdIn(indicatorIds)) {
-            byIndicator.computeIfAbsent(parameter.getIndicatorId(), ignored -> new LinkedHashMap<>())
-                    .put(parameter.getParamKey(), parameter);
-        }
-        return byIndicator;
-    }
-
     private void saveTimeframes(long ruleId, List<TimeframeEntity> timeframes) {
         List<BotOrchestratorTimeframeEntity> entities = new ArrayList<>(timeframes.size());
         for (TimeframeEntity timeframe : timeframes) {
@@ -438,13 +428,13 @@ public class BotOrchestratorService {
         List<BotOrchestratorConditionEntity> entities = new ArrayList<>(requests.size());
         for (int i = 0; i < requests.size(); i++) {
             BotOrchestratorConditionRequest req = requests.get(i);
-            Map<String, Object> parsedLeftParams = parseIndicatorParams(
+            Map<String, Object> parsedLeftParams = conditionSupport.parseIndicatorParams(
                     req.leftParams(),
                     paramsByIndicator.getOrDefault(req.leftIndicatorId(), Map.of())
             );
             Map<String, Object> parsedRightParams = Map.of();
             if (req.rightOperandType() == OrchestratorRightOperandType.INDICATOR_METRIC) {
-                parsedRightParams = parseIndicatorParams(
+                parsedRightParams = conditionSupport.parseIndicatorParams(
                         req.rightParams(),
                         paramsByIndicator.getOrDefault(req.rightIndicatorId(), Map.of())
                 );
@@ -455,28 +445,19 @@ public class BotOrchestratorService {
         return entities;
     }
 
-    private Map<String, Object> parseIndicatorParams(Map<String, String> rawParams,
-                                                     Map<String, IndicatorParameterEntity> parameterDefs) {
-        if (rawParams == null || rawParams.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, Object> parsed = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : rawParams.entrySet()) {
-            String key = entry.getKey();
-            String value = entry.getValue();
-            if (value == null || value.isBlank()) {
-                continue;
-            }
-            IndicatorParameterEntity paramDef = parameterDefs.get(key);
-            if (paramDef == null) {
-                throw new BusinessValidationException(new BusinessViolation(
-                        PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER,
-                        PortalBusinessError.UNKNOWN_INDICATOR_PARAMETER.messageTemplate().formatted(key)
-                ));
-            }
-            parsed.put(key, indicatorParameterValidator.validateAndParse(paramDef, value));
-        }
-        return parsed;
+    private BotOrchestratorConditionRequest toConditionRequest(BotOrchestratorTemplateConditionEntity entity) {
+        return new BotOrchestratorConditionRequest(
+                entity.getLeftIndicatorId(),
+                conditionSupport.toStringParams(entity.getLeftParams()),
+                entity.getLeftMetricKey(),
+                entity.getOperator(),
+                entity.getRightOperandType(),
+                entity.getRightThreshold(),
+                entity.getRightIndicatorId(),
+                conditionSupport.toStringParams(entity.getRightParams()),
+                entity.getRightMetricKey(),
+                entity.getConditionGroup()
+        );
     }
 
     private void publishReloadIfActive(AlgotradingEntity bot) {

@@ -22,14 +22,18 @@ import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.client.TradingEngineClient;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorAttachTemplateRequest;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorRuleRequest;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.mapper.BotOrchestratorMapper;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleTemplateEntity;
+import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTemplateConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
@@ -40,6 +44,8 @@ import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorConditionRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleRepository;
+import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleTemplateRepository;
+import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTemplateConditionRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTimeframeRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
@@ -94,6 +100,12 @@ class BotOrchestratorServiceTest {
     private BotOrchestratorConditionRepository conditionRepository;
 
     @Mock
+    private BotOrchestratorRuleTemplateRepository templateRepository;
+
+    @Mock
+    private BotOrchestratorTemplateConditionRepository templateConditionRepository;
+
+    @Mock
     private AlgotradingRepository algotradingRepository;
 
     @Mock
@@ -124,18 +136,24 @@ class BotOrchestratorServiceTest {
 
     @BeforeEach
     void setUp() {
+        OrchestratorConditionSupport conditionSupport = new OrchestratorConditionSupport(
+                indicatorRepository,
+                indicatorParameterRepository,
+                new IndicatorParameterValidator()
+        );
         service = new BotOrchestratorService(
                 ruleRepository,
                 timeframeLinkRepository,
                 conditionRepository,
+                templateRepository,
+                templateConditionRepository,
                 algotradingRepository,
                 brokerClientRepository,
                 brokerRepository,
                 instrumentPairRepository,
                 timeframeRepository,
                 indicatorRepository,
-                indicatorParameterRepository,
-                new IndicatorParameterValidator(),
+                conditionSupport,
                 Mappers.getMapper(BotOrchestratorMapper.class),
                 eventPublisher,
                 tradingEngineClient
@@ -475,6 +493,75 @@ class BotOrchestratorServiceTest {
         when(ruleRepository.getRequiredById(500L)).thenReturn(existingRule);
         BotOrchestratorRuleView updated = service.update(USER_ID, 500L, request);
         assertThat(updated.timeframes()).containsExactly(TimeframeCode.H4, TimeframeCode.M1);
+    }
+
+    @Test
+    void createFromTemplateCopiesConditionsAndEmitsReloadParams() {
+        long templateId = 700L;
+        BotOrchestratorRuleTemplateEntity template = new BotOrchestratorRuleTemplateEntity();
+        template.setId(templateId);
+        template.setUserId(USER_ID);
+        template.setName("MACD Filter");
+        when(templateRepository.findByIdAndUserId(templateId, USER_ID)).thenReturn(Optional.of(template));
+
+        BotOrchestratorTemplateConditionEntity tplCond = new BotOrchestratorTemplateConditionEntity();
+        tplCond.setId(1L);
+        tplCond.setTemplateId(templateId);
+        tplCond.setConditionGroup(2);
+        tplCond.setLeftIndicatorId(IND_MACD_ID);
+        tplCond.setLeftParams(Map.of("fastPeriod", 14));
+        tplCond.setLeftMetricKey("macd");
+        tplCond.setOperator(ComparisonOperator.GT);
+        tplCond.setRightOperandType(OrchestratorRightOperandType.THRESHOLD);
+        tplCond.setRightThreshold(BigDecimal.ZERO);
+        tplCond.setRightParams(Map.of());
+        when(templateConditionRepository.findByTemplateIdOrderByConditionGroupAscSortOrderAscIdAsc(templateId))
+                .thenReturn(List.of(tplCond));
+
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        TimeframeEntity m1 = timeframe(TF_M1_ID, TimeframeCode.M1, 60);
+        TimeframeEntity h1 = timeframe(TF_H1_ID, TimeframeCode.H1, 3600);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(m1, h1));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        IndicatorParameterEntity fastPeriod = new IndicatorParameterEntity();
+        fastPeriod.setIndicatorId(IND_MACD_ID);
+        fastPeriod.setParamKey("fastPeriod");
+        fastPeriod.setDataType(IndicatorParameterDataType.INT);
+        fastPeriod.setDefaultValue("12");
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of(fastPeriod));
+        InstrumentPairEntity pair = Instancio.of(InstrumentPairEntity.class)
+                .set(Select.field(InstrumentPairEntity.class, "symbol"), "BTCUSDT")
+                .create();
+        pair.setId(PAIR_ID);
+        when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(pair));
+        when(timeframeRepository.findById(TF_M1_ID)).thenReturn(Optional.of(m1));
+
+        BotOrchestratorAttachTemplateRequest request = new BotOrchestratorAttachTemplateRequest(
+                templateId, BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID));
+
+        BotOrchestratorRuleView view = service.createFromTemplate(USER_ID, request);
+
+        assertThat(view.algotradingId()).isEqualTo(BOT_ID);
+        assertThat(view.enabled()).isTrue();
+        assertThat(view.timeframes()).containsExactly(TimeframeCode.H1, TimeframeCode.M1);
+        assertThat(view.conditions()).hasSize(1);
+        assertThat(view.conditions().getFirst().conditionGroup()).isEqualTo(2);
+        assertThat(view.conditions().getFirst().leftIndicatorId()).isEqualTo(IND_MACD_ID);
+        assertThat(view.conditions().getFirst().leftParams()).containsEntry("fastPeriod", 14);
+        verify(eventPublisher).publishEvent(new AlgotradingControlRequestedEvent(BOT_ID, BotControlCommand.RELOAD_PARAMS));
+    }
+
+    @Test
+    void createFromTemplateRejectsMissingOrForeignTemplate() {
+        when(templateRepository.findByIdAndUserId(999L, USER_ID)).thenReturn(Optional.empty());
+
+        BotOrchestratorAttachTemplateRequest request = new BotOrchestratorAttachTemplateRequest(
+                999L, BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID));
+
+        assertThatThrownBy(() -> service.createFromTemplate(USER_ID, request))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(ruleRepository, never()).save(any());
     }
 
     private static BotOrchestratorRuleEntity existingRule(long id, boolean enabled) {

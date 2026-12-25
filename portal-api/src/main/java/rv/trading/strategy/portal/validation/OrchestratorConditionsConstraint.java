@@ -9,18 +9,24 @@ import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public class OrchestratorConditionsConstraint implements BusinessConstraint<OrchestratorRuleContext> {
 
     @Override
     public Optional<BusinessViolation> validate(OrchestratorRuleContext context) {
-        List<BotOrchestratorConditionRequest> conditions = context.request().conditions();
+        return validateConditions(context.request().conditions(), context.indicatorsById());
+    }
+
+    public static Optional<BusinessViolation> validateConditions(
+            List<BotOrchestratorConditionRequest> conditions,
+            Map<Long, IndicatorEntity> indicatorsById) {
         if (conditions == null || conditions.isEmpty()) {
             return BusinessValidationChain.violation(PortalBusinessError.ORCHESTRATOR_MIN_CONDITIONS_REQUIRED);
         }
         for (BotOrchestratorConditionRequest condition : conditions) {
-            Optional<BusinessViolation> violation = validateCondition(context, condition);
+            Optional<BusinessViolation> violation = validateCondition(indicatorsById, condition);
             if (violation.isPresent()) {
                 return violation;
             }
@@ -28,9 +34,10 @@ public class OrchestratorConditionsConstraint implements BusinessConstraint<Orch
         return Optional.empty();
     }
 
-    private Optional<BusinessViolation> validateCondition(OrchestratorRuleContext context,
-                                                        BotOrchestratorConditionRequest condition) {
-        IndicatorEntity left = context.indicatorsById().get(condition.leftIndicatorId());
+    private static Optional<BusinessViolation> validateCondition(
+            Map<Long, IndicatorEntity> indicatorsById,
+            BotOrchestratorConditionRequest condition) {
+        IndicatorEntity left = indicatorsById.get(condition.leftIndicatorId());
         if (left == null || !IndicatorMetricCatalog.isValidMetric(left.getCode(), condition.leftMetricKey())) {
             return BusinessValidationChain.violation(
                     PortalBusinessError.ORCHESTRATOR_INVALID_METRIC_KEY,
@@ -48,7 +55,7 @@ public class OrchestratorConditionsConstraint implements BusinessConstraint<Orch
                 || condition.rightMetricKey().isBlank()) {
             return BusinessValidationChain.violation(PortalBusinessError.ORCHESTRATOR_RIGHT_INDICATOR_REQUIRED);
         }
-        IndicatorEntity right = context.indicatorsById().get(condition.rightIndicatorId());
+        IndicatorEntity right = indicatorsById.get(condition.rightIndicatorId());
         if (right == null || !IndicatorMetricCatalog.isValidMetric(right.getCode(), condition.rightMetricKey())) {
             return BusinessValidationChain.violation(
                     PortalBusinessError.ORCHESTRATOR_INVALID_METRIC_KEY,
