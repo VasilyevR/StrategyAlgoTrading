@@ -31,7 +31,6 @@ import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEnt
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
-import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
@@ -48,8 +47,6 @@ import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepositor
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.validation.BotNoOpenExecutionConstraint;
 import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
-import rv.trading.strategy.portal.validation.BrokerTimeframeConstraint;
-import rv.trading.strategy.portal.validation.BrokerTimeframeContext;
 import rv.trading.strategy.portal.validation.OrchestratorConditionsConstraint;
 import rv.trading.strategy.portal.validation.OrchestratorRuleContext;
 import rv.trading.strategy.portal.validation.OrchestratorRuleNotDuplicateConstraint;
@@ -61,7 +58,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -84,9 +80,6 @@ public class BotOrchestratorService {
             new OrchestratorTimeframesConstraint(),
             new OrchestratorConditionsConstraint()
     );
-
-    private static final BusinessConstraint<BrokerTimeframeContext> BROKER_TIMEFRAME_CONSTRAINT =
-            new BrokerTimeframeConstraint();
 
     private final BotOrchestratorRuleRepository ruleRepository;
 
@@ -265,7 +258,6 @@ public class BotOrchestratorService {
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
         List<TimeframeEntity> resolvedTimeframes = resolveTimeframes(request.timeframeIds());
-        validateBrokerTimeframes(owned.client(), resolvedTimeframes);
         Map<Long, IndicatorEntity> indicatorsById = resolveIndicators(request.conditions());
         boolean exists = ruleRepository.existsByAlgotradingId(bot.getId());
 
@@ -295,7 +287,6 @@ public class BotOrchestratorService {
         BusinessValidationChain.validate(bot, new BotNotArchivedConstraint());
 
         List<TimeframeEntity> resolvedTimeframes = resolveTimeframes(request.timeframeIds());
-        validateBrokerTimeframes(owned.client(), resolvedTimeframes);
         Map<Long, IndicatorEntity> indicatorsById = resolveIndicators(request.conditions());
 
         OrchestratorRuleContext context = new OrchestratorRuleContext(
@@ -370,19 +361,6 @@ public class BotOrchestratorService {
         BrokerClientEntity client = brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Broker client not found"));
         return new OwnedBot(bot, client);
-    }
-
-    private void validateBrokerTimeframes(BrokerClientEntity client, List<TimeframeEntity> timeframes) {
-        if (timeframes.isEmpty()) {
-            return;
-        }
-        BrokerEntity broker = brokerRepository.getRequiredById(client.getBrokerId());
-        for (TimeframeEntity timeframe : timeframes) {
-            BusinessValidationChain.validate(
-                    new BrokerTimeframeContext(broker.getCode(), timeframe.getCode()),
-                    BROKER_TIMEFRAME_CONSTRAINT
-            );
-        }
     }
 
     private BotExecutionSummaryView fetchExecutionSummary(long algotradingId) {

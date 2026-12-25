@@ -187,31 +187,6 @@ class PortalValidationConstraintsTest {
     }
 
     @Test
-    void brokerTimeframeConstraintRejectsH4OnlyForBitfinex() {
-        BrokerTimeframeConstraint constraint = new BrokerTimeframeConstraint();
-
-        assertThatThrownBy(() -> BusinessValidationChain.validate(
-                new BrokerTimeframeContext(BrokerCode.BITFINEX, TimeframeCode.H4), constraint))
-                .isInstanceOf(BusinessValidationException.class)
-                .hasMessage("Timeframe H4 is not supported for broker BITFINEX")
-                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
-                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
-
-        assertThatCode(() -> BusinessValidationChain.validate(
-                new BrokerTimeframeContext(BrokerCode.BITFINEX, TimeframeCode.M15), constraint))
-                .doesNotThrowAnyException();
-        assertThatCode(() -> BusinessValidationChain.validate(
-                new BrokerTimeframeContext(BrokerCode.BITFINEX, TimeframeCode.H1), constraint))
-                .doesNotThrowAnyException();
-        assertThatCode(() -> BusinessValidationChain.validate(
-                new BrokerTimeframeContext(BrokerCode.BITFINEX, TimeframeCode.D1), constraint))
-                .doesNotThrowAnyException();
-        assertThatCode(() -> BusinessValidationChain.validate(
-                new BrokerTimeframeContext(BrokerCode.BYBIT, TimeframeCode.H4), constraint))
-                .doesNotThrowAnyException();
-    }
-
-    @Test
     void brokerPairMatchConstraintAcceptsMatchingIdsAndRejectsMismatchesOrNulls() {
         BrokerPairMatchConstraint constraint = new BrokerPairMatchConstraint();
 

@@ -690,7 +690,7 @@ class AlgotradingServiceTest {
     }
 
     @Test
-    void updateParametersRejectsUnsupportedBrokerTimeframe() {
+    void updateParametersAllowsBitfinexH4Timeframe() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
         TimeframeEntity h4 = timeframe(TimeframeCode.H4);
         h4.setId(9L);
@@ -702,11 +702,11 @@ class AlgotradingServiceTest {
         AlgotradingParametersRequest request = new AlgotradingParametersRequest(
                 new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 9L);
 
-        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
-                .isInstanceOf(BusinessValidationException.class)
-                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
-                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
-        verify(algotradingRepository, never()).save(any());
+        AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
+
+        assertThat(bot.getTimeframeId()).isEqualTo(9L);
+        assertThat(view.timeframeId()).isEqualTo(9L);
+        verify(algotradingRepository).save(bot);
         verify(eventPublisher, never()).publishEvent(any());
     }
 
@@ -744,7 +744,7 @@ class AlgotradingServiceTest {
     }
 
     @Test
-    void rejectsBitfinexH4TimeframeOnCreateAndReload() {
+    void allowsBitfinexH4TimeframeOnCreateAndReload() {
         BrokerClientEntity paperClient = client();
         paperClient.setPaper(true);
         InstrumentPairEntity paperPair = pair(8L);
@@ -760,20 +760,23 @@ class AlgotradingServiceTest {
                 .set(Select.field(AlgotradingRequest.class, "strategyId"), 44L)
                 .set(Select.field(AlgotradingRequest.class, "instrumentPairId"), 8L)
                 .set(Select.field(AlgotradingRequest.class, "timeframeId"), 3L)
+                .set(Select.field(AlgotradingRequest.class, "sizingMode"), SizingMode.FIXED_VOLUME)
                 .set(Select.field(AlgotradingRequest.class, "leverage"), 1)
                 .create();
 
-        assertThatThrownBy(() -> service.create(USER_ID, request))
-                .isInstanceOf(BusinessValidationException.class)
-                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
-                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+        service.create(USER_ID, request);
+        ArgumentCaptor<AlgotradingEntity> saved = ArgumentCaptor.forClass(AlgotradingEntity.class);
+        verify(algotradingRepository).save(saved.capture());
+        assertThat(saved.getValue().getTimeframeId()).isEqualTo(3L);
 
         AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
         when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
-        assertThatThrownBy(() -> service.reloadParameters(USER_ID, BOT_ID))
-                .isInstanceOf(BusinessValidationException.class)
-                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
-                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+        org.mockito.Mockito.clearInvocations(eventPublisher);
+        service.reloadParameters(USER_ID, BOT_ID);
+        ArgumentCaptor<AlgotradingControlRequestedEvent> events =
+                ArgumentCaptor.forClass(AlgotradingControlRequestedEvent.class);
+        verify(eventPublisher).publishEvent(events.capture());
+        assertThat(events.getValue().command()).isEqualTo(BotControlCommand.RELOAD_PARAMS);
     }
 
     @Test

@@ -154,13 +154,15 @@ class BitfinexMarketDataFeedTest {
         CandleEvent addedCandle = candle(302L, "TESTETH:TESTUSD", Instant.parse("2025-01-01T10:05:00Z"));
         when(klineRestClient.fetchHistoricalKlines(INSTRUMENT_PAIR_ID, SYMBOL, TimeframeCode.M1, 5))
                 .thenReturn(List.of(initialCandle));
+        when(klineRestClient.fetchHistoricalKlines(INSTRUMENT_PAIR_ID, SYMBOL, TimeframeCode.H4, 5))
+                .thenReturn(List.of(initialCandle));
         when(klineRestClient.fetchHistoricalKlines(302L, "TESTETH:TESTUSD", TimeframeCode.M5, 5))
                 .thenReturn(List.of(addedCandle));
 
         feed.start(List.of(subscription(INSTRUMENT_PAIR_ID, SYMBOL, List.of(TimeframeCode.M1, TimeframeCode.H4))));
         assertThat(listenerCaptured.await(2, TimeUnit.SECONDS)).isTrue();
         verify(klineRestClient, timeout(2000)).fetchHistoricalKlines(INSTRUMENT_PAIR_ID, SYMBOL, TimeframeCode.M1, 5);
-        verify(klineRestClient, never()).fetchHistoricalKlines(INSTRUMENT_PAIR_ID, SYMBOL, TimeframeCode.H4, 5);
+        verify(klineRestClient, timeout(2000)).fetchHistoricalKlines(INSTRUMENT_PAIR_ID, SYMBOL, TimeframeCode.H4, 5);
 
         feed.updateSubscriptions(List.of(
                 subscription(INSTRUMENT_PAIR_ID, SYMBOL, List.of(TimeframeCode.M1)),

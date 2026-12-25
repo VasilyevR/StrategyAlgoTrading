@@ -51,8 +51,6 @@ import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
 import rv.trading.strategy.portal.validation.BotTimeframeChangeConstraint;
 import rv.trading.strategy.portal.validation.BrokerPairMatchConstraint;
 import rv.trading.strategy.portal.validation.BrokerPairMatchContext;
-import rv.trading.strategy.portal.validation.BrokerTimeframeConstraint;
-import rv.trading.strategy.portal.validation.BrokerTimeframeContext;
 import rv.trading.strategy.portal.validation.LeveragedExitModeConstraint;
 import rv.trading.strategy.portal.validation.LeveragedMarketTypeConstraint;
 import rv.trading.strategy.portal.validation.MaxPairLeverageConstraint;
@@ -90,9 +88,6 @@ public class AlgotradingService {
 
     private static final BusinessConstraint<BrokerPairMatchContext> BROKER_PAIR_MATCH_CONSTRAINT =
             new BrokerPairMatchConstraint();
-
-    private static final BusinessConstraint<BrokerTimeframeContext> BROKER_TIMEFRAME_CONSTRAINT =
-            new BrokerTimeframeConstraint();
 
     private final AlgotradingRepository algotradingRepository;
 
@@ -201,14 +196,6 @@ public class AlgotradingService {
                 new AlgotradingTimeframeChangeContext(entity, request.timeframeId()),
                 new BotTimeframeChangeConstraint()
         );
-        if (request.timeframeId() != null && !request.timeframeId().equals(entity.getTimeframeId())) {
-            TimeframeEntity timeframe = timeframeRepository.getRequiredById(request.timeframeId());
-            BrokerEntity broker = brokerRepository.getRequiredById(owned.client().getBrokerId());
-            BusinessValidationChain.validate(
-                    new BrokerTimeframeContext(broker.getCode(), timeframe.getCode()),
-                    BROKER_TIMEFRAME_CONSTRAINT
-            );
-        }
 
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         SizingMode targetSizingMode = request.sizingMode() != null ? request.sizingMode() : entity.getSizingMode();
@@ -489,10 +476,6 @@ public class AlgotradingService {
         BusinessValidationChain.validate(
                 new BitfinexPaperSymbolContext(broker.getCode(), client.isPaper(), pair.getSymbol()),
                 BITFINEX_PAPER_SYMBOL_CONSTRAINT
-        );
-        BusinessValidationChain.validate(
-                new BrokerTimeframeContext(broker.getCode(), timeframe.getCode()),
-                BROKER_TIMEFRAME_CONSTRAINT
         );
     }
 

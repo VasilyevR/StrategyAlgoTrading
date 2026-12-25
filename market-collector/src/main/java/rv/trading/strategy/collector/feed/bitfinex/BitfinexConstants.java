@@ -72,6 +72,8 @@ public final class BitfinexConstants {
 
     public static final String INTERVAL_1_HOUR = "1h";
 
+    public static final String INTERVAL_4_HOURS = "4h";
+
     public static final String INTERVAL_1_DAY = "1D";
 
     public static final String INTERVAL_1_WEEK = "1W";

@@ -450,27 +450,31 @@ class BotOrchestratorServiceTest {
     }
 
     @Test
-    void createAndUpdateRejectH4TimeframeForBitfinexBot() {
+    void createAndUpdateAllowH4TimeframeForBitfinexBot() {
         AlgotradingEntity bot = activeBot(TF_M1_ID);
         stubOwnedBot(bot, BrokerCode.BITFINEX);
         TimeframeEntity m1 = timeframe(TF_M1_ID, TimeframeCode.M1, 60);
         TimeframeEntity h4 = timeframe(4L, TimeframeCode.H4, 14400);
         when(timeframeRepository.findAllById(any())).thenReturn(List.of(m1, h4));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of());
+        InstrumentPairEntity pair = Instancio.of(InstrumentPairEntity.class)
+                .set(Select.field(InstrumentPairEntity.class, "symbol"), "tTESTBTC:TESTUSD")
+                .create();
+        pair.setId(PAIR_ID);
+        when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(pair));
+        when(timeframeRepository.findById(TF_M1_ID)).thenReturn(Optional.of(m1));
 
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
                 BOT_ID, true, List.of(TF_M1_ID, 4L), List.of(validMacdCondition()));
 
-        assertThatThrownBy(() -> service.create(USER_ID, request))
-                .isInstanceOf(BusinessValidationException.class)
-                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
-                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+        BotOrchestratorRuleView created = service.create(USER_ID, request);
+        assertThat(created.timeframes()).containsExactly(TimeframeCode.H4, TimeframeCode.M1);
 
         BotOrchestratorRuleEntity existingRule = existingRule(500L, true);
         when(ruleRepository.getRequiredById(500L)).thenReturn(existingRule);
-        assertThatThrownBy(() -> service.update(USER_ID, 500L, request))
-                .isInstanceOf(BusinessValidationException.class)
-                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
-                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+        BotOrchestratorRuleView updated = service.update(USER_ID, 500L, request);
+        assertThat(updated.timeframes()).containsExactly(TimeframeCode.H4, TimeframeCode.M1);
     }
 
     private static BotOrchestratorRuleEntity existingRule(long id, boolean enabled) {

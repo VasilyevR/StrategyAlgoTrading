@@ -83,12 +83,25 @@ class BitfinexKlineRestClientTest {
     }
 
     @Test
-    void returnsEmptyListForUnsupportedH4Timeframe() {
+    void mapsH4TimeframeToBitfinex4hEndpoint() {
+        Instant hourBoundary = Instant.now().truncatedTo(ChronoUnit.HOURS);
+        Instant pastOpenTime = hourBoundary.minus(8, ChronoUnit.HOURS);
+        String expectedPath = "/v2/candles/trade:4h:tTESTBTC:TESTUSD/hist";
+        String body = "[[%d,100.5,104.2,109.9,95.1,3.75]]".formatted(pastOpenTime.toEpochMilli());
+        WIRE_MOCK.stubFor(get(urlPathEqualTo(expectedPath))
+                .withQueryParam(BitfinexConstants.LIMIT_KEY, equalTo(Integer.toString(LIMIT)))
+                .willReturn(aResponse()
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody(body)));
+
         List<CandleEvent> candles = createClient().fetchHistoricalKlines(
                 INSTRUMENT_PAIR_ID, SYMBOL, TimeframeCode.H4, LIMIT);
 
-        assertThat(candles).isEmpty();
-        WIRE_MOCK.verify(0, getRequestedFor(urlPathEqualTo("/v2/candles/trade:4h:tTESTBTC:TESTUSD/hist")));
+        assertThat(candles).hasSize(1);
+        assertThat(candles.getFirst().timeframeCode()).isEqualTo(TimeframeCode.H4);
+        assertThat(candles.getFirst().closeTime()).isEqualTo(pastOpenTime.plusSeconds(14400));
+        WIRE_MOCK.verify(1, getRequestedFor(urlPathEqualTo(expectedPath))
+                .withQueryParam(BitfinexConstants.LIMIT_KEY, equalTo(Integer.toString(LIMIT))));
     }
 
     @Test

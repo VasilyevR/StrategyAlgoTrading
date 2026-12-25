@@ -18,7 +18,7 @@ public final class BitfinexTimeframeMapper {
             case M5 -> Optional.of(BitfinexConstants.INTERVAL_5_MINUTES);
             case M15 -> Optional.of(BitfinexConstants.INTERVAL_15_MINUTES);
             case H1 -> Optional.of(BitfinexConstants.INTERVAL_1_HOUR);
-            case H4 -> Optional.empty();
+            case H4 -> Optional.of(BitfinexConstants.INTERVAL_4_HOURS);
             case D1 -> Optional.of(BitfinexConstants.INTERVAL_1_DAY);
             case W1 -> Optional.of(BitfinexConstants.INTERVAL_1_WEEK);
         };
