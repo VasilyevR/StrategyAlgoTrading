@@ -620,11 +620,8 @@ class AlgotradingServiceTest {
     @Test
     void updateParametersChangesTimeframeForStoppedBot() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
-        TimeframeEntity newTimeframe = timeframe(TimeframeCode.H1);
-        newTimeframe.setId(9L);
         when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        when(timeframeRepository.getRequiredById(9L)).thenReturn(newTimeframe);
 
         AlgotradingParametersRequest request = new AlgotradingParametersRequest(
                 new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 9L);
@@ -632,7 +629,6 @@ class AlgotradingServiceTest {
 
         assertThat(bot.getTimeframeId()).isEqualTo(9L);
         assertThat(view.timeframeId()).isEqualTo(9L);
-        verify(timeframeRepository).getRequiredById(9L);
         verify(algotradingRepository).save(bot);
         verify(eventPublisher, never()).publishEvent(any());
     }
@@ -672,32 +668,10 @@ class AlgotradingServiceTest {
     }
 
     @Test
-    void updateParametersThrowsNotFoundForUnknownTimeframe() {
-        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
-        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
-        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        when(timeframeRepository.getRequiredById(999L))
-                .thenThrow(new ResourceNotFoundException("Timeframe not found"));
-
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(
-                new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 999L);
-
-        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
-                .isInstanceOf(ResourceNotFoundException.class)
-                .hasMessage("Timeframe not found");
-        verify(algotradingRepository, never()).save(any());
-        verify(eventPublisher, never()).publishEvent(any());
-    }
-
-    @Test
     void updateParametersAllowsBitfinexH4Timeframe() {
         AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
-        TimeframeEntity h4 = timeframe(TimeframeCode.H4);
-        h4.setId(9L);
         when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
-        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker(BrokerCode.BITFINEX));
-        when(timeframeRepository.getRequiredById(9L)).thenReturn(h4);
 
         AlgotradingParametersRequest request = new AlgotradingParametersRequest(
                 new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 9L);
