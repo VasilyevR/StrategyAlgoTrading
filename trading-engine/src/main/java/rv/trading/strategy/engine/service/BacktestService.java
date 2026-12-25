@@ -7,7 +7,6 @@ import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
-import rv.trading.strategy.engine.core.backtest.BacktestConstants;
 import rv.trading.strategy.engine.core.backtest.BacktestReportCacheService;
 import rv.trading.strategy.engine.core.backtest.BacktestSimulationRunner;
 import rv.trading.strategy.engine.core.port.credentials.BrokerCredentialsPort;
@@ -21,8 +20,6 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class BacktestService {
-
-    private static final Duration MAX_RANGE = Duration.ofDays(BacktestConstants.MAX_HISTORY_RANGE_DAYS);
 
     private final RuntimeConfigPort runtimeConfigPort;
 
@@ -73,9 +70,14 @@ public class BacktestService {
         if (!request.from().isBefore(request.to())) {
             throw new IllegalArgumentException("'from' must be before 'to'");
         }
-        if (Duration.between(request.from(), request.to()).compareTo(MAX_RANGE) > 0) {
+        if (request.tickMode() == null) {
+            throw new IllegalArgumentException("tickMode is required");
+        }
+        int maxRangeDays = request.tickMode().maxRangeDays();
+        if (Duration.between(request.from(), request.to()).compareTo(Duration.ofDays(maxRangeDays)) > 0) {
             throw new IllegalArgumentException(
-                    "Requested range exceeds maximum of " + BacktestConstants.MAX_HISTORY_RANGE_DAYS + " days");
+                    "Requested range exceeds maximum of " + maxRangeDays + " days for tick mode " + request.tickMode()
+            );
         }
         if (request.initialBalance() == null || request.initialBalance().signum() <= 0) {
             throw new IllegalArgumentException("initialBalance must be positive");
@@ -85,9 +87,6 @@ public class BacktestService {
         }
         if (request.slippagePercent() == null || request.slippagePercent().signum() < 0) {
             throw new IllegalArgumentException("slippagePercent must not be negative");
-        }
-        if (request.tickMode() == null) {
-            throw new IllegalArgumentException("tickMode is required");
         }
     }
 }

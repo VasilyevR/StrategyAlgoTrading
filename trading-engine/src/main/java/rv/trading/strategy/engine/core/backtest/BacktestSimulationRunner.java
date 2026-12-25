@@ -56,8 +56,8 @@ public class BacktestSimulationRunner {
         Set<TimeframeCode> timeframes = resolveTimeframes(config);
         TimeframeCode baseTimeframe = resolveBaseTimeframe(timeframes);
         Map<TimeframeCode, List<CandleEvent>> warmupByTimeframe = new EnumMap<>(TimeframeCode.class);
-        List<CandleEvent> baseCandles = new ArrayList<>();
-        List<CandleEvent> higherTimeframeCandles = new ArrayList<>();
+        Map<TimeframeCode, List<CandleEvent>> replayByTimeframe = new EnumMap<>(TimeframeCode.class);
+        List<CandleEvent> monitoredClosedCandles = new ArrayList<>();
         Duration maxWarmupDuration = Duration.ofDays(BacktestConstants.MAX_HISTORY_RANGE_DAYS);
 
         for (TimeframeCode timeframe : timeframes) {
@@ -94,23 +94,29 @@ public class BacktestSimulationRunner {
                     request.from(),
                     request.to()
             );
-            if (replayFetched == null) {
-                continue;
-            }
-            for (CandleEvent candle : replayFetched) {
-                if (candle == null) {
-                    continue;
-                }
-                if (timeframe == baseTimeframe) {
-                    baseCandles.add(candle);
-                } else {
-                    higherTimeframeCandles.add(candle);
+            List<CandleEvent> nonNullReplay = new ArrayList<>();
+            if (replayFetched != null) {
+                for (CandleEvent candle : replayFetched) {
+                    if (candle != null) {
+                        nonNullReplay.add(candle);
+                        monitoredClosedCandles.add(candle);
+                    }
                 }
             }
+            replayByTimeframe.put(timeframe, nonNullReplay);
         }
 
-        baseCandles.sort(Comparator.comparing(CandleEvent::openTime, Comparator.nullsLast(Comparator.naturalOrder())));
-        higherTimeframeCandles.sort(Comparator
+        BacktestDriverSeries driverSeries = resolveDriverCandles(
+                request,
+                config,
+                brokerCode,
+                marketCategory,
+                baseTimeframe,
+                replayByTimeframe
+        );
+        List<CandleEvent> driverCandles = driverSeries.candles();
+        driverCandles.sort(Comparator.comparing(CandleEvent::openTime, Comparator.nullsLast(Comparator.naturalOrder())));
+        monitoredClosedCandles.sort(Comparator
                 .comparing(CandleEvent::closeTime, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(candle -> candle.timeframeCode().duration()));
 
@@ -145,10 +151,10 @@ public class BacktestSimulationRunner {
                     error != null && !error.isBlank() ? error : "Backtest worker failed during warm-up");
         }
 
-        replay(worker, brokerPort, clock, config, runtimeConfigPort, baseCandles, higherTimeframeCandles);
+        replay(worker, brokerPort, clock, config, runtimeConfigPort, driverSeries, monitoredClosedCandles);
 
-        if (!baseCandles.isEmpty()) {
-            CandleEvent lastCandle = baseCandles.get(baseCandles.size() - 1);
+        if (!driverCandles.isEmpty()) {
+            CandleEvent lastCandle = driverCandles.get(driverCandles.size() - 1);
             Instant closeTime = lastCandle.closeTime() != null ? lastCandle.closeTime() : request.to();
             clock.advanceTo(closeTime);
             brokerPort.closeOpenPositionAtEnd(
@@ -169,23 +175,66 @@ public class BacktestSimulationRunner {
         );
     }
 
+    private BacktestDriverSeries resolveDriverCandles(
+            BacktestRequest request,
+            AlgotradingRuntimeConfig config,
+            BrokerCode brokerCode,
+            String marketCategory,
+            TimeframeCode baseTimeframe,
+            Map<TimeframeCode, List<CandleEvent>> replayByTimeframe
+    ) {
+        List<CandleEvent> baseCandles = replayByTimeframe.getOrDefault(baseTimeframe, List.of());
+        if (!request.tickMode().usesMinuteStream()) {
+            return new BacktestDriverSeries(new ArrayList<>(baseCandles), false);
+        }
+        if (replayByTimeframe.containsKey(TimeframeCode.M1)) {
+            return new BacktestDriverSeries(new ArrayList<>(replayByTimeframe.get(TimeframeCode.M1)), true);
+        }
+        List<CandleEvent> fetchedMinuteCandles = marketHistoryPort.loadHistoricalRange(
+                brokerCode,
+                config.instrumentPairId(),
+                config.symbol(),
+                marketCategory,
+                TimeframeCode.M1,
+                request.from(),
+                request.to()
+        );
+        List<CandleEvent> minuteCandles = new ArrayList<>();
+        if (fetchedMinuteCandles != null) {
+            for (CandleEvent candle : fetchedMinuteCandles) {
+                if (candle != null) {
+                    minuteCandles.add(candle);
+                }
+            }
+        }
+        if (minuteCandles.isEmpty()) {
+            log.warn("No M1 candles returned for algotradingId={}, falling back to {} candles",
+                    config.algotradingId(), baseTimeframe);
+            return new BacktestDriverSeries(new ArrayList<>(baseCandles), false);
+        }
+        return new BacktestDriverSeries(minuteCandles, true);
+    }
+
     private void replay(
             AlgotradingWorker worker,
             SimulatedBrokerExecutionPort brokerPort,
             BacktestClock clock,
             AlgotradingRuntimeConfig config,
             BacktestRuntimeConfigPort runtimeConfigPort,
-            List<CandleEvent> baseCandles,
-            List<CandleEvent> higherTimeframeCandles
+            BacktestDriverSeries driverSeries,
+            List<CandleEvent> monitoredClosedCandles
     ) {
-        int higherIndex = 0;
-        for (CandleEvent baseCandle : baseCandles) {
+        int monitoredIndex = 0;
+        boolean minuteStreamActive = driverSeries.minuteStreamActive();
+        for (CandleEvent driverCandle : driverSeries.candles()) {
             if (worker.isStopped()) {
                 log.warn("Backtest worker stopped early for algotradingId={}, reason={}",
                         config.algotradingId(), runtimeConfigPort.getLastErrorMessage());
                 break;
             }
-            List<TickEvent> ticks = buildOhlcTicks(baseCandle);
+            List<TickEvent> ticks = minuteStreamActive
+                    ? buildMinuteOhlcTicks(driverCandle)
+                    : buildOhlcTicks(driverCandle);
             for (TickEvent tick : ticks) {
                 clock.advanceTo(tick.timestamp());
                 brokerPort.updateMarketPrice(tick.lastPrice());
@@ -195,24 +244,40 @@ public class BacktestSimulationRunner {
                         tick.lastPrice(),
                         tick.timestamp()
                 );
-                worker.onTick(tick);
+                if (!minuteStreamActive) {
+                    worker.onTick(tick);
+                }
             }
-            Instant closeTime = baseCandle.closeTime() != null ? baseCandle.closeTime() : baseCandle.openTime();
+            if (minuteStreamActive && !ticks.isEmpty()) {
+                worker.onTick(ticks.get(ticks.size() - 1));
+            }
+            Instant closeTime = driverCandle.closeTime() != null ? driverCandle.closeTime() : driverCandle.openTime();
             clock.advanceTo(closeTime);
-            worker.onCandleClosed(baseCandle);
 
-            while (higherIndex < higherTimeframeCandles.size()) {
-                CandleEvent higherCandle = higherTimeframeCandles.get(higherIndex);
-                Instant higherCloseTime = higherCandle.closeTime() != null
-                        ? higherCandle.closeTime()
-                        : higherCandle.openTime();
-                if (higherCloseTime != null && !higherCloseTime.isAfter(closeTime)) {
-                    worker.onCandleClosed(higherCandle);
-                    higherIndex++;
+            while (monitoredIndex < monitoredClosedCandles.size()) {
+                CandleEvent monitoredCandle = monitoredClosedCandles.get(monitoredIndex);
+                Instant monitoredCloseTime = monitoredCandle.closeTime() != null
+                        ? monitoredCandle.closeTime()
+                        : monitoredCandle.openTime();
+                if (monitoredCloseTime != null && !monitoredCloseTime.isAfter(closeTime)) {
+                    worker.onCandleClosed(monitoredCandle);
+                    monitoredIndex++;
                 } else {
                     break;
                 }
             }
+        }
+
+        while (!worker.isStopped() && monitoredIndex < monitoredClosedCandles.size()) {
+            CandleEvent monitoredCandle = monitoredClosedCandles.get(monitoredIndex);
+            Instant monitoredCloseTime = monitoredCandle.closeTime() != null
+                    ? monitoredCandle.closeTime()
+                    : monitoredCandle.openTime();
+            if (monitoredCloseTime != null) {
+                clock.advanceTo(monitoredCloseTime);
+            }
+            worker.onCandleClosed(monitoredCandle);
+            monitoredIndex++;
         }
     }
 
@@ -235,6 +300,30 @@ public class BacktestSimulationRunner {
                 new TickEvent(candle.instrumentPairId(), candle.symbol(), second, second, second, start.plus(quarter)),
                 new TickEvent(candle.instrumentPairId(), candle.symbol(), third, third, third, start.plus(quarter.multipliedBy(2))),
                 new TickEvent(candle.instrumentPairId(), candle.symbol(), close, close, close, start.plus(quarter.multipliedBy(3)))
+        );
+    }
+
+    private static List<TickEvent> buildMinuteOhlcTicks(CandleEvent candle) {
+        BigDecimal open = candle.open();
+        BigDecimal high = candle.high();
+        BigDecimal low = candle.low();
+        BigDecimal close = candle.close();
+        boolean bullish = close.compareTo(open) >= 0;
+
+        BigDecimal second = bullish ? low : high;
+        BigDecimal third = bullish ? high : low;
+
+        Duration duration = candle.timeframeCode().duration();
+        Instant start = candle.openTime() != null ? candle.openTime() : candle.closeTime().minus(duration);
+        Instant end = candle.closeTime() != null ? candle.closeTime() : start.plus(duration);
+        Duration quarter = Duration.between(start, end).dividedBy(4);
+        Instant closeTickTime = end.minusSeconds(1);
+
+        return List.of(
+                new TickEvent(candle.instrumentPairId(), candle.symbol(), open, open, open, start),
+                new TickEvent(candle.instrumentPairId(), candle.symbol(), second, second, second, start.plus(quarter)),
+                new TickEvent(candle.instrumentPairId(), candle.symbol(), third, third, third, start.plus(quarter.multipliedBy(2))),
+                new TickEvent(candle.instrumentPairId(), candle.symbol(), close, close, close, closeTickTime)
         );
     }
 

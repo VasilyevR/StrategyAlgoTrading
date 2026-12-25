@@ -154,6 +154,34 @@ class BacktestServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void enforcesPerTickModeMaxRangeDays() {
+        Instant from = Instant.parse("2026-01-01T00:00:00Z");
+        BacktestRequest minuteStreamTooLong = new BacktestRequest(
+                ALGOTRADING_ID, from, from.plusSeconds(86400L * 36), BigDecimal.TEN,
+                BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.M1_STREAM
+        );
+        BacktestRequest ohlcAtLimit = new BacktestRequest(
+                ALGOTRADING_ID, from, from.plusSeconds(86400L * 180), BigDecimal.TEN,
+                BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.OHLC_4_TICKS
+        );
+        AlgotradingRuntimeConfig config = runtimeConfig();
+        DecryptedBrokerCredentials credentials = credentials();
+        BacktestReport report = report(false);
+
+        assertThatThrownBy(() -> backtestService.runBacktest(minuteStreamTooLong))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("35");
+
+        given(runtimeConfigPort.loadConfig(ALGOTRADING_ID)).willReturn(Optional.of(config));
+        given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
+        given(reportCacheService.buildCacheKey(ohlcAtLimit, config)).willReturn(CACHE_KEY);
+        given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.empty());
+        given(simulationRunner.run(ohlcAtLimit, config, BrokerCode.BYBIT, "linear")).willReturn(report);
+
+        assertThat(backtestService.runBacktest(ohlcAtLimit)).isEqualTo(report);
+    }
+
     private static BacktestRequest validRequest() {
         return new BacktestRequest(
                 ALGOTRADING_ID,

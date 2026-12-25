@@ -761,6 +761,20 @@ class AlgotradingWorkerTest {
     }
 
     @Test
+    void onTickSkipsSignalEvaluationWhenOpenPositionExistsInTrailingStopMode() {
+        config = config(ExitMode.TRAILING_STOP);
+        worker = new AlgotradingWorker();
+        worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,
+                runtimeConfigPort, persistence, positionSizer, signalEvaluator, indicatorRegistry);
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.of(position(PositionSide.LONG, new BigDecimal("95"))));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        verify(signalEvaluator, never()).evaluate(any(BarSeries.class), any(), any());
+    }
+
+    @Test
     void ensureStopLossForPositionKeepsWorkerActiveWhenBrokerThrowsHttpServerErrorException() {
         config = config(ExitMode.HYBRID);
         worker.initialize(config, new BarSeriesBuffer(), configValidator, marketHistoryPort, broker,

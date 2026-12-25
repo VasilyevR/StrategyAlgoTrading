@@ -45,7 +45,7 @@ public class InternalHttpClientsConfig {
             @Value("${services.market-collector.url}") String baseUrl,
             @Value("${services.internal-token}") String internalToken,
             @Value("${services.market-collector.connect-timeout:PT3S}") Duration connectTimeout,
-            @Value("${services.market-collector.read-timeout:PT60S}") Duration readTimeout
+            @Value("${services.market-collector.read-timeout:PT90S}") Duration readTimeout
     ) {
         requireInternalToken(internalToken);
         HttpClient httpClient = HttpClient.newBuilder()

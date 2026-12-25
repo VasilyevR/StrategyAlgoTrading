@@ -4,6 +4,7 @@ import org.ta4j.core.Bar;
 import org.ta4j.core.BarSeries;
 import org.ta4j.core.BaseBarSeries;
 import org.ta4j.core.BaseBarSeriesBuilder;
+import org.ta4j.core.num.DoubleNumFactory;
 import rv.trading.strategy.contracts.event.CandleEvent;
 import rv.trading.strategy.contracts.event.TickEvent;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
@@ -23,6 +24,7 @@ public class BarSeriesBuffer {
         this.series = (BaseBarSeries) new BaseBarSeriesBuilder()
                 .withName("algotrading")
                 .withMaxBarCount(DEFAULT_MAXIMUM_BAR_COUNT)
+                .withNumFactory(DoubleNumFactory.getInstance())
                 .build();
     }
 

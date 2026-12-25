@@ -7,6 +7,7 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.OrderSide;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.SignalStatus;
@@ -201,6 +202,9 @@ public class AlgotradingWorker {
 
             Optional<PositionEntity> openPosition = persistenceService.loadOpenPosition(
                     config.brokerClientId(), config.instrumentPairId());
+            if (openPosition.isPresent() && config.exitMode() == ExitMode.TRAILING_STOP) {
+                return;
+            }
             if (openPosition.isEmpty() && isOrchestratorEnabled() && !persistenceService.hasActiveOrders(
                     config.brokerClientId(), config.instrumentPairId())) {
                 evaluateOrchestratorSwitch();

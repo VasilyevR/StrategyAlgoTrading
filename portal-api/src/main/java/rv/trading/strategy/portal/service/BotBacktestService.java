@@ -76,7 +76,8 @@ public class BotBacktestService {
                 BacktestDefaultParameter.PERIOD_DAYS.intValue(),
                 BacktestDefaultParameter.INITIAL_BALANCE.value(),
                 BrokerBacktestFee.defaultFeeRate(broker.getCode()),
-                BacktestDefaultParameter.SLIPPAGE_PERCENT.value()
+                BacktestDefaultParameter.SLIPPAGE_PERCENT.value(),
+                BacktestTickMode.M1_STREAM
         );
 
         return new BotBacktestContext(
@@ -92,6 +93,13 @@ public class BotBacktestService {
 
     public BotBacktestResult runBacktest(long userId, long botId, BotBacktestForm form) {
         ensureOwnedBot(userId, botId);
+        int maxRangeDays = form.tickMode().maxRangeDays();
+        if (form.periodDays() > maxRangeDays) {
+            return new BotBacktestResult(
+                    null,
+                    "Invalid parameters: periodDays exceeds maximum of " + maxRangeDays + " days for " + form.tickMode()
+            );
+        }
 
         Instant to = Instant.now(clock).truncatedTo(ChronoUnit.HOURS);
         Instant from = to.minus(Duration.ofDays(form.periodDays()));
@@ -102,7 +110,7 @@ public class BotBacktestService {
                 form.initialBalance(),
                 form.feeRatePercent(),
                 form.slippagePercent(),
-                BacktestTickMode.OHLC_4_TICKS
+                form.tickMode()
         );
 
         try {

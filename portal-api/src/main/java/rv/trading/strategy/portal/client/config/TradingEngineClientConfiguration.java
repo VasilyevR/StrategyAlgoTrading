@@ -29,7 +29,7 @@ public class TradingEngineClientConfiguration {
             @Value("${services.trade-engine.url}") String baseUrl,
             @Value("${services.internal-token}") String token,
             @Value("${services.trade-engine.connect-timeout:PT3S}") Duration connectTimeout,
-            @Value("${services.trade-engine.read-timeout:PT60S}") Duration readTimeout
+            @Value("${services.trade-engine.read-timeout:PT90S}") Duration readTimeout
     ) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(connectTimeout);

@@ -126,7 +126,8 @@ class BotBacktestServiceTest {
                 30,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02")
+                new BigDecimal("0.02"),
+                BacktestTickMode.M1_STREAM
         );
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
@@ -174,6 +175,7 @@ class BotBacktestServiceTest {
                 .isEqualByComparingTo(BrokerBacktestFee.BITFINEX.feeRatePercent());
         assertThat(context.defaultForm().slippagePercent())
                 .isEqualByComparingTo(BacktestDefaultParameter.SLIPPAGE_PERCENT.value());
+        assertThat(context.defaultForm().tickMode()).isEqualTo(BacktestTickMode.M1_STREAM);
     }
 
     @Test
@@ -186,7 +188,8 @@ class BotBacktestServiceTest {
                 30,
                 new BigDecimal("2500"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02")
+                new BigDecimal("0.02"),
+                BacktestTickMode.OHLC_4_TICKS
         );
         BacktestReport report = Instancio.create(BacktestReport.class);
 
@@ -211,6 +214,30 @@ class BotBacktestServiceTest {
     }
 
     @Test
+    void runBacktestReturnsErrorWhenPeriodExceedsTickModeLimit() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                36,
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02"),
+                BacktestTickMode.M1_STREAM
+        );
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.errorMessage()).contains("35");
+        verifyNoInteractions(tradingEngineClient);
+    }
+
+    @Test
     void runBacktestMapsProblemDetailResponseExceptionToErrorResult() {
         long userId = 11L;
         long botId = 99L;
@@ -220,7 +247,8 @@ class BotBacktestServiceTest {
                 30,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02")
+                new BigDecimal("0.02"),
+                BacktestTickMode.M1_STREAM
         );
         String body = "{\"status\":400,\"title\":\"Bad Request\",\"detail\":\"Not enough candle history\"}";
         HttpHeaders headers = new HttpHeaders();
@@ -258,7 +286,8 @@ class BotBacktestServiceTest {
                 30,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02")
+                new BigDecimal("0.02"),
+                BacktestTickMode.M1_STREAM
         );
 
         when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);

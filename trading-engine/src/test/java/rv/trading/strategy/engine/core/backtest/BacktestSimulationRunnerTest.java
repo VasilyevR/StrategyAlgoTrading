@@ -43,6 +43,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class BacktestSimulationRunnerTest {
@@ -266,6 +269,304 @@ class BacktestSimulationRunnerTest {
                 });
         assertThat(report.totalTrades()).isGreaterThan(0);
         assertThat(report.timeframeSummaries()).isNotEmpty();
+    }
+
+    @Test
+    void usesMinuteStreamForIntraBarEntryWithoutFetchingMinuteWarmupAndDeliversMonitoredCandlesAtCloseBoundaries() {
+        Instant from = Instant.parse("2026-01-01T01:00:00Z");
+        List<CandleEvent> m15Warmup = buildCandles(
+                TimeframeCode.M15,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                new double[]{100, 99, 98, 97}
+        );
+        CandleEvent firstM15 = new CandleEvent(
+                INSTRUMENT_PAIR_ID,
+                SYMBOL,
+                TimeframeCode.M15,
+                from,
+                from.plus(Duration.ofMinutes(15)),
+                new BigDecimal("97"),
+                new BigDecimal("140"),
+                new BigDecimal("96"),
+                new BigDecimal("112"),
+                BigDecimal.TEN,
+                true
+        );
+        CandleEvent secondM15 = new CandleEvent(
+                INSTRUMENT_PAIR_ID,
+                SYMBOL,
+                TimeframeCode.M15,
+                from.plus(Duration.ofMinutes(15)),
+                from.plus(Duration.ofMinutes(30)),
+                new BigDecimal("112"),
+                new BigDecimal("120"),
+                new BigDecimal("110"),
+                new BigDecimal("118"),
+                BigDecimal.TEN,
+                true
+        );
+        CandleEvent thirdM15 = new CandleEvent(
+                INSTRUMENT_PAIR_ID,
+                SYMBOL,
+                TimeframeCode.M15,
+                from.plus(Duration.ofMinutes(30)),
+                from.plus(Duration.ofMinutes(45)),
+                new BigDecimal("118"),
+                new BigDecimal("121"),
+                new BigDecimal("114"),
+                new BigDecimal("116"),
+                BigDecimal.TEN,
+                true
+        );
+        CandleEvent fourthM15 = new CandleEvent(
+                INSTRUMENT_PAIR_ID,
+                SYMBOL,
+                TimeframeCode.M15,
+                from.plus(Duration.ofMinutes(45)),
+                from.plus(Duration.ofMinutes(60)),
+                new BigDecimal("116"),
+                new BigDecimal("117"),
+                new BigDecimal("100"),
+                new BigDecimal("102"),
+                BigDecimal.TEN,
+                true
+        );
+        List<CandleEvent> m15Replay = List.of(firstM15, secondM15, thirdM15, fourthM15);
+        List<CandleEvent> h1Replay = buildCandles(TimeframeCode.H1, from, new double[]{102});
+        double[] minuteCloses = new double[60];
+        for (int i = 0; i < 60; i++) {
+            if (i < 5) {
+                minuteCloses[i] = 97;
+            } else if (i == 5) {
+                minuteCloses[i] = 108;
+            } else if (i < 15) {
+                minuteCloses[i] = 112;
+            } else if (i < 45) {
+                minuteCloses[i] = 118;
+            } else {
+                minuteCloses[i] = 102;
+            }
+        }
+        List<CandleEvent> m1Replay = buildCandles(TimeframeCode.M1, from, minuteCloses);
+        Instant to = from.plus(Duration.ofMinutes(60));
+
+        OrchestratorRuntimeConfig orchestrator = new OrchestratorRuntimeConfig(
+                true,
+                List.of(TimeframeCode.H1, TimeframeCode.M15),
+                List.of(new OrchestratorConditionConfig(
+                        IndicatorCode.SMA_CROSS,
+                        Map.of(IndicatorParamKeys.FAST_PERIOD, 2, IndicatorParamKeys.SLOW_PERIOD, 4),
+                        IndicatorSnapshotKeys.FAST,
+                        ComparisonOperator.GT,
+                        OrchestratorRightOperandType.THRESHOLD,
+                        BigDecimal.ZERO,
+                        null,
+                        null,
+                        null,
+                        1
+                ))
+        );
+        AlgotradingRuntimeConfig config = baseConfig(
+                TimeframeCode.M15,
+                ExitMode.SIGNAL_MARKET,
+                SizingMode.FIXED_VOLUME,
+                BigDecimal.ONE,
+                1,
+                List.of(smaCrossIndicator(2, 4)),
+                orchestrator
+        );
+        BacktestRequest request = new BacktestRequest(
+                ALGOTRADING_ID, from, to, new BigDecimal("10000"),
+                new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.M1_STREAM
+        );
+
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M15), any(Instant.class), eq(from)
+        )).willReturn(m15Warmup);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M15), eq(from), eq(to)
+        )).willReturn(m15Replay);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.H1), any(Instant.class), eq(from)
+        )).willReturn(List.of());
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.H1), eq(from), eq(to)
+        )).willReturn(h1Replay);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M1), eq(from), eq(to)
+        )).willReturn(m1Replay);
+
+        BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
+
+        verify(marketHistoryPort, never()).loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M1), any(Instant.class), eq(from)
+        );
+        verify(marketHistoryPort, times(1)).loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M1), eq(from), eq(to)
+        );
+        assertThat(report.totalTrades()).isGreaterThan(0);
+        assertThat(report.trades().getFirst().openedAt())
+                .isAfterOrEqualTo(from.plus(Duration.ofMinutes(5)))
+                .isBefore(from.plus(Duration.ofMinutes(15)));
+        assertThat(report.trades().getFirst().entryPrice())
+                .isGreaterThan(new BigDecimal("100"))
+                .isLessThan(new BigDecimal("120"));
+        assertThat(report.timeframeSummaries())
+                .extracting(summary -> summary.timeframeCode())
+                .doesNotContain(TimeframeCode.M1);
+        assertThat(report.orchestratorSwitches())
+                .allSatisfy(sw -> assertThat(sw.switchedAt()).isEqualTo(to));
+    }
+
+    @Test
+    void reusesMinuteReplayCandlesWithoutFetchingTwiceWhenBotTimeframeIsM1() {
+        Instant from = Instant.parse("2026-01-01T00:04:00Z");
+        List<CandleEvent> warmupCandles = buildCandles(
+                TimeframeCode.M1,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                new double[]{100, 100, 98, 96}
+        );
+        List<CandleEvent> replayCandles = buildCandles(
+                TimeframeCode.M1,
+                from,
+                new double[]{94, 92, 95, 100, 108, 115, 120, 118, 112, 105, 98, 95}
+        );
+        Instant to = replayCandles.get(replayCandles.size() - 1).closeTime();
+
+        AlgotradingRuntimeConfig config = baseConfig(
+                TimeframeCode.M1,
+                ExitMode.SIGNAL_MARKET,
+                SizingMode.FIXED_VOLUME,
+                BigDecimal.ONE,
+                1,
+                List.of(smaCrossIndicator(2, 4)),
+                null
+        );
+        BacktestRequest request = new BacktestRequest(
+                ALGOTRADING_ID, from, to, new BigDecimal("10000"),
+                new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.M1_STREAM
+        );
+
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M1), any(Instant.class), eq(from)
+        )).willReturn(warmupCandles);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M1), eq(from), eq(to)
+        )).willReturn(replayCandles);
+
+        BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
+
+        verify(marketHistoryPort, times(1)).loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M1), eq(from), eq(to)
+        );
+        assertThat(report.totalTrades()).isGreaterThan(0);
+    }
+
+    @Test
+    void triggersTrailingStopOnIntraMinuteWickInMinuteStreamMode() {
+        Instant from = Instant.parse("2026-01-01T01:00:00Z");
+        List<CandleEvent> m15Warmup = buildCandles(
+                TimeframeCode.M15,
+                Instant.parse("2025-12-31T23:30:00Z"),
+                new double[]{100, 99, 98, 97, 96, 95}
+        );
+        List<CandleEvent> m15Replay = buildCandles(
+                TimeframeCode.M15,
+                from,
+                new double[]{96, 104, 112, 120}
+        );
+        Instant to = from.plus(Duration.ofMinutes(60));
+
+        List<CandleEvent> m1Replay = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            Instant openTime = from.plus(Duration.ofMinutes(i));
+            Instant closeTime = openTime.plus(Duration.ofMinutes(1));
+            BigDecimal open = BigDecimal.valueOf(i < 15 ? 96 : i < 30 ? 104 : i < 45 ? 112 : 120);
+            BigDecimal close = open;
+            BigDecimal high = open.add(BigDecimal.ONE);
+            BigDecimal low = open.subtract(BigDecimal.ONE);
+            if (i == 50) {
+                open = BigDecimal.valueOf(120);
+                high = BigDecimal.valueOf(122);
+                low = BigDecimal.valueOf(60);
+                close = BigDecimal.valueOf(121);
+            }
+            m1Replay.add(new CandleEvent(
+                    INSTRUMENT_PAIR_ID,
+                    SYMBOL,
+                    TimeframeCode.M1,
+                    openTime,
+                    closeTime,
+                    open,
+                    high,
+                    low,
+                    close,
+                    BigDecimal.TEN,
+                    true
+            ));
+        }
+
+        AlgotradingRuntimeConfig config = baseConfig(
+                TimeframeCode.M15,
+                ExitMode.TRAILING_STOP,
+                SizingMode.FIXED_VOLUME,
+                BigDecimal.ONE,
+                1,
+                List.of(
+                        smaCrossIndicator(2, 4),
+                        new StrategyIndicatorConfig(
+                                IndicatorCode.SAR,
+                                "Parabolic SAR",
+                                IndicatorRole.TRAILING_STOP,
+                                2,
+                                Map.of(
+                                        IndicatorParamKeys.ACCELERATION_START, 0.02,
+                                        IndicatorParamKeys.ACCELERATION_INCREMENT, 0.02,
+                                        IndicatorParamKeys.MAX_ACCELERATION, 0.2
+                                )
+                        )
+                ),
+                null
+        );
+        BacktestRequest request = new BacktestRequest(
+                ALGOTRADING_ID, from, to, new BigDecimal("10000"),
+                new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.M1_STREAM
+        );
+
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M15), any(Instant.class), eq(from)
+        )).willReturn(m15Warmup);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M15), eq(from), eq(to)
+        )).willReturn(m15Replay);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M1), eq(from), eq(to)
+        )).willReturn(m1Replay);
+
+        BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
+
+        assertThat(report.totalTrades()).isGreaterThan(0);
+        assertThat(report.trades())
+                .anySatisfy(trade -> {
+                    assertThat(trade.exitReason()).isEqualTo(BacktestExitReason.TRAILING_STOP.name());
+                    assertThat(trade.closedAt()).isBetween(
+                            from.plus(Duration.ofMinutes(50)),
+                            from.plus(Duration.ofMinutes(51)).minusSeconds(1)
+                    );
+                });
     }
 
     private static AlgotradingRuntimeConfig baseConfig(
