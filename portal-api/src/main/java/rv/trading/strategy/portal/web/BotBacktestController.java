@@ -47,10 +47,21 @@ public class BotBacktestController {
         model.addAttribute("botId", id);
         if (bindingResult.hasErrors()) {
             String message = formatValidationErrors(bindingResult);
-            model.addAttribute("result", new BotBacktestResult(null, message));
+            model.addAttribute("result", new BotBacktestResult(null, message, null));
             return BacktestViewFragment.RESULT.viewName();
         }
         BotBacktestResult result = botBacktestService.runBacktest(principal.id(), id, form);
+        model.addAttribute("result", result);
+        return BacktestViewFragment.RESULT.viewName();
+    }
+
+    @GetMapping("/bots/{id}/backtest/jobs/{jobId}")
+    public String pollBacktestJob(@AuthenticationPrincipal PortalUserPrincipal principal,
+                                  @PathVariable long id,
+                                  @PathVariable String jobId,
+                                  Model model) {
+        model.addAttribute("botId", id);
+        BotBacktestResult result = botBacktestService.pollBacktestJob(principal.id(), id, jobId);
         model.addAttribute("result", result);
         return BacktestViewFragment.RESULT.viewName();
     }

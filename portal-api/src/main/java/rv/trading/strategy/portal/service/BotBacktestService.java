@@ -9,8 +9,9 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import rv.trading.strategy.contracts.dto.internal.BacktestReport;
+import rv.trading.strategy.contracts.dto.internal.BacktestJobView;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
+import rv.trading.strategy.contracts.enums.BacktestJobStatus;
 import rv.trading.strategy.contracts.enums.BacktestTickMode;
 import rv.trading.strategy.portal.client.TradingEngineClient;
 import rv.trading.strategy.portal.dto.backtest.BacktestDefaultParameter;
@@ -97,7 +98,8 @@ public class BotBacktestService {
         if (form.periodDays() > maxRangeDays) {
             return new BotBacktestResult(
                     null,
-                    "Invalid parameters: periodDays exceeds maximum of " + maxRangeDays + " days for " + form.tickMode()
+                    "Invalid parameters: periodDays exceeds maximum of " + maxRangeDays + " days for " + form.tickMode(),
+                    null
             );
         }
 
@@ -114,18 +116,62 @@ public class BotBacktestService {
         );
 
         try {
-            BacktestReport report = tradingEngineClient.runBacktest(request);
-            return new BotBacktestResult(report, null);
+            BacktestJobView job = tradingEngineClient.submitBacktest(request);
+            return mapJobToResult(job);
         } catch (RestClientResponseException exception) {
             String message = extractErrorDetail(exception);
             log.warn("Backtest request failed for bot {} with status {}: {}",
                     botId, exception.getStatusCode(), message);
-            return new BotBacktestResult(null, message);
+            return new BotBacktestResult(null, message, null);
         } catch (RestClientException exception) {
             log.warn("Trading engine unavailable during backtest for bot {}: {}",
                     botId, exception.getMessage());
-            return new BotBacktestResult(null, BacktestErrorMessage.ENGINE_UNAVAILABLE.text());
+            return new BotBacktestResult(null, BacktestErrorMessage.ENGINE_UNAVAILABLE.text(), null);
         }
+    }
+
+    public BotBacktestResult pollBacktestJob(long userId, long botId, String jobId) {
+        ensureOwnedBot(userId, botId);
+        BacktestJobView job;
+        try {
+            job = tradingEngineClient.getBacktestJob(jobId);
+        } catch (RestClientResponseException exception) {
+            String message = extractErrorDetail(exception);
+            log.warn("Backtest job poll failed for bot {} job {} with status {}: {}",
+                    botId, jobId, exception.getStatusCode(), message);
+            return new BotBacktestResult(null, message, null);
+        } catch (RestClientException exception) {
+            log.warn("Trading engine unavailable while polling backtest job {} for bot {}: {}",
+                    jobId, botId, exception.getMessage());
+            return new BotBacktestResult(null, BacktestErrorMessage.ENGINE_UNAVAILABLE.text(), null);
+        }
+        if (job == null) {
+            return new BotBacktestResult(null, BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text(), null);
+        }
+        if (job.algotradingId() != botId) {
+            throw new ResourceNotFoundException("Backtest job not found: " + jobId);
+        }
+        return mapJobToResult(job);
+    }
+
+    private static BotBacktestResult mapJobToResult(BacktestJobView job) {
+        if (job == null || job.status() == null) {
+            return new BotBacktestResult(null, BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text(), null);
+        }
+        if (job.status() == BacktestJobStatus.COMPLETED) {
+            return new BotBacktestResult(job.report(), null, null);
+        }
+        if (job.status() == BacktestJobStatus.FAILED) {
+            return new BotBacktestResult(null, nonBlankOrFallback(job.errorMessage()), null);
+        }
+        return new BotBacktestResult(null, null, job.jobId());
+    }
+
+    private static String nonBlankOrFallback(String message) {
+        if (message != null && !message.isBlank()) {
+            return message;
+        }
+        return BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text();
     }
 
     private AlgotradingEntity ensureOwnedBot(long userId, long botId) {

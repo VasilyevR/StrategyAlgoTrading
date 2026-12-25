@@ -155,7 +155,7 @@ class BotBacktestControllerWebTest {
                 true
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
-                .thenReturn(new BotBacktestResult(report, null));
+                .thenReturn(new BotBacktestResult(report, null, null));
 
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
@@ -187,7 +187,7 @@ class BotBacktestControllerWebTest {
                 BacktestTickMode.OHLC_4_TICKS
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
-                .thenReturn(new BotBacktestResult(null, "Trading engine is currently unavailable."));
+                .thenReturn(new BotBacktestResult(null, "Trading engine is currently unavailable.", null));
 
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
@@ -217,6 +217,81 @@ class BotBacktestControllerWebTest {
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
                 .andExpect(content().string(containsString("alert-warning")))
                 .andExpect(content().string(containsString("Invalid parameters")));
+    }
+
+    @Test
+    void rendersPollingBlockWhenSubmitReturnsRunningResult() throws Exception {
+        BotBacktestForm form = new BotBacktestForm(
+                30,
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02"),
+                BacktestTickMode.M1_STREAM
+        );
+        when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
+                .thenReturn(new BotBacktestResult(null, null, "job-poll-1"));
+
+        mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("periodDays", "30")
+                        .param("initialBalance", "1000")
+                        .param("feeRatePercent", "0.055")
+                        .param("slippagePercent", "0.02")
+                        .param("tickMode", "M1_STREAM"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("fragments/backtest :: backtestResult"))
+                .andExpect(content().string(containsString("hx-trigger=\"load delay:2s\"")))
+                .andExpect(content().string(containsString("/bots/42/backtest/jobs/job-poll-1")))
+                .andExpect(content().string(containsString("alert-info")));
+    }
+
+    @Test
+    void pollEndpointRendersPollingBlockWhileRunningAndReportWhenCompleted() throws Exception {
+        when(botBacktestService.pollBacktestJob(USER_ID, BOT_ID, "job-poll-2"))
+                .thenReturn(new BotBacktestResult(null, null, "job-poll-2"));
+
+        mockMvc.perform(get("/bots/{id}/backtest/jobs/{jobId}", BOT_ID, "job-poll-2")
+                        .with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(view().name("fragments/backtest :: backtestResult"))
+                .andExpect(content().string(containsString("hx-trigger=\"load delay:2s\"")))
+                .andExpect(content().string(containsString("/bots/42/backtest/jobs/job-poll-2")));
+
+        BacktestReport report = new BacktestReport(
+                BOT_ID,
+                BrokerCode.BYBIT,
+                "BTCUSDT",
+                Instant.parse("2026-05-16T14:00:00Z"),
+                Instant.parse("2026-06-15T14:00:00Z"),
+                new BigDecimal("1000"),
+                new BigDecimal("1100"),
+                new BigDecimal("100"),
+                new BigDecimal("10.00"),
+                new BigDecimal("2.00"),
+                new BigDecimal("1.96"),
+                1,
+                1,
+                0,
+                new BigDecimal("100.00"),
+                null,
+                new BigDecimal("0.00"),
+                0,
+                List.of(),
+                List.of(),
+                List.of(),
+                false
+        );
+        when(botBacktestService.pollBacktestJob(USER_ID, BOT_ID, "job-poll-3"))
+                .thenReturn(new BotBacktestResult(report, null, null));
+
+        mockMvc.perform(get("/bots/{id}/backtest/jobs/{jobId}", BOT_ID, "job-poll-3")
+                        .with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(view().name("fragments/backtest :: backtestResult"))
+                .andExpect(content().string(not(containsString("hx-trigger=\"load delay:2s\""))))
+                .andExpect(content().string(containsString("10%")))
+                .andExpect(content().string(containsString("Simulated trades")));
     }
 
     private static PortalUserPrincipal principal() {

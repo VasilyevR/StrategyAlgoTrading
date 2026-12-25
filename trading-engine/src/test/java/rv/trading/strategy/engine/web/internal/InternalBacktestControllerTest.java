@@ -10,8 +10,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import rv.trading.strategy.contracts.InternalApiHeaders;
 import rv.trading.strategy.contracts.InternalApiPaths;
+import rv.trading.strategy.contracts.dto.internal.BacktestJobView;
 import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
+import rv.trading.strategy.contracts.enums.BacktestJobStatus;
 import rv.trading.strategy.contracts.enums.BacktestTickMode;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.engine.security.InternalTokenAuthFilter;
@@ -25,6 +27,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -139,5 +142,65 @@ class InternalBacktestControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid request"))
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void submitsBacktestJobAndReturnsRunningJobView() throws Exception {
+        BacktestRequest request = new BacktestRequest(
+                42L,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                Instant.parse("2026-01-10T00:00:00Z"),
+                new BigDecimal("10000"),
+                new BigDecimal("0.1"),
+                new BigDecimal("0.05"),
+                BacktestTickMode.M1_STREAM
+        );
+        BacktestJobView job = new BacktestJobView(
+                "job-123",
+                42L,
+                BacktestJobStatus.RUNNING,
+                null,
+                null,
+                Instant.parse("2026-01-10T00:00:00Z"),
+                null
+        );
+        given(backtestService.submitBacktest(request)).willReturn(job);
+
+        mockMvc.perform(post(InternalApiPaths.BACKTEST_JOBS)
+                        .header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON_MAPPER.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobId").value("job-123"))
+                .andExpect(jsonPath("$.algotradingId").value(42))
+                .andExpect(jsonPath("$.status").value("RUNNING"));
+    }
+
+    @Test
+    void getsBacktestJobAndReturnsNotFoundForUnknownJobId() throws Exception {
+        BacktestJobView job = new BacktestJobView(
+                "job-456",
+                42L,
+                BacktestJobStatus.COMPLETED,
+                null,
+                null,
+                Instant.parse("2026-01-10T00:00:00Z"),
+                Instant.parse("2026-01-10T00:01:00Z")
+        );
+        given(backtestService.getBacktestJob("job-456")).willReturn(job);
+        given(backtestService.getBacktestJob("missing"))
+                .willThrow(new ResourceNotFoundException("Backtest job", "missing"));
+
+        mockMvc.perform(get(InternalApiPaths.BACKTEST_JOB_BY_ID, "job-456")
+                        .header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobId").value("job-456"))
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        mockMvc.perform(get(InternalApiPaths.BACKTEST_JOB_BY_ID, "missing")
+                        .header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Resource not found"))
+                .andExpect(jsonPath("$.status").value(404));
     }
 }

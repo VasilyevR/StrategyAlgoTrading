@@ -3,32 +3,42 @@ package rv.trading.strategy.engine.service;
 import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.BacktestJobView;
 import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
+import rv.trading.strategy.contracts.enums.BacktestJobStatus;
 import rv.trading.strategy.contracts.enums.BacktestTickMode;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
+import rv.trading.strategy.engine.core.backtest.BacktestJobStore;
 import rv.trading.strategy.engine.core.backtest.BacktestReportCacheService;
 import rv.trading.strategy.engine.core.backtest.BacktestSimulationRunner;
 import rv.trading.strategy.engine.core.port.credentials.BrokerCredentialsPort;
 import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 class BacktestServiceTest {
@@ -51,16 +61,28 @@ class BacktestServiceTest {
     @Mock
     private BacktestReportCacheService reportCacheService;
 
+    @Mock
+    private ObjectProvider<StringRedisTemplate> redisTemplateProvider;
+
+    private BacktestJobStore jobStore;
+
     private BacktestService backtestService;
 
     @BeforeEach
     void setUp() {
+        jobStore = new BacktestJobStore(redisTemplateProvider, JsonMapper.builder().findAndAddModules().build());
         backtestService = new BacktestService(
                 runtimeConfigPort,
                 brokerCredentialsPort,
                 simulationRunner,
-                reportCacheService
+                reportCacheService,
+                jobStore
         );
+    }
+
+    @AfterEach
+    void tearDown() {
+        backtestService.shutdownExecutor();
     }
 
     @Test
@@ -180,6 +202,128 @@ class BacktestServiceTest {
         given(simulationRunner.run(ohlcAtLimit, config, BrokerCode.BYBIT, "linear")).willReturn(report);
 
         assertThat(backtestService.runBacktest(ohlcAtLimit)).isEqualTo(report);
+    }
+
+    @Test
+    void submitBacktestReturnsCompletedImmediatelyOnCacheHit() {
+        BacktestRequest request = validRequest();
+        AlgotradingRuntimeConfig config = runtimeConfig();
+        DecryptedBrokerCredentials credentials = credentials();
+        BacktestReport cachedReport = report(true);
+
+        given(runtimeConfigPort.loadConfig(ALGOTRADING_ID)).willReturn(Optional.of(config));
+        given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
+        given(reportCacheService.buildCacheKey(request, config)).willReturn(CACHE_KEY);
+        given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.of(cachedReport));
+
+        BacktestJobView job = backtestService.submitBacktest(request);
+
+        assertThat(job.status()).isEqualTo(BacktestJobStatus.COMPLETED);
+        assertThat(job.algotradingId()).isEqualTo(ALGOTRADING_ID);
+        assertThat(job.report()).isEqualTo(cachedReport);
+        assertThat(job.completedAt()).isNotNull();
+        verifyNoInteractions(simulationRunner);
+    }
+
+    @Test
+    void submitBacktestRunsAsynchronouslyToCompletedOnCacheMiss() throws Exception {
+        BacktestRequest request = validRequest();
+        AlgotradingRuntimeConfig config = runtimeConfig();
+        DecryptedBrokerCredentials credentials = credentials();
+        BacktestReport freshReport = report(false);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+
+        given(runtimeConfigPort.loadConfig(ALGOTRADING_ID)).willReturn(Optional.of(config));
+        given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
+        given(reportCacheService.buildCacheKey(request, config)).willReturn(CACHE_KEY);
+        given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.empty());
+        given(simulationRunner.run(request, config, BrokerCode.BYBIT, "linear")).willAnswer(invocation -> {
+            started.countDown();
+            finish.await(5, TimeUnit.SECONDS);
+            return freshReport;
+        });
+
+        BacktestJobView submitted = backtestService.submitBacktest(request);
+        assertThat(submitted.status()).isEqualTo(BacktestJobStatus.RUNNING);
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+        finish.countDown();
+        BacktestJobView completed = awaitFinalState(submitted.jobId());
+        assertThat(completed.status()).isEqualTo(BacktestJobStatus.COMPLETED);
+        assertThat(completed.report()).isEqualTo(freshReport);
+        assertThat(completed.completedAt()).isNotNull();
+        verify(reportCacheService).storeReport(CACHE_KEY, freshReport);
+    }
+
+    @Test
+    void submitBacktestDeduplicatesConcurrentRunsForSameCacheKey() throws Exception {
+        BacktestRequest request = validRequest();
+        AlgotradingRuntimeConfig config = runtimeConfig();
+        DecryptedBrokerCredentials credentials = credentials();
+        BacktestReport freshReport = report(false);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+
+        given(runtimeConfigPort.loadConfig(ALGOTRADING_ID)).willReturn(Optional.of(config));
+        given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
+        given(reportCacheService.buildCacheKey(request, config)).willReturn(CACHE_KEY);
+        given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.empty());
+        given(simulationRunner.run(request, config, BrokerCode.BYBIT, "linear")).willAnswer(invocation -> {
+            started.countDown();
+            finish.await(5, TimeUnit.SECONDS);
+            return freshReport;
+        });
+
+        BacktestJobView first = backtestService.submitBacktest(request);
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        BacktestJobView second = backtestService.submitBacktest(request);
+
+        assertThat(second.jobId()).isEqualTo(first.jobId());
+        assertThat(second.status()).isEqualTo(BacktestJobStatus.RUNNING);
+
+        finish.countDown();
+        BacktestJobView completed = awaitFinalState(first.jobId());
+        assertThat(completed.status()).isEqualTo(BacktestJobStatus.COMPLETED);
+        verify(simulationRunner, times(1)).run(request, config, BrokerCode.BYBIT, "linear");
+    }
+
+    @Test
+    void submitBacktestRecordsFailedWhenSimulationThrows() throws Exception {
+        BacktestRequest request = validRequest();
+        AlgotradingRuntimeConfig config = runtimeConfig();
+        DecryptedBrokerCredentials credentials = credentials();
+
+        given(runtimeConfigPort.loadConfig(ALGOTRADING_ID)).willReturn(Optional.of(config));
+        given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
+        given(reportCacheService.buildCacheKey(request, config)).willReturn(CACHE_KEY);
+        given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.empty());
+        given(simulationRunner.run(request, config, BrokerCode.BYBIT, "linear"))
+                .willThrow(new IllegalStateException("Market history timeout"));
+
+        BacktestJobView submitted = backtestService.submitBacktest(request);
+        BacktestJobView failed = awaitFinalState(submitted.jobId());
+
+        assertThat(failed.status()).isEqualTo(BacktestJobStatus.FAILED);
+        assertThat(failed.errorMessage()).isEqualTo("Market history timeout");
+        assertThat(failed.report()).isNull();
+        assertThat(failed.completedAt()).isNotNull();
+    }
+
+    @Test
+    void getBacktestJobThrowsResourceNotFoundForUnknownJobId() {
+        assertThatThrownBy(() -> backtestService.getBacktestJob("unknown-job"))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    private BacktestJobView awaitFinalState(String jobId) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        BacktestJobView current = backtestService.getBacktestJob(jobId);
+        while (current.status() == BacktestJobStatus.RUNNING && System.nanoTime() < deadline) {
+            Thread.sleep(10L);
+            current = backtestService.getBacktestJob(jobId);
+        }
+        return current;
     }
 
     private static BacktestRequest validRequest() {

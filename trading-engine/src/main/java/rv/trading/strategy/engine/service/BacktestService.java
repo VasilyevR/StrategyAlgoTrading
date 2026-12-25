@@ -1,12 +1,16 @@
 package rv.trading.strategy.engine.service;
 
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.BacktestJobView;
 import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
+import rv.trading.strategy.contracts.enums.BacktestJobStatus;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
+import rv.trading.strategy.engine.core.backtest.BacktestJobStore;
 import rv.trading.strategy.engine.core.backtest.BacktestReportCacheService;
 import rv.trading.strategy.engine.core.backtest.BacktestSimulationRunner;
 import rv.trading.strategy.engine.core.port.credentials.BrokerCredentialsPort;
@@ -14,7 +18,12 @@ import rv.trading.strategy.engine.core.port.runtime.RuntimeConfigPort;
 import rv.trading.strategy.engine.service.exception.ResourceNotFoundException;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Slf4j
 @Service
@@ -28,6 +37,12 @@ public class BacktestService {
     private final BacktestSimulationRunner simulationRunner;
 
     private final BacktestReportCacheService reportCacheService;
+
+    private final BacktestJobStore jobStore;
+
+    private final ConcurrentHashMap<String, String> activeJobIdsByCacheKey = new ConcurrentHashMap<>();
+
+    private final ExecutorService executorService = Executors.newVirtualThreadPerTaskExecutor();
 
     public BacktestReport runBacktest(BacktestRequest request) {
         validateRequest(request);
@@ -55,6 +70,121 @@ public class BacktestService {
         );
         reportCacheService.storeReport(cacheKey, report);
         return report;
+    }
+
+    public BacktestJobView submitBacktest(BacktestRequest request) {
+        validateRequest(request);
+
+        AlgotradingRuntimeConfig config = runtimeConfigPort.loadConfig(request.algotradingId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Algotrading config", request.algotradingId()));
+
+        DecryptedBrokerCredentials credentials = brokerCredentialsPort.loadCredentials(config.brokerClientId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Broker credentials", config.brokerClientId()));
+
+        String cacheKey = reportCacheService.buildCacheKey(request, config);
+        Optional<BacktestReport> cachedReport = reportCacheService.findCachedReport(cacheKey);
+        if (cachedReport.isPresent()) {
+            log.debug("Returning cached backtest job immediately for algotradingId={}", request.algotradingId());
+            Instant now = Instant.now();
+            return new BacktestJobView(
+                    UUID.randomUUID().toString(),
+                    request.algotradingId(),
+                    BacktestJobStatus.COMPLETED,
+                    cachedReport.get(),
+                    null,
+                    now,
+                    now
+            );
+        }
+
+        Optional<BacktestJobView> activeJob = findActiveRunningJob(cacheKey);
+        if (activeJob.isPresent()) {
+            return activeJob.get();
+        }
+
+        String jobId = UUID.randomUUID().toString();
+        Instant createdAt = Instant.now();
+        BacktestJobView runningJob = new BacktestJobView(
+                jobId,
+                request.algotradingId(),
+                BacktestJobStatus.RUNNING,
+                null,
+                null,
+                createdAt,
+                null
+        );
+        jobStore.save(runningJob);
+        activeJobIdsByCacheKey.put(cacheKey, jobId);
+
+        executorService.submit(() -> executeAsyncJob(jobId, cacheKey, createdAt, request, config, credentials));
+        return runningJob;
+    }
+
+    public BacktestJobView getBacktestJob(String jobId) {
+        return jobStore.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Backtest job", jobId));
+    }
+
+    @PreDestroy
+    void shutdownExecutor() {
+        executorService.shutdown();
+    }
+
+    private Optional<BacktestJobView> findActiveRunningJob(String cacheKey) {
+        String existingJobId = activeJobIdsByCacheKey.get(cacheKey);
+        if (existingJobId == null) {
+            return Optional.empty();
+        }
+        Optional<BacktestJobView> existingJob = jobStore.findById(existingJobId);
+        if (existingJob.isPresent() && existingJob.get().status() == BacktestJobStatus.RUNNING) {
+            return existingJob;
+        }
+        activeJobIdsByCacheKey.remove(cacheKey, existingJobId);
+        return Optional.empty();
+    }
+
+    private void executeAsyncJob(
+            String jobId,
+            String cacheKey,
+            Instant createdAt,
+            BacktestRequest request,
+            AlgotradingRuntimeConfig config,
+            DecryptedBrokerCredentials credentials
+    ) {
+        try {
+            BacktestReport report = simulationRunner.run(
+                    request,
+                    config,
+                    credentials.brokerCode(),
+                    credentials.marketCategory()
+            );
+            reportCacheService.storeReport(cacheKey, report);
+            jobStore.save(new BacktestJobView(
+                    jobId,
+                    request.algotradingId(),
+                    BacktestJobStatus.COMPLETED,
+                    report,
+                    null,
+                    createdAt,
+                    Instant.now()
+            ));
+        } catch (RuntimeException exception) {
+            log.warn("Backtest job {} failed for algotradingId={}: {}",
+                    jobId, request.algotradingId(), exception.getMessage());
+            jobStore.save(new BacktestJobView(
+                    jobId,
+                    request.algotradingId(),
+                    BacktestJobStatus.FAILED,
+                    null,
+                    exception.getMessage(),
+                    createdAt,
+                    Instant.now()
+            ));
+        } finally {
+            activeJobIdsByCacheKey.remove(cacheKey, jobId);
+        }
     }
 
     private static void validateRequest(BacktestRequest request) {

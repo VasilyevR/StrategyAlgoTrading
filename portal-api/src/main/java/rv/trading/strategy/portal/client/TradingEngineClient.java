@@ -9,6 +9,7 @@ import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
 import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
+import rv.trading.strategy.contracts.dto.internal.BacktestJobView;
 import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
 import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
@@ -54,4 +55,10 @@ public interface TradingEngineClient {
 
     @PostExchange(InternalApiPaths.BACKTEST)
     BacktestReport runBacktest(@RequestBody BacktestRequest request);
+
+    @PostExchange(InternalApiPaths.BACKTEST_JOBS)
+    BacktestJobView submitBacktest(@RequestBody BacktestRequest request);
+
+    @GetExchange(InternalApiPaths.BACKTEST_JOB_BY_ID)
+    BacktestJobView getBacktestJob(@PathVariable(InternalApiParams.JOB_ID_PATH_PARAM) String jobId);
 }

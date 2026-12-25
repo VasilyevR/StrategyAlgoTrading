@@ -13,8 +13,10 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.json.JsonMapper;
+import rv.trading.strategy.contracts.dto.internal.BacktestJobView;
 import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
+import rv.trading.strategy.contracts.enums.BacktestJobStatus;
 import rv.trading.strategy.contracts.enums.BacktestTickMode;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
@@ -197,7 +199,16 @@ class BotBacktestServiceTest {
         when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
                 .thenReturn(Optional.of(client));
         ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
-        when(tradingEngineClient.runBacktest(captor.capture())).thenReturn(report);
+        BacktestJobView completedJob = new BacktestJobView(
+                "job-cache-hit",
+                botId,
+                BacktestJobStatus.COMPLETED,
+                report,
+                null,
+                FIXED_NOW,
+                FIXED_NOW
+        );
+        when(tradingEngineClient.submitBacktest(captor.capture())).thenReturn(completedJob);
 
         BotBacktestResult result = service.runBacktest(userId, botId, form);
 
@@ -210,7 +221,81 @@ class BotBacktestServiceTest {
         assertThat(sent.slippagePercent()).isEqualByComparingTo(form.slippagePercent());
         assertThat(sent.tickMode()).isEqualTo(BacktestTickMode.OHLC_4_TICKS);
         assertThat(result.hasError()).isFalse();
+        assertThat(result.isRunning()).isFalse();
         assertThat(result.report()).isEqualTo(report);
+    }
+
+    @Test
+    void runBacktestReturnsRunningResultOnAsyncSubmission() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                30,
+                new BigDecimal("2500"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02"),
+                BacktestTickMode.M1_STREAM
+        );
+        BacktestJobView runningJob = new BacktestJobView(
+                "job-async-1",
+                botId,
+                BacktestJobStatus.RUNNING,
+                null,
+                null,
+                FIXED_NOW,
+                null
+        );
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
+        when(tradingEngineClient.submitBacktest(captor.capture())).thenReturn(runningJob);
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        assertThat(result.isRunning()).isTrue();
+        assertThat(result.hasError()).isFalse();
+        assertThat(result.report()).isNull();
+        assertThat(result.pendingJobId()).isEqualTo("job-async-1");
+    }
+
+    @Test
+    void runBacktestReturnsErrorWhenSubmittedJobAlreadyFailed() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                30,
+                new BigDecimal("2500"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02"),
+                BacktestTickMode.M1_STREAM
+        );
+        BacktestJobView failedJob = new BacktestJobView(
+                "job-failed-1",
+                botId,
+                BacktestJobStatus.FAILED,
+                null,
+                "Insufficient history",
+                FIXED_NOW,
+                FIXED_NOW
+        );
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
+        when(tradingEngineClient.submitBacktest(captor.capture())).thenReturn(failedJob);
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.isRunning()).isFalse();
+        assertThat(result.errorMessage()).isEqualTo("Insufficient history");
     }
 
     @Test
@@ -266,11 +351,11 @@ class BotBacktestServiceTest {
         when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
                 .thenReturn(Optional.of(client));
         ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
-        when(tradingEngineClient.runBacktest(captor.capture())).thenThrow(exception);
+        when(tradingEngineClient.submitBacktest(captor.capture())).thenThrow(exception);
 
         BotBacktestResult result = service.runBacktest(userId, botId, form);
 
-        verify(tradingEngineClient).runBacktest(captor.getValue());
+        verify(tradingEngineClient).submitBacktest(captor.getValue());
         assertThat(result.hasError()).isTrue();
         assertThat(result.report()).isNull();
         assertThat(result.errorMessage()).isEqualTo("Not enough candle history");
@@ -294,7 +379,7 @@ class BotBacktestServiceTest {
         when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
                 .thenReturn(Optional.of(client));
         ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
-        when(tradingEngineClient.runBacktest(captor.capture()))
+        when(tradingEngineClient.submitBacktest(captor.capture()))
                 .thenThrow(new RestClientException("Connection refused"));
 
         BotBacktestResult result = service.runBacktest(userId, botId, form);
@@ -303,5 +388,73 @@ class BotBacktestServiceTest {
         assertThat(result.report()).isNull();
         assertThat(result.errorMessage())
                 .isEqualTo(BacktestErrorMessage.ENGINE_UNAVAILABLE.text());
+    }
+
+    @Test
+    void pollBacktestJobMapsCompletedRunningAndFailedStates() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BacktestReport report = Instancio.create(BacktestReport.class);
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+
+        when(tradingEngineClient.getBacktestJob("job-run"))
+                .thenReturn(new BacktestJobView("job-run", botId, BacktestJobStatus.RUNNING, null, null, FIXED_NOW, null));
+        BotBacktestResult running = service.pollBacktestJob(userId, botId, "job-run");
+        assertThat(running.isRunning()).isTrue();
+        assertThat(running.pendingJobId()).isEqualTo("job-run");
+
+        when(tradingEngineClient.getBacktestJob("job-ok"))
+                .thenReturn(new BacktestJobView("job-ok", botId, BacktestJobStatus.COMPLETED, report, null, FIXED_NOW, FIXED_NOW));
+        BotBacktestResult completed = service.pollBacktestJob(userId, botId, "job-ok");
+        assertThat(completed.isRunning()).isFalse();
+        assertThat(completed.hasError()).isFalse();
+        assertThat(completed.report()).isEqualTo(report);
+
+        when(tradingEngineClient.getBacktestJob("job-fail"))
+                .thenReturn(new BacktestJobView("job-fail", botId, BacktestJobStatus.FAILED, null, "Engine boom", FIXED_NOW, FIXED_NOW));
+        BotBacktestResult failed = service.pollBacktestJob(userId, botId, "job-fail");
+        assertThat(failed.hasError()).isTrue();
+        assertThat(failed.errorMessage()).isEqualTo("Engine boom");
+    }
+
+    @Test
+    void pollBacktestJobThrowsWhenJobBelongsToDifferentBot() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        when(tradingEngineClient.getBacktestJob("job-other-bot"))
+                .thenReturn(new BacktestJobView("job-other-bot", 123L, BacktestJobStatus.RUNNING, null, null, FIXED_NOW, null));
+
+        assertThatThrownBy(() -> service.pollBacktestJob(userId, botId, "job-other-bot"))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void pollBacktestJobMapsRestClientExceptionToUnavailableError() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        when(tradingEngineClient.getBacktestJob("job-down"))
+                .thenThrow(new RestClientException("Connection refused"));
+
+        BotBacktestResult result = service.pollBacktestJob(userId, botId, "job-down");
+
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.errorMessage()).isEqualTo(BacktestErrorMessage.ENGINE_UNAVAILABLE.text());
     }
 }

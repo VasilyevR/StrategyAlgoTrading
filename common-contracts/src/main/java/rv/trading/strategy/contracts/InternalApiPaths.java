@@ -19,6 +19,8 @@ public final class InternalApiPaths {
     public static final String INSTRUMENT_METADATA = INTERNAL + "/instrument-metadata";
     public static final String CANDLES_HISTORY = INTERNAL + "/candles/history";
     public static final String BACKTEST = INTERNAL + "/backtest";
+    public static final String BACKTEST_JOBS = BACKTEST + "/jobs";
+    public static final String BACKTEST_JOB_BY_ID = BACKTEST_JOBS + "/{jobId}";
 
     private InternalApiPaths() {
     }

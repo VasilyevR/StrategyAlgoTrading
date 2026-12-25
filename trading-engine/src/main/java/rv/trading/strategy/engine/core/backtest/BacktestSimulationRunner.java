@@ -29,6 +29,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
@@ -59,6 +60,7 @@ public class BacktestSimulationRunner {
         Map<TimeframeCode, List<CandleEvent>> replayByTimeframe = new EnumMap<>(TimeframeCode.class);
         List<CandleEvent> monitoredClosedCandles = new ArrayList<>();
         Duration maxWarmupDuration = Duration.ofDays(BacktestConstants.MAX_HISTORY_RANGE_DAYS);
+        long fetchStartNanos = System.nanoTime();
 
         for (TimeframeCode timeframe : timeframes) {
             Duration warmupDuration = timeframe.duration().multipliedBy(BacktestConstants.WARMUP_BARS);
@@ -114,6 +116,7 @@ public class BacktestSimulationRunner {
                 baseTimeframe,
                 replayByTimeframe
         );
+        long fetchMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - fetchStartNanos);
         List<CandleEvent> driverCandles = driverSeries.candles();
         driverCandles.sort(Comparator.comparing(CandleEvent::openTime, Comparator.nullsLast(Comparator.naturalOrder())));
         monitoredClosedCandles.sort(Comparator
@@ -143,6 +146,7 @@ public class BacktestSimulationRunner {
                 indicatorRegistry,
                 orchestratorConditionEvaluator
         );
+        long replayStartNanos = System.nanoTime();
         worker.warmUp();
 
         if (worker.isStopped()) {
@@ -164,8 +168,9 @@ public class BacktestSimulationRunner {
                     closeTime
             );
         }
+        long replayMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - replayStartNanos);
 
-        return metricsCalculator.buildReport(
+        BacktestReport report = metricsCalculator.buildReport(
                 request,
                 brokerCode,
                 config.symbol(),
@@ -173,6 +178,16 @@ public class BacktestSimulationRunner {
                 runtimeConfigPort.getSwitches(),
                 false
         );
+        log.info(
+                "Backtest completed for algotradingId={}, tickMode={}, driverCandles={}, trades={}, fetchMs={}, replayMs={}",
+                config.algotradingId(),
+                request.tickMode(),
+                driverCandles.size(),
+                report.totalTrades(),
+                fetchMs,
+                replayMs
+        );
+        return report;
     }
 
     private BacktestDriverSeries resolveDriverCandles(
