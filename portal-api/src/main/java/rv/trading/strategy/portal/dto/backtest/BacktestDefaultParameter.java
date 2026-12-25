@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 
 public enum BacktestDefaultParameter {
     PERIOD_DAYS(new BigDecimal("30")),
+    MAX_PERIOD_DAYS(new BigDecimal("30")),
     INITIAL_BALANCE(new BigDecimal("1000")),
     SLIPPAGE_PERCENT(new BigDecimal("0.02"));
 

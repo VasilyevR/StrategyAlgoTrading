@@ -13,7 +13,6 @@ import rv.trading.strategy.contracts.dto.internal.BacktestOrchestratorSwitchView
 import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestTimeframeSummary;
 import rv.trading.strategy.contracts.dto.internal.BacktestTradeView;
-import rv.trading.strategy.contracts.enums.BacktestTickMode;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.PositionSide;
@@ -62,8 +61,7 @@ class BotBacktestControllerWebTest {
                 30,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02"),
-                BacktestTickMode.M1_STREAM
+                new BigDecimal("0.02")
         );
         BotBacktestContext context = new BotBacktestContext(
                 BOT_ID,
@@ -87,11 +85,9 @@ class BotBacktestControllerWebTest {
                 .andExpect(content().string(containsString("value=\"1000\"")))
                 .andExpect(content().string(containsString("value=\"0.055\"")))
                 .andExpect(content().string(containsString("value=\"0.02\"")))
-                .andExpect(content().string(containsString("name=\"tickMode\"")))
-                .andExpect(content().string(containsString("value=\"M1_STREAM\"")))
-                .andExpect(content().string(containsString("selected=\"selected\"")))
-                .andExpect(content().string(containsString("Precise (1m stream, max 35d)")))
-                .andExpect(content().string(containsString("Fast (4-tick OHLC, max 180d)")));
+                .andExpect(content().string(containsString("max=\"30\"")))
+                .andExpect(content().string(not(containsString("name=\"tickMode\""))))
+                .andExpect(content().string(not(containsString("OHLC_4_TICKS"))));
     }
 
     @Test
@@ -100,8 +96,7 @@ class BotBacktestControllerWebTest {
                 30,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02"),
-                BacktestTickMode.M1_STREAM
+                new BigDecimal("0.02")
         );
         BacktestTimeframeSummary summary = new BacktestTimeframeSummary(
                 TimeframeCode.M15,
@@ -163,8 +158,7 @@ class BotBacktestControllerWebTest {
                         .param("periodDays", "30")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
-                        .param("slippagePercent", "0.02")
-                        .param("tickMode", "M1_STREAM"))
+                        .param("slippagePercent", "0.02"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
                 .andExpect(content().string(containsString("CACHED")))
@@ -183,8 +177,7 @@ class BotBacktestControllerWebTest {
                 30,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02"),
-                BacktestTickMode.OHLC_4_TICKS
+                new BigDecimal("0.02")
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
                 .thenReturn(new BotBacktestResult(null, "Trading engine is currently unavailable.", null));
@@ -195,8 +188,7 @@ class BotBacktestControllerWebTest {
                         .param("periodDays", "30")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
-                        .param("slippagePercent", "0.02")
-                        .param("tickMode", "OHLC_4_TICKS"))
+                        .param("slippagePercent", "0.02"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
                 .andExpect(content().string(containsString("alert-warning")))
@@ -211,8 +203,22 @@ class BotBacktestControllerWebTest {
                         .param("periodDays", "0")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
-                        .param("slippagePercent", "0.02")
-                        .param("tickMode", "M1_STREAM"))
+                        .param("slippagePercent", "0.02"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("fragments/backtest :: backtestResult"))
+                .andExpect(content().string(containsString("alert-warning")))
+                .andExpect(content().string(containsString("Invalid parameters")));
+    }
+
+    @Test
+    void rendersValidationErrorAlertWhenPeriodExceedsMaxDays() throws Exception {
+        mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("periodDays", "31")
+                        .param("initialBalance", "1000")
+                        .param("feeRatePercent", "0.055")
+                        .param("slippagePercent", "0.02"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
                 .andExpect(content().string(containsString("alert-warning")))
@@ -225,8 +231,7 @@ class BotBacktestControllerWebTest {
                 30,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
-                new BigDecimal("0.02"),
-                BacktestTickMode.M1_STREAM
+                new BigDecimal("0.02")
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
                 .thenReturn(new BotBacktestResult(null, null, "job-poll-1"));
@@ -237,8 +242,7 @@ class BotBacktestControllerWebTest {
                         .param("periodDays", "30")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
-                        .param("slippagePercent", "0.02")
-                        .param("tickMode", "M1_STREAM"))
+                        .param("slippagePercent", "0.02"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
                 .andExpect(content().string(containsString("hx-trigger=\"load delay:2s\"")))

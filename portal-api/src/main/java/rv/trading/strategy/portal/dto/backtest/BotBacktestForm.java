@@ -5,13 +5,12 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
-import rv.trading.strategy.contracts.enums.BacktestTickMode;
 
 import java.math.BigDecimal;
 
 public record BotBacktestForm(
         @Min(1)
-        @Max(180)
+        @Max(30)
         int periodDays,
         @NotNull
         @Positive
@@ -21,8 +20,6 @@ public record BotBacktestForm(
         BigDecimal feeRatePercent,
         @NotNull
         @DecimalMin("0")
-        BigDecimal slippagePercent,
-        @NotNull
-        BacktestTickMode tickMode
+        BigDecimal slippagePercent
 ) {
 }

@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import rv.trading.strategy.portal.dto.backtest.BacktestErrorMessage;
-import rv.trading.strategy.portal.dto.backtest.BacktestTickModeOption;
 import rv.trading.strategy.portal.dto.backtest.BacktestViewFragment;
 import rv.trading.strategy.portal.dto.backtest.BotBacktestContext;
 import rv.trading.strategy.portal.dto.backtest.BotBacktestForm;
@@ -34,7 +33,6 @@ public class BotBacktestController {
         BotBacktestContext context = botBacktestService.loadContext(principal.id(), id);
         model.addAttribute("context", context);
         model.addAttribute("form", context.defaultForm());
-        model.addAttribute("tickModeOptions", BacktestTickModeOption.values());
         return BacktestViewFragment.PANEL.viewName();
     }
 
