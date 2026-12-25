@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 public record AlgotradingParametersRequest(
         @NotNull @Positive BigDecimal orderVolume,
         @Min(1) Integer leverage,
-        SizingMode sizingMode
+        SizingMode sizingMode,
+        @Positive Long timeframeId
 ) {
 }

@@ -14,8 +14,10 @@ import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.SizingMode;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
+import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -212,7 +214,8 @@ class AlgotradingControllerWebTest {
                         .param("showArchived", "true")
                         .param("orderVolume", "0.25")
                         .param("sizingMode", "RISK_PERCENT")
-                        .param("leverage", "5"))
+                        .param("leverage", "5")
+                        .param("timeframeId", "9"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("bots :: botRows"))
                 .andExpect(model().attribute("showArchived", true));
@@ -220,9 +223,55 @@ class AlgotradingControllerWebTest {
         verify(algotradingService).updateParameters(
                 eq(USER_ID),
                 eq(42L),
-                eq(new AlgotradingParametersRequest(new BigDecimal("0.25"), 5, SizingMode.RISK_PERCENT))
+                eq(new AlgotradingParametersRequest(new BigDecimal("0.25"), 5, SizingMode.RISK_PERCENT, 9L))
         );
         verify(algotradingService).list(USER_ID, true);
+    }
+
+    @Test
+    void rendersTimeframeSelectEnabledForStoppedAndDisabledForActiveBots() throws Exception {
+        AlgotradingView stoppedBot = new AlgotradingView(
+                42L, 1L, 2L, 3L, 4L,
+                DirectionMode.BOTH, SizingMode.FIXED_VOLUME,
+                new BigDecimal("0.05"), 1,
+                AlgotradingStatus.STOPPED, null, Instant.now(), Instant.now(), null
+        );
+        AlgotradingView activeBot = new AlgotradingView(
+                43L, 1L, 2L, 3L, 9L,
+                DirectionMode.BOTH, SizingMode.FIXED_VOLUME,
+                new BigDecimal("0.05"), 1,
+                AlgotradingStatus.ACTIVE, null, Instant.now(), Instant.now(), null
+        );
+        TimeframeView m5 = new TimeframeView(4L, TimeframeCode.M5, 300);
+        TimeframeView h1 = new TimeframeView(9L, TimeframeCode.H1, 3600);
+        when(algotradingService.list(USER_ID, false)).thenReturn(List.of(stoppedBot, activeBot));
+        when(botOrchestratorService.findEnabledBotIds(List.of(42L, 43L))).thenReturn(Set.of());
+        when(brokerClientService.list(USER_ID)).thenReturn(List.of());
+        when(strategyService.list(USER_ID)).thenReturn(List.of());
+        when(instrumentPairService.list()).thenReturn(List.of());
+        when(timeframeService.list()).thenReturn(List.of(m5, h1));
+
+        String html = mockMvc.perform(get("/bots").with(user(principal())))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        int bot42Start = html.indexOf("id=\"editBot-42\"");
+        int bot43Start = html.indexOf("id=\"editBot-43\"");
+        String bot42Section = html.substring(bot42Start, bot43Start);
+        String bot43Section = html.substring(bot43Start);
+
+        assertThat(bot42Section)
+                .contains("name=\"timeframeId\"")
+                .doesNotContain("disabled=\"disabled\"")
+                .doesNotContain("Stop bot to change timeframe")
+                .contains("<option value=\"4\" selected=\"selected\">M5</option>");
+        assertThat(bot43Section)
+                .contains("name=\"timeframeId\"")
+                .contains("disabled=\"disabled\"")
+                .contains("title=\"Stop bot to change timeframe\"")
+                .contains("<option value=\"9\" selected=\"selected\">H1</option>");
     }
 
     private static PortalUserPrincipal principal() {

@@ -42,11 +42,13 @@ import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.mapper.AlgotradingMapper;
 import rv.trading.strategy.portal.mapper.StrategyMapper;
 import rv.trading.strategy.portal.validation.AlgotradingLeverageContext;
+import rv.trading.strategy.portal.validation.AlgotradingTimeframeChangeContext;
 import rv.trading.strategy.portal.validation.BitfinexPaperSymbolConstraint;
 import rv.trading.strategy.portal.validation.BitfinexPaperSymbolContext;
 import rv.trading.strategy.portal.validation.BotNoOpenExecutionConstraint;
 import rv.trading.strategy.portal.validation.BotNotActiveConstraint;
 import rv.trading.strategy.portal.validation.BotNotArchivedConstraint;
+import rv.trading.strategy.portal.validation.BotTimeframeChangeConstraint;
 import rv.trading.strategy.portal.validation.BrokerPairMatchConstraint;
 import rv.trading.strategy.portal.validation.BrokerPairMatchContext;
 import rv.trading.strategy.portal.validation.BrokerTimeframeConstraint;
@@ -192,8 +194,21 @@ public class AlgotradingService {
     }
 
     public AlgotradingView updateParameters(long userId, long id, AlgotradingParametersRequest request) {
-        AlgotradingEntity entity = findOwned(userId, id);
+        OwnedBot owned = findOwnedBot(userId, id);
+        AlgotradingEntity entity = owned.bot();
         BusinessValidationChain.validate(entity, new BotNotArchivedConstraint());
+        BusinessValidationChain.validate(
+                new AlgotradingTimeframeChangeContext(entity, request.timeframeId()),
+                new BotTimeframeChangeConstraint()
+        );
+        if (request.timeframeId() != null && !request.timeframeId().equals(entity.getTimeframeId())) {
+            TimeframeEntity timeframe = timeframeRepository.getRequiredById(request.timeframeId());
+            BrokerEntity broker = brokerRepository.getRequiredById(owned.client().getBrokerId());
+            BusinessValidationChain.validate(
+                    new BrokerTimeframeContext(broker.getCode(), timeframe.getCode()),
+                    BROKER_TIMEFRAME_CONSTRAINT
+            );
+        }
 
         int leverage = Objects.requireNonNullElse(request.leverage(), 1);
         SizingMode targetSizingMode = request.sizingMode() != null ? request.sizingMode() : entity.getSizingMode();

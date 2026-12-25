@@ -6,6 +6,8 @@ public enum PortalBusinessError implements BusinessErrorCode {
     BOT_ARCHIVED_READ_ONLY("BOT_ARCHIVED_READ_ONLY", "Archived bot is read-only"),
     BOT_ARCHIVED_CANNOT_DELETE("BOT_ARCHIVED_CANNOT_DELETE", "Archived bot with execution history cannot be deleted"),
     BOT_STOP_REQUIRED("BOT_STOP_REQUIRED", "Stop the bot before archiving or deleting"),
+    BOT_TIMEFRAME_CHANGE_REQUIRES_STOPPED("BOT_TIMEFRAME_CHANGE_REQUIRES_STOPPED",
+            "Stop the bot before changing its timeframe"),
     BOT_HAS_ACTIVE_EXECUTION("BOT_HAS_ACTIVE_EXECUTION",
             "Cannot archive or delete bot with an open position or active orders"),
     LEVERAGE_MINIMUM_REQUIRED("LEVERAGE_MINIMUM_REQUIRED", "Leverage must be at least 1"),

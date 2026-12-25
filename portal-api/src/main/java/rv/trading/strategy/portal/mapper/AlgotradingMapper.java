@@ -47,7 +47,8 @@ public interface AlgotradingMapper {
     @Mapping(target = "brokerClientId", ignore = true)
     @Mapping(target = "strategyId", ignore = true)
     @Mapping(target = "instrumentPairId", ignore = true)
-    @Mapping(target = "timeframeId", ignore = true)
+    @Mapping(target = "timeframeId",
+            nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     @Mapping(target = "directionMode", ignore = true)
     @Mapping(target = "sizingMode",
             nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)

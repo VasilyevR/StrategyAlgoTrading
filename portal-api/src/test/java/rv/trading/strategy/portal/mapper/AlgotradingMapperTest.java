@@ -63,15 +63,32 @@ class AlgotradingMapperTest {
     void updateParametersDefaultsNullLeverageToOne() {
         AlgotradingEntity entity = Instancio.of(AlgotradingEntity.class)
                 .set(Select.field(AlgotradingEntity.class, "leverage"), 5)
+                .set(Select.field(AlgotradingEntity.class, "timeframeId"), 3L)
                 .create();
         AlgotradingParametersRequest request = Instancio.of(AlgotradingParametersRequest.class)
                 .set(Select.field(AlgotradingParametersRequest.class, "leverage"), null)
+                .set(Select.field(AlgotradingParametersRequest.class, "timeframeId"), null)
                 .create();
 
         mapper.updateParameters(request, entity);
 
         assertThat(entity.getLeverage()).isEqualTo(1);
+        assertThat(entity.getTimeframeId()).isEqualTo(3L);
         assertThat(entity.getOrderVolume()).isEqualByComparingTo(request.orderVolume());
+    }
+
+    @Test
+    void updateParametersUpdatesTimeframeIdWhenProvided() {
+        AlgotradingEntity entity = Instancio.of(AlgotradingEntity.class)
+                .set(Select.field(AlgotradingEntity.class, "timeframeId"), 3L)
+                .create();
+        AlgotradingParametersRequest request = Instancio.of(AlgotradingParametersRequest.class)
+                .set(Select.field(AlgotradingParametersRequest.class, "timeframeId"), 9L)
+                .create();
+
+        mapper.updateParameters(request, entity);
+
+        assertThat(entity.getTimeframeId()).isEqualTo(9L);
     }
 
     @Test

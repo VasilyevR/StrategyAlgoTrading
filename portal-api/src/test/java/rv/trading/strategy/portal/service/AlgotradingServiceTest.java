@@ -443,7 +443,7 @@ class AlgotradingServiceTest {
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, false));
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.25"), 5, SizingMode.FIXED_VOLUME);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.25"), 5, SizingMode.FIXED_VOLUME, null);
         AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
 
         assertThat(view.orderVolume()).isEqualByComparingTo("0.25");
@@ -461,7 +461,7 @@ class AlgotradingServiceTest {
         when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
         when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, null);
         AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
 
         assertThat(view.orderVolume()).isEqualByComparingTo("0.5");
@@ -482,7 +482,7 @@ class AlgotradingServiceTest {
         when(instrumentPairRepository.getRequiredById(8L)).thenReturn(spotPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 3, SizingMode.FIXED_VOLUME);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 3, SizingMode.FIXED_VOLUME, null);
 
         assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -506,7 +506,7 @@ class AlgotradingServiceTest {
         when(instrumentPairRepository.getRequiredById(8L)).thenReturn(linearPair);
         when(strategyService.findVisibleByIdForRuntime(44L)).thenReturn(strategy);
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.75"), 5, SizingMode.FIXED_VOLUME);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.75"), 5, SizingMode.FIXED_VOLUME, null);
         AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
 
         assertThat(view.orderVolume()).isEqualByComparingTo("0.75");
@@ -530,7 +530,7 @@ class AlgotradingServiceTest {
         when(tradingEngineClient.executionSummary(BOT_ID))
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, true, false));
 
-        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 5, SizingMode.FIXED_VOLUME);
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(new BigDecimal("0.1"), 5, SizingMode.FIXED_VOLUME, null);
 
         assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -608,12 +608,105 @@ class AlgotradingServiceTest {
                 .thenReturn(false);
 
         AlgotradingParametersRequest request = new AlgotradingParametersRequest(
-                new BigDecimal("1.0"), 1, SizingMode.RISK_PERCENT);
+                new BigDecimal("1.0"), 1, SizingMode.RISK_PERCENT, null);
 
         assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
                 .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
                 .isEqualTo(PortalBusinessError.RISK_PERCENT_REQUIRES_TRAILING_STOP.code());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void updateParametersChangesTimeframeForStoppedBot() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        TimeframeEntity newTimeframe = timeframe(TimeframeCode.H1);
+        newTimeframe.setId(9L);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(timeframeRepository.getRequiredById(9L)).thenReturn(newTimeframe);
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(
+                new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 9L);
+        AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
+
+        assertThat(bot.getTimeframeId()).isEqualTo(9L);
+        assertThat(view.timeframeId()).isEqualTo(9L);
+        verify(timeframeRepository).getRequiredById(9L);
+        verify(algotradingRepository).save(bot);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void updateParametersRejectsTimeframeChangeForActiveBot() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(
+                new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 9L);
+
+        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.BOT_TIMEFRAME_CHANGE_REQUIRES_STOPPED.code());
+        verify(timeframeRepository, never()).getRequiredById(any());
+        verify(algotradingRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void updateParametersAllowsActiveBotUpdateWhenTimeframeMatchesCurrent() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.ACTIVE, 8L, 3L);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(
+                new BigDecimal("0.75"), 1, SizingMode.FIXED_VOLUME, 3L);
+        AlgotradingView view = service.updateParameters(USER_ID, BOT_ID, request);
+
+        assertThat(view.orderVolume()).isEqualByComparingTo("0.75");
+        assertThat(view.timeframeId()).isEqualTo(3L);
+        verify(timeframeRepository, never()).getRequiredById(any());
+        verify(eventPublisher).publishEvent(new AlgotradingControlRequestedEvent(BOT_ID, BotControlCommand.RELOAD_PARAMS));
+    }
+
+    @Test
+    void updateParametersThrowsNotFoundForUnknownTimeframe() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(timeframeRepository.getRequiredById(999L))
+                .thenThrow(new ResourceNotFoundException("Timeframe not found"));
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(
+                new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 999L);
+
+        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("Timeframe not found");
+        verify(algotradingRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void updateParametersRejectsUnsupportedBrokerTimeframe() {
+        AlgotradingEntity bot = bot(AlgotradingStatus.STOPPED, 8L, 3L);
+        TimeframeEntity h4 = timeframe(TimeframeCode.H4);
+        h4.setId(9L);
+        when(algotradingRepository.getRequiredById(BOT_ID)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(client()));
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker(BrokerCode.BITFINEX));
+        when(timeframeRepository.getRequiredById(9L)).thenReturn(h4);
+
+        AlgotradingParametersRequest request = new AlgotradingParametersRequest(
+                new BigDecimal("0.5"), 1, SizingMode.FIXED_VOLUME, 9L);
+
+        assertThatThrownBy(() -> service.updateParameters(USER_ID, BOT_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(exception -> ((BusinessValidationException) exception).getErrorCode())
+                .isEqualTo(PortalBusinessError.UNSUPPORTED_BROKER_TIMEFRAME.code());
+        verify(algotradingRepository, never()).save(any());
         verify(eventPublisher, never()).publishEvent(any());
     }
 
