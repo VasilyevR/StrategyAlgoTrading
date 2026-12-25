@@ -1,0 +1,340 @@
+package rv.trading.strategy.engine.core.backtest;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.BacktestReport;
+import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorConditionConfig;
+import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
+import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
+import rv.trading.strategy.contracts.enums.BacktestTickMode;
+import rv.trading.strategy.contracts.enums.BrokerCode;
+import rv.trading.strategy.contracts.enums.ComparisonOperator;
+import rv.trading.strategy.contracts.enums.DirectionMode;
+import rv.trading.strategy.contracts.enums.ExitMode;
+import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
+import rv.trading.strategy.contracts.enums.SizingMode;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.contracts.event.CandleEvent;
+import rv.trading.strategy.engine.core.indicator.IndicatorParamKeys;
+import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
+import rv.trading.strategy.engine.core.indicator.IndicatorSnapshotKeys;
+import rv.trading.strategy.engine.core.indicator.evaluator.SarIndicatorEvaluator;
+import rv.trading.strategy.engine.core.indicator.evaluator.SmaCrossIndicatorEvaluator;
+import rv.trading.strategy.engine.core.port.history.MarketHistoryPort;
+import rv.trading.strategy.engine.core.signal.OrchestratorConditionEvaluator;
+import rv.trading.strategy.engine.core.signal.SignalBitMaskEvaluator;
+import rv.trading.strategy.engine.core.signal.StrategyConfigValidator;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+
+@ExtendWith(MockitoExtension.class)
+class BacktestSimulationRunnerTest {
+
+    private static final long ALGOTRADING_ID = 10L;
+
+    private static final long BROKER_CLIENT_ID = 20L;
+
+    private static final long INSTRUMENT_PAIR_ID = 30L;
+
+    private static final String SYMBOL = "BTCUSDT";
+
+    private static final String MARKET_CATEGORY = "linear";
+
+    @Mock
+    private MarketHistoryPort marketHistoryPort;
+
+    private BacktestSimulationRunner runner;
+
+    @BeforeEach
+    void setUp() {
+        IndicatorRegistry indicatorRegistry = new IndicatorRegistry(List.of(
+                new SmaCrossIndicatorEvaluator(),
+                new SarIndicatorEvaluator()
+        ));
+        StrategyConfigValidator validator = new StrategyConfigValidator(indicatorRegistry);
+        SignalBitMaskEvaluator signalEvaluator = new SignalBitMaskEvaluator(indicatorRegistry);
+        OrchestratorConditionEvaluator orchestratorEvaluator = new OrchestratorConditionEvaluator(indicatorRegistry);
+        BacktestMetricsCalculator metricsCalculator = new BacktestMetricsCalculator();
+        runner = new BacktestSimulationRunner(
+                marketHistoryPort,
+                validator,
+                signalEvaluator,
+                indicatorRegistry,
+                orchestratorEvaluator,
+                metricsCalculator
+        );
+    }
+
+    @Test
+    void runsRealWorkerWithWarmupCandlesOverSmaCrossoverAndComputesReport() {
+        Instant from = Instant.parse("2026-01-01T04:00:00Z");
+        List<CandleEvent> warmupCandles = buildCandles(
+                TimeframeCode.H1,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                new double[]{100, 100, 98, 96}
+        );
+        List<CandleEvent> replayCandles = buildCandles(
+                TimeframeCode.H1,
+                from,
+                new double[]{94, 92, 95, 100, 108, 115, 120, 118, 112, 105, 98, 95}
+        );
+        Instant to = replayCandles.get(replayCandles.size() - 1).closeTime();
+        Instant expectedWarmupFrom = from.minus(TimeframeCode.H1.duration().multipliedBy(BacktestConstants.WARMUP_BARS));
+
+        AlgotradingRuntimeConfig config = baseConfig(
+                TimeframeCode.H1,
+                ExitMode.SIGNAL_MARKET,
+                SizingMode.FIXED_VOLUME,
+                BigDecimal.ONE,
+                1,
+                List.of(smaCrossIndicator(2, 4)),
+                null
+        );
+        BacktestRequest request = new BacktestRequest(
+                ALGOTRADING_ID, from, to, new BigDecimal("10000"),
+                new BigDecimal("0.1"), new BigDecimal("0.05"), BacktestTickMode.OHLC_4_TICKS
+        );
+
+        given(marketHistoryPort.loadHistoricalRange(
+                BrokerCode.BYBIT, INSTRUMENT_PAIR_ID, SYMBOL, MARKET_CATEGORY,
+                TimeframeCode.H1, expectedWarmupFrom, from
+        )).willReturn(warmupCandles);
+        given(marketHistoryPort.loadHistoricalRange(
+                BrokerCode.BYBIT, INSTRUMENT_PAIR_ID, SYMBOL, MARKET_CATEGORY,
+                TimeframeCode.H1, from, to
+        )).willReturn(replayCandles);
+
+        BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
+
+        assertThat(report.algotradingId()).isEqualTo(ALGOTRADING_ID);
+        assertThat(report.brokerCode()).isEqualTo(BrokerCode.BYBIT);
+        assertThat(report.symbol()).isEqualTo(SYMBOL);
+        assertThat(report.cached()).isFalse();
+        assertThat(report.totalTrades()).isGreaterThan(0);
+        assertThat(report.winningTrades() + report.losingTrades()).isEqualTo(report.totalTrades());
+        assertThat(report.totalCommission()).isGreaterThan(BigDecimal.ZERO);
+        assertThat(report.finalBalance()).isEqualTo(report.initialBalance().add(report.netPnl()));
+        assertThat(report.timeframeSummaries()).isNotEmpty();
+    }
+
+    @Test
+    void triggersIntraBarTrailingStopWithRiskPercentSizingAndUpdatesBalance() {
+        Instant from = Instant.parse("2026-01-01T06:00:00Z");
+        List<CandleEvent> warmupCandles = buildCandles(
+                TimeframeCode.H1,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                new double[]{70, 75, 80, 85, 92, 100}
+        );
+        List<CandleEvent> candles = buildCandles(
+                TimeframeCode.H1,
+                from,
+                new double[]{98, 97, 96, 102, 110, 120, 128, 124, 105, 88}
+        );
+        Instant to = candles.get(candles.size() - 1).closeTime();
+        Instant warmupFrom = from.minus(TimeframeCode.H1.duration().multipliedBy(BacktestConstants.WARMUP_BARS));
+
+        AlgotradingRuntimeConfig config = baseConfig(
+                TimeframeCode.H1,
+                ExitMode.TRAILING_STOP,
+                SizingMode.RISK_PERCENT,
+                new BigDecimal("2"),
+                5,
+                List.of(
+                        smaCrossIndicator(2, 4),
+                        new StrategyIndicatorConfig(
+                                IndicatorCode.SAR,
+                                "Parabolic SAR",
+                                IndicatorRole.TRAILING_STOP,
+                                2,
+                                Map.of(
+                                        IndicatorParamKeys.ACCELERATION_START, 0.02,
+                                        IndicatorParamKeys.ACCELERATION_INCREMENT, 0.02,
+                                        IndicatorParamKeys.MAX_ACCELERATION, 0.2
+                                )
+                        )
+                ),
+                null
+        );
+        BacktestRequest request = new BacktestRequest(
+                ALGOTRADING_ID, from, to, new BigDecimal("10000"),
+                new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.OHLC_4_TICKS
+        );
+
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.H1), eq(warmupFrom), eq(from)
+        )).willReturn(warmupCandles);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.H1), eq(from), eq(to)
+        )).willReturn(candles);
+
+        BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
+
+        assertThat(report.totalTrades()).isGreaterThan(0);
+        assertThat(report.trades())
+                .anySatisfy(trade -> assertThat(trade.exitReason()).isEqualTo(BacktestExitReason.TRAILING_STOP.name()));
+        assertThat(report.finalBalance()).isEqualTo(report.initialBalance().add(report.netPnl()));
+    }
+
+    @Test
+    void replaysBaseTimeframeTicksAndDeliversHigherTimeframeCandlesAtBoundaries() {
+        Instant from = Instant.parse("2026-01-01T00:00:00Z");
+        double[] m15Closes = {
+                100, 99, 98, 97,
+                96, 95, 97, 101,
+                105, 110, 114, 118,
+                116, 112, 106, 100
+        };
+        double[] h1Closes = {97, 101, 118, 100};
+        List<CandleEvent> m15Candles = buildCandles(TimeframeCode.M15, from, m15Closes);
+        List<CandleEvent> h1Candles = buildCandles(TimeframeCode.H1, from, h1Closes);
+        Instant to = m15Candles.get(m15Candles.size() - 1).closeTime();
+
+        OrchestratorRuntimeConfig orchestrator = new OrchestratorRuntimeConfig(
+                true,
+                List.of(TimeframeCode.H1, TimeframeCode.M15),
+                List.of(new OrchestratorConditionConfig(
+                        IndicatorCode.SMA_CROSS,
+                        Map.of(IndicatorParamKeys.FAST_PERIOD, 2, IndicatorParamKeys.SLOW_PERIOD, 4),
+                        IndicatorSnapshotKeys.FAST,
+                        ComparisonOperator.GT,
+                        OrchestratorRightOperandType.THRESHOLD,
+                        BigDecimal.ZERO,
+                        null,
+                        null,
+                        null,
+                        1
+                ))
+        );
+        AlgotradingRuntimeConfig config = baseConfig(
+                TimeframeCode.M15,
+                ExitMode.SIGNAL_MARKET,
+                SizingMode.FIXED_VOLUME,
+                BigDecimal.ONE,
+                1,
+                List.of(smaCrossIndicator(2, 4)),
+                orchestrator
+        );
+        BacktestRequest request = new BacktestRequest(
+                ALGOTRADING_ID, from, to, new BigDecimal("10000"),
+                new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.OHLC_4_TICKS
+        );
+
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M15), any(Instant.class), eq(from)
+        )).willReturn(List.of());
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.M15), eq(from), eq(to)
+        )).willReturn(m15Candles);
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.H1), any(Instant.class), eq(from)
+        )).willReturn(List.of());
+        given(marketHistoryPort.loadHistoricalRange(
+                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+                eq(TimeframeCode.H1), eq(from), eq(to)
+        )).willReturn(h1Candles);
+
+        BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
+
+        assertThat(report.orchestratorSwitchCount()).isGreaterThan(0);
+        assertThat(report.orchestratorSwitches())
+                .hasSize(report.orchestratorSwitchCount())
+                .allSatisfy(sw -> {
+                    assertThat(sw.switchedAt()).isAfterOrEqualTo(from);
+                    assertThat(sw.switchedAt()).isBeforeOrEqualTo(to);
+                });
+        assertThat(report.totalTrades()).isGreaterThan(0);
+        assertThat(report.timeframeSummaries()).isNotEmpty();
+    }
+
+    private static AlgotradingRuntimeConfig baseConfig(
+            TimeframeCode timeframeCode,
+            ExitMode exitMode,
+            SizingMode sizingMode,
+            BigDecimal orderVolume,
+            int leverage,
+            List<StrategyIndicatorConfig> indicators,
+            OrchestratorRuntimeConfig orchestrator
+    ) {
+        return new AlgotradingRuntimeConfig(
+                ALGOTRADING_ID,
+                BROKER_CLIENT_ID,
+                INSTRUMENT_PAIR_ID,
+                SYMBOL,
+                timeframeCode,
+                DirectionMode.LONG_ONLY,
+                exitMode,
+                sizingMode,
+                orderVolume,
+                new BigDecimal("0.01"),
+                new BigDecimal("0.01"),
+                new BigDecimal("0.01"),
+                new BigDecimal("100"),
+                new BigDecimal("10"),
+                leverage,
+                indicators,
+                orchestrator
+        );
+    }
+
+    private static StrategyIndicatorConfig smaCrossIndicator(int fast, int slow) {
+        return new StrategyIndicatorConfig(
+                IndicatorCode.SMA_CROSS,
+                "SMA Cross",
+                IndicatorRole.TRIGGER,
+                1,
+                Map.of(
+                        IndicatorParamKeys.FAST_PERIOD, fast,
+                        IndicatorParamKeys.SLOW_PERIOD, slow
+                )
+        );
+    }
+
+    private static List<CandleEvent> buildCandles(TimeframeCode timeframe, Instant start, double[] closes) {
+        Duration duration = timeframe.duration();
+        List<CandleEvent> candles = new ArrayList<>();
+        for (int i = 0; i < closes.length; i++) {
+            Instant openTime = start.plus(duration.multipliedBy(i));
+            Instant closeTime = openTime.plus(duration);
+            BigDecimal close = BigDecimal.valueOf(closes[i]);
+            BigDecimal open = i == 0 ? close : BigDecimal.valueOf(closes[i - 1]);
+            BigDecimal high = open.max(close).add(BigDecimal.ONE);
+            BigDecimal low = open.min(close).subtract(BigDecimal.ONE);
+            candles.add(new CandleEvent(
+                    INSTRUMENT_PAIR_ID,
+                    SYMBOL,
+                    timeframe,
+                    openTime,
+                    closeTime,
+                    open,
+                    high,
+                    low,
+                    close,
+                    BigDecimal.TEN,
+                    true
+            ));
+        }
+        return candles;
+    }
+}

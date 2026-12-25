@@ -85,7 +85,7 @@ public class AlgotradingWorker {
         this(Clock.systemUTC());
     }
 
-    AlgotradingWorker(Clock clock) {
+    public AlgotradingWorker(Clock clock) {
         this.clock = clock;
     }
 

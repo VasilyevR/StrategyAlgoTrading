@@ -1,6 +1,8 @@
 package rv.trading.strategy.engine.config;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.Getter;
 import lombok.Setter;
@@ -40,5 +42,9 @@ public class TradingEngineProperties {
     private String masterEncryptionKey;
     private List<BrokerClientEntry> brokerClients = new ArrayList<>();
     private List<AlgotradingRuntimeConfig> algotradings = new ArrayList<>();
+
+    @Valid
+    @NotNull
+    private BacktestCacheProperties backtestCache = new BacktestCacheProperties();
 
 }
