@@ -314,6 +314,7 @@
         </div>
     </section>
 
+    <th:block th:if="${false}">
     <th:block th:fragment="templateSectionWithOob">
         <section th:replace="~{orchestrator :: templateSection}"></section>
         <select id="attachTemplateSelect" class="form-select" name="templateId" required
@@ -449,6 +450,7 @@
             </div>
         </div>
     </div>
+    </th:block>
 
     <script th:inline="javascript">
         window.ORCHESTRATOR_METRICS = /*[[${metricsByIndicatorId}]]*/ {};

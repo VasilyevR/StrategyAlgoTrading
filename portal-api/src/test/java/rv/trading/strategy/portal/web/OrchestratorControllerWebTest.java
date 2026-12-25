@@ -36,6 +36,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -97,7 +98,7 @@ class OrchestratorControllerWebTest {
         when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(sampleRuleView()));
         when(templateService.listTemplates(USER_ID)).thenReturn(List.of(sampleTemplateView()));
 
-        mockMvc.perform(get("/orchestrator").with(user(principal())))
+        String html = mockMvc.perform(get("/orchestrator").with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(view().name("orchestrator"))
                 .andExpect(model().attributeExists("timeframes", "indicators", "metricsByIndicatorId", "paramsByIndicatorId"))
@@ -110,10 +111,18 @@ class OrchestratorControllerWebTest {
                 .andExpect(content().string(containsString("id=\"editTemplate-700\"")))
                 .andExpect(content().string(containsString("conditions[0].leftParams[fastPeriod]")))
                 .andExpect(content().string(not(containsString("0E-8"))))
+                .andExpect(content().string(not(containsString("hx-swap-oob"))))
                 .andExpect(content().string(containsString("col-md-2 cond-right-indicator-group")))
                 .andExpect(content().string(containsString("data-remove-condition")))
                 .andExpect(content().string(containsString("name=\"conditions[0].leftParams[mode]\"")))
-                .andExpect(content().string(containsString("<option value=\"CONTRARIAN_EXTREME\" selected=\"selected\">CONTRARIAN_EXTREME</option>")));
+                .andExpect(content().string(containsString("<option value=\"CONTRARIAN_EXTREME\" selected=\"selected\">CONTRARIAN_EXTREME</option>")))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        int firstIndex = html.indexOf("id=\"orchestratorTemplateForm\"");
+        assertThat(firstIndex).isNotNegative();
+        assertThat(html.indexOf("id=\"orchestratorTemplateForm\"", firstIndex + 1)).isEqualTo(-1);
     }
 
     @Test
