@@ -12,6 +12,18 @@ public final class BitfinexConstants {
 
     public static final String LIMIT_KEY = "limit";
 
+    public static final String START_KEY = "start";
+
+    public static final String END_KEY = "end";
+
+    public static final String SORT_KEY = "sort";
+
+    public static final String DEFAULT_MARKET_CATEGORY = "default";
+
+    public static final int MAX_RANGE_LIMIT = 10000;
+
+    public static final int MAX_RANGE_PAGES = 60;
+
     public static final String EVENT_KEY = "event";
 
     public static final String CHANNEL_KEY = "channel";

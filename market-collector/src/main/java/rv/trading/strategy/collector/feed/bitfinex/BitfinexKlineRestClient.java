@@ -5,6 +5,8 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import rv.trading.strategy.collector.config.MarketCollectorProperties;
+import rv.trading.strategy.collector.feed.HistoricalCandleProvider;
+import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.enums.TimeframeDurations;
 import rv.trading.strategy.contracts.event.CandleEvent;
@@ -15,23 +17,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Component
-public class BitfinexKlineRestClient {
-
-    private static final int MTS_INDEX = 0;
-
-    private static final int OPEN_INDEX = 1;
-
-    private static final int CLOSE_INDEX = 2;
-
-    private static final int HIGH_INDEX = 3;
-
-    private static final int LOW_INDEX = 4;
-
-    private static final int VOLUME_INDEX = 5;
+public class BitfinexKlineRestClient implements HistoricalCandleProvider {
 
     private final RestClient restClient;
 
@@ -48,6 +40,16 @@ public class BitfinexKlineRestClient {
 
     public BitfinexKlineRestClient(RestClient restClient) {
         this.restClient = restClient;
+    }
+
+    @Override
+    public BrokerCode brokerCode() {
+        return BrokerCode.BITFINEX;
+    }
+
+    @Override
+    public String normalizeMarketCategory(String marketCategory) {
+        return BitfinexConstants.DEFAULT_MARKET_CATEGORY;
     }
 
     public List<CandleEvent> fetchHistoricalKlines(long instrumentPairId,
@@ -76,6 +78,81 @@ public class BitfinexKlineRestClient {
         return parseKlines(response, instrumentPairId, symbol, timeframeCode);
     }
 
+    @Override
+    public List<CandleEvent> fetchHistoricalRange(long instrumentPairId,
+                                                  String symbol,
+                                                  String marketCategory,
+                                                  TimeframeCode timeframeCode,
+                                                  Instant from,
+                                                  Instant to) {
+        return fetchHistoricalRange(instrumentPairId, symbol, timeframeCode, from, to);
+    }
+
+    public List<CandleEvent> fetchHistoricalRange(long instrumentPairId,
+                                                  String symbol,
+                                                  TimeframeCode timeframeCode,
+                                                  Instant from,
+                                                  Instant to) {
+        Optional<String> mappedTimeframe = BitfinexTimeframeMapper.map(timeframeCode);
+        if (mappedTimeframe.isEmpty()) {
+            return List.of();
+        }
+        String tradingSymbol = BitfinexSymbolNormalizer.toTradingSymbol(symbol);
+        String path = BitfinexConstants.REST_CANDLES_PATH_PREFIX
+                + mappedTimeframe.get()
+                + BitfinexConstants.KEY_DELIMITER
+                + tradingSymbol
+                + BitfinexConstants.REST_CANDLES_PATH_SUFFIX;
+
+        long currentStartMillis = from.toEpochMilli();
+        long endMillis = to.toEpochMilli();
+        Map<Instant, CandleEvent> deduplicated = new LinkedHashMap<>();
+
+        for (int page = 0; page < BitfinexConstants.MAX_RANGE_PAGES && currentStartMillis < endMillis; page++) {
+            long pageStartMillis = currentStartMillis;
+            JsonNode response = restClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path(path)
+                            .queryParam(BitfinexConstants.START_KEY, pageStartMillis)
+                            .queryParam(BitfinexConstants.END_KEY, endMillis)
+                            .queryParam(BitfinexConstants.LIMIT_KEY, BitfinexConstants.MAX_RANGE_LIMIT)
+                            .queryParam(BitfinexConstants.SORT_KEY, BitfinexSortOrder.ASCENDING.value())
+                            .build())
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            List<CandleEvent> pageCandles = parseKlines(response, instrumentPairId, symbol, timeframeCode);
+            if (pageCandles.isEmpty()) {
+                break;
+            }
+
+            Instant latestOpenTime = pageCandles.getLast().openTime();
+            for (CandleEvent candle : pageCandles) {
+                if (isClosedCandleWithinRange(candle, from, to)) {
+                    deduplicated.put(candle.openTime(), candle);
+                }
+            }
+
+            if (!latestOpenTime.isBefore(to)) {
+                break;
+            }
+
+            long nextStartMillis = latestOpenTime.toEpochMilli() + 1L;
+            if (nextStartMillis <= currentStartMillis) {
+                break;
+            }
+            currentStartMillis = nextStartMillis;
+        }
+
+        List<CandleEvent> result = new ArrayList<>(deduplicated.values());
+        result.sort(Comparator.comparing(CandleEvent::openTime));
+        return result;
+    }
+
+    private static boolean isClosedCandleWithinRange(CandleEvent candle, Instant from, Instant to) {
+        return candle.closed() && !candle.openTime().isBefore(from) && candle.openTime().isBefore(to);
+    }
+
     private List<CandleEvent> parseKlines(JsonNode response,
                                           long instrumentPairId,
                                           String symbol,
@@ -86,15 +163,15 @@ public class BitfinexKlineRestClient {
         }
         Instant now = Instant.now();
         for (JsonNode row : response) {
-            if (!row.isArray() || row.size() < 6) {
+            if (!row.isArray() || row.size() < BitfinexCandleField.MIN_ARRAY_LENGTH) {
                 continue;
             }
-            Instant openTime = Instant.ofEpochMilli(row.get(MTS_INDEX).asLong());
-            BigDecimal open = toDecimal(row.get(OPEN_INDEX));
-            BigDecimal close = toDecimal(row.get(CLOSE_INDEX));
-            BigDecimal high = toDecimal(row.get(HIGH_INDEX));
-            BigDecimal low = toDecimal(row.get(LOW_INDEX));
-            BigDecimal volume = toDecimal(row.get(VOLUME_INDEX));
+            Instant openTime = Instant.ofEpochMilli(row.get(BitfinexCandleField.TIMESTAMP.index()).asLong());
+            BigDecimal open = toDecimal(row.get(BitfinexCandleField.OPEN.index()));
+            BigDecimal close = toDecimal(row.get(BitfinexCandleField.CLOSE.index()));
+            BigDecimal high = toDecimal(row.get(BitfinexCandleField.HIGH.index()));
+            BigDecimal low = toDecimal(row.get(BitfinexCandleField.LOW.index()));
+            BigDecimal volume = toDecimal(row.get(BitfinexCandleField.VOLUME.index()));
             Instant closeTime = openTime.plus(TimeframeDurations.duration(timeframeCode));
             boolean closed = !closeTime.isAfter(now);
             candles.add(new CandleEvent(

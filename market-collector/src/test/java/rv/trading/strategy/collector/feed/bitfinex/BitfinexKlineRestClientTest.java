@@ -91,6 +91,59 @@ class BitfinexKlineRestClientTest {
         WIRE_MOCK.verify(0, getRequestedFor(urlPathEqualTo("/v2/candles/trade:4h:tTESTBTC:TESTUSD/hist")));
     }
 
+    @Test
+    void fetchHistoricalRangePaginatesForwardDeduplicatesAndSortsAscending() {
+        Instant from = Instant.parse("2025-01-01T00:00:00Z");
+        Instant t1 = from.plus(1, ChronoUnit.MINUTES);
+        Instant t2 = from.plus(2, ChronoUnit.MINUTES);
+        Instant t3 = from.plus(3, ChronoUnit.MINUTES);
+        Instant to = from.plus(4, ChronoUnit.MINUTES);
+        String expectedPath = "/v2/candles/trade:1m:tTESTBTC:TESTUSD/hist";
+
+        String page1 = """
+                [
+                  [%d,100.0,101.0,102.0,99.0,1.0],
+                  [%d,101.0,102.0,103.0,100.0,2.0]
+                ]
+                """.formatted(from.toEpochMilli(), t1.toEpochMilli());
+
+        String page2 = """
+                [
+                  [%d,101.0,102.0,103.0,100.0,2.0],
+                  [%d,102.0,103.0,104.0,101.0,3.0],
+                  [%d,103.0,104.0,105.0,102.0,4.0]
+                ]
+                """.formatted(t1.toEpochMilli(), t2.toEpochMilli(), t3.toEpochMilli());
+
+        WIRE_MOCK.stubFor(get(urlPathEqualTo(expectedPath))
+                .withQueryParam(BitfinexConstants.SORT_KEY, equalTo("1"))
+                .withQueryParam(BitfinexConstants.START_KEY, equalTo(Long.toString(from.toEpochMilli())))
+                .willReturn(aResponse()
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody(page1)));
+
+        WIRE_MOCK.stubFor(get(urlPathEqualTo(expectedPath))
+                .withQueryParam(BitfinexConstants.SORT_KEY, equalTo("1"))
+                .withQueryParam(BitfinexConstants.START_KEY, equalTo(Long.toString(t1.toEpochMilli() + 1L)))
+                .willReturn(aResponse()
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody(page2)));
+
+        WIRE_MOCK.stubFor(get(urlPathEqualTo(expectedPath))
+                .withQueryParam(BitfinexConstants.SORT_KEY, equalTo("1"))
+                .withQueryParam(BitfinexConstants.START_KEY, equalTo(Long.toString(t3.toEpochMilli() + 1L)))
+                .willReturn(aResponse()
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody("[]")));
+
+        List<CandleEvent> candles = createClient().fetchHistoricalRange(
+                INSTRUMENT_PAIR_ID, SYMBOL, TimeframeCode.M1, from, to);
+
+        assertThat(candles).extracting(CandleEvent::openTime).containsExactly(from, t1, t2, t3);
+        WIRE_MOCK.verify(3, getRequestedFor(urlPathEqualTo(expectedPath))
+                .withQueryParam(BitfinexConstants.SORT_KEY, equalTo("1")));
+    }
+
     private BitfinexKlineRestClient createClient() {
         return new BitfinexKlineRestClient(RestClient.builder().baseUrl(WIRE_MOCK.baseUrl()).build());
     }

@@ -11,6 +11,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/docker-compose/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker-compose/.env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       PORTAL_API_URL: http://portal-api:8080
       MARKET_COLLECTOR_URL: http://market-collector:8081
       TRADE_ENGINE_URL: http://trading-engine:8082
@@ -40,6 +42,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/docker-compose/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker-compose/.env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       PORTAL_API_URL: http://portal-api:8080
       MARKET_COLLECTOR_URL: http://market-collector:8081
       TRADE_ENGINE_URL: http://trading-engine:8082
@@ -70,6 +74,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in deploy/docker-compose/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/docker-compose/.env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       PORTAL_API_URL: http://portal-api:8080
       MARKET_COLLECTOR_URL: http://market-collector:8081
       TRADE_ENGINE_URL: http://trading-engine:8082

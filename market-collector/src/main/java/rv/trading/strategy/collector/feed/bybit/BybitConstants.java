@@ -41,6 +41,8 @@ public final class BybitConstants {
     public static final String INTERVAL_KEY = "interval";
     public static final String CATEGORY_KEY = "category";
     public static final String LIMIT_KEY = "limit";
+    public static final int MAX_RANGE_LIMIT = 1000;
+    public static final int MAX_RANGE_PAGES = 60;
     public static final String TOPIC_DELIMITER = ".";
     public static final String TOPIC_DELIMITER_REGEX = "\\.";
     public static final String INTERVAL_1_MINUTE = "1";

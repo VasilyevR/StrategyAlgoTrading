@@ -118,6 +118,59 @@ class BybitKlineRestClientTest {
                 INSTRUMENT_PAIR_ID, SYMBOL, BybitConstants.LINEAR_CATEGORY, TimeframeCode.M1, LIMIT)).isEmpty();
     }
 
+    @Test
+    void fetchHistoricalRangePaginatesBackwardDeduplicatesAndSortsAscending() {
+        Instant from = Instant.parse("2025-01-01T00:00:00Z");
+        Instant to = from.plus(1005, ChronoUnit.MINUTES);
+        Instant page1Earliest = from.plus(5, ChronoUnit.MINUTES);
+        Instant page1Latest = from.plus(1004, ChronoUnit.MINUTES);
+        Instant overlapTime = page1Earliest;
+
+        StringBuilder page1Rows = new StringBuilder();
+        for (int i = 1004; i >= 5; i--) {
+            if (!page1Rows.isEmpty()) {
+                page1Rows.append(',');
+            }
+            page1Rows.append(klineRow(from.plus(i, ChronoUnit.MINUTES), "100.0"));
+        }
+        String page1Body = "{\"retCode\":0,\"result\":{\"list\":[" + page1Rows + "]}}";
+
+        StringBuilder page2Rows = new StringBuilder();
+        page2Rows.append(klineRow(overlapTime, "100.0"));
+        for (int i = 4; i >= 0; i--) {
+            page2Rows.append(',').append(klineRow(from.plus(i, ChronoUnit.MINUTES), "99.0"));
+        }
+        String page2Body = "{\"retCode\":0,\"result\":{\"list\":[" + page2Rows + "]}}";
+
+        WIRE_MOCK.stubFor(get(urlPathEqualTo(BybitConstants.REST_KLINE_PATH))
+                .withQueryParam(BybitConstants.END_KEY, equalTo(Long.toString(to.toEpochMilli() - 1L)))
+                .withQueryParam(BybitConstants.LIMIT_KEY, equalTo("1000"))
+                .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse()
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody(page1Body)));
+
+        WIRE_MOCK.stubFor(get(urlPathEqualTo(BybitConstants.REST_KLINE_PATH))
+                .withQueryParam(BybitConstants.END_KEY, equalTo(Long.toString(page1Earliest.toEpochMilli() - 1L)))
+                .withQueryParam(BybitConstants.LIMIT_KEY, equalTo("1000"))
+                .willReturn(com.github.tomakehurst.wiremock.client.WireMock.aResponse()
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody(page2Body)));
+
+        List<CandleEvent> candles = createClient().fetchHistoricalRange(
+                INSTRUMENT_PAIR_ID, SYMBOL, BybitConstants.LINEAR_CATEGORY, TimeframeCode.M1, from, to);
+
+        assertThat(candles).hasSize(1005);
+        assertThat(candles.getFirst().openTime()).isEqualTo(from);
+        assertThat(candles.getLast().openTime()).isEqualTo(page1Latest);
+        assertThat(candles).extracting(CandleEvent::openTime).isSorted();
+        WIRE_MOCK.verify(2, getRequestedFor(urlPathEqualTo(BybitConstants.REST_KLINE_PATH)));
+    }
+
+    private static String klineRow(Instant openTime, String price) {
+        return "[\"%d\",\"%s\",\"%s\",\"%s\",\"%s\",\"1.5\"]"
+                .formatted(openTime.toEpochMilli(), price, price, price, price);
+    }
+
     private BybitKlineRestClient createClient() {
         return new BybitKlineRestClient(RestClient.builder().baseUrl(WIRE_MOCK.baseUrl()).build());
     }

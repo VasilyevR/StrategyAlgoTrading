@@ -7,7 +7,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.validation.annotation.Validated;
 import rv.trading.strategy.contracts.dto.internal.MarketSubscription;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
 import java.util.ArrayList;
@@ -27,10 +29,10 @@ public class MarketCollectorProperties {
     private String bybitWebSocketBaseUrl;
 
     @NotBlank
-    private String bitfinexRestBaseUrl = "https://api-pub.bitfinex.com";
+    private String bitfinexRestBaseUrl;
 
     @NotBlank
-    private String bitfinexWebSocketBaseUrl = "wss://api-pub.bitfinex.com/ws/2";
+    private String bitfinexWebSocketBaseUrl;
 
     @Positive
     private int backfillLimit;
@@ -43,6 +45,10 @@ public class MarketCollectorProperties {
 
     @Positive
     private long reconnectMaxDelayMillis;
+
+    @Valid
+    @NotNull
+    private BacktestCacheProperties backtestCache = new BacktestCacheProperties();
 
     private List<MarketSubscription> subscriptions = new ArrayList<>();
 }

@@ -19,4 +19,9 @@ public class InternalApiValidationExceptionHandler {
     public ProblemDetail handleHandlerMethodValidation(HandlerMethodValidationException exception) {
         return ProblemDetail.forStatusAndDetail(exception.getStatusCode(), exception.getMessage());
     }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ProblemDetail handleIllegalArgument(IllegalArgumentException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
 }
