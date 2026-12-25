@@ -95,7 +95,36 @@ class AlgotradingControllerWebTest {
                 .andExpect(view().name("bots"))
                 .andExpect(content().string(containsString("id=\"editBot-42\"")))
                 .andExpect(content().string(containsString("/bots/42/parameters")))
+                .andExpect(content().string(containsString("id=\"backtestPanelContainer\"")))
+                .andExpect(content().string(containsString("hx-get=\"/bots/42/backtest\"")))
                 .andExpect(content().string(not(containsString("data-kelly-risk"))));
+    }
+
+    @Test
+    void omitsBacktestButtonForArchivedBots() throws Exception {
+        AlgotradingView activeBot = new AlgotradingView(
+                42L, 1L, 2L, 3L, 4L,
+                DirectionMode.BOTH, SizingMode.FIXED_VOLUME,
+                new BigDecimal("0.05"), 1,
+                AlgotradingStatus.ACTIVE, null, Instant.now(), Instant.now(), null
+        );
+        AlgotradingView archivedBot = new AlgotradingView(
+                99L, 1L, 2L, 3L, 4L,
+                DirectionMode.BOTH, SizingMode.FIXED_VOLUME,
+                new BigDecimal("0.05"), 1,
+                AlgotradingStatus.ARCHIVED, null, Instant.now(), Instant.now(), Instant.now()
+        );
+        when(algotradingService.list(USER_ID, true)).thenReturn(List.of(activeBot, archivedBot));
+        when(botOrchestratorService.findEnabledBotIds(List.of(42L, 99L))).thenReturn(Set.of());
+        when(brokerClientService.list(USER_ID)).thenReturn(List.of());
+        when(strategyService.list(USER_ID)).thenReturn(List.of());
+        when(instrumentPairService.list()).thenReturn(List.of());
+        when(timeframeService.list()).thenReturn(List.of());
+
+        mockMvc.perform(get("/bots").param("showArchived", "true").with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("hx-get=\"/bots/42/backtest\"")))
+                .andExpect(content().string(not(containsString("hx-get=\"/bots/99/backtest\""))));
     }
 
     @Test

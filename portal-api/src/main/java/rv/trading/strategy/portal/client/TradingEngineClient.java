@@ -1,12 +1,16 @@
 package rv.trading.strategy.portal.client;
 
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.DeleteExchange;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
+import org.springframework.web.service.annotation.PostExchange;
 import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
+import rv.trading.strategy.contracts.dto.internal.BacktestReport;
+import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
 import rv.trading.strategy.contracts.dto.internal.BotExecutionSummaryView;
 import rv.trading.strategy.contracts.dto.internal.BotKellyRiskView;
 import rv.trading.strategy.contracts.dto.internal.OrderView;
@@ -47,4 +51,7 @@ public interface TradingEngineClient {
     PageResponse<SignalView> signals(@RequestParam(InternalApiParams.ALGOTRADING_ID_PARAM) long algotradingId,
                                      @RequestParam(InternalApiParams.PAGE_PARAM) int page,
                                      @RequestParam(InternalApiParams.SIZE_PARAM) int size);
+
+    @PostExchange(InternalApiPaths.BACKTEST)
+    BacktestReport runBacktest(@RequestBody BacktestRequest request);
 }

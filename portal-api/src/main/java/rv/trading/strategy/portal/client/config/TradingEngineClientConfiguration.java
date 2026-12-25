@@ -27,11 +27,13 @@ public class TradingEngineClientConfiguration {
     @Bean("tradeEngineRestClient")
     RestClient tradeEngineRestClient(
             @Value("${services.trade-engine.url}") String baseUrl,
-            @Value("${services.internal-token}") String token
+            @Value("${services.internal-token}") String token,
+            @Value("${services.trade-engine.connect-timeout:PT3S}") Duration connectTimeout,
+            @Value("${services.trade-engine.read-timeout:PT60S}") Duration readTimeout
     ) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofSeconds(3));
-        requestFactory.setReadTimeout(Duration.ofSeconds(10));
+        requestFactory.setConnectTimeout(connectTimeout);
+        requestFactory.setReadTimeout(readTimeout);
         return RestClient.builder().requestFactory(requestFactory).baseUrl(baseUrl)
                 .defaultHeader(InternalApiHeaders.INTERNAL_TOKEN, token).build();
     }

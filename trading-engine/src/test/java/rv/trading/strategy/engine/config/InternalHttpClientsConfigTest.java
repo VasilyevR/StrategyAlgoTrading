@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
+
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -39,7 +41,8 @@ class InternalHttpClientsConfigTest {
         JdkClientHttpRequestFactory requestFactory = config.internalHttpRequestFactory();
         String baseUrl = wireMock.baseUrl();
         RestClient portalClient = config.portalApiRestClient(baseUrl, TOKEN, requestFactory);
-        RestClient marketClient = config.marketCollectorRestClient(baseUrl, TOKEN, requestFactory);
+        RestClient marketClient = config.marketCollectorRestClient(
+                baseUrl, TOKEN, Duration.ofSeconds(3), Duration.ofSeconds(60));
 
         portalClient.get().uri("/probe").retrieve().toBodilessEntity();
         marketClient.get().uri("/probe").retrieve().toBodilessEntity();
@@ -56,7 +59,8 @@ class InternalHttpClientsConfigTest {
 
     @Test
     void marketClientRejectsBlankInternalToken() {
-        assertThatThrownBy(() -> config.marketCollectorRestClient(wireMock.baseUrl(), "", config.internalHttpRequestFactory()))
+        assertThatThrownBy(() -> config.marketCollectorRestClient(
+                wireMock.baseUrl(), "", Duration.ofSeconds(3), Duration.ofSeconds(60)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("services.internal-token");
     }

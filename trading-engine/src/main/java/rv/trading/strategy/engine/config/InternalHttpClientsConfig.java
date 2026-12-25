@@ -44,9 +44,15 @@ public class InternalHttpClientsConfig {
     RestClient marketCollectorRestClient(
             @Value("${services.market-collector.url}") String baseUrl,
             @Value("${services.internal-token}") String internalToken,
-            JdkClientHttpRequestFactory requestFactory
+            @Value("${services.market-collector.connect-timeout:PT3S}") Duration connectTimeout,
+            @Value("${services.market-collector.read-timeout:PT60S}") Duration readTimeout
     ) {
         requireInternalToken(internalToken);
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(connectTimeout)
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(readTimeout);
         return RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)

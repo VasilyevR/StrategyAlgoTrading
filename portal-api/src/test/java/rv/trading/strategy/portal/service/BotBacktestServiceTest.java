@@ -1,0 +1,278 @@
+package rv.trading.strategy.portal.service;
+
+import org.instancio.Instancio;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.json.JsonMapper;
+import rv.trading.strategy.contracts.dto.internal.BacktestReport;
+import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
+import rv.trading.strategy.contracts.enums.BacktestTickMode;
+import rv.trading.strategy.contracts.enums.BrokerCode;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
+import rv.trading.strategy.portal.client.TradingEngineClient;
+import rv.trading.strategy.portal.dto.backtest.BacktestDefaultParameter;
+import rv.trading.strategy.portal.dto.backtest.BacktestErrorMessage;
+import rv.trading.strategy.portal.dto.backtest.BotBacktestContext;
+import rv.trading.strategy.portal.dto.backtest.BotBacktestForm;
+import rv.trading.strategy.portal.dto.backtest.BotBacktestResult;
+import rv.trading.strategy.portal.dto.backtest.BrokerBacktestFee;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
+import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
+import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
+import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
+import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
+import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
+import rv.trading.strategy.portal.persistence.repository.StrategyRepository;
+import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class BotBacktestServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.parse("2026-06-15T14:37:52Z");
+
+    private static final Instant EXPECTED_HOUR = Instant.parse("2026-06-15T14:00:00Z");
+
+    @Mock
+    private AlgotradingRepository algotradingRepository;
+
+    @Mock
+    private BrokerClientRepository brokerClientRepository;
+
+    @Mock
+    private BrokerRepository brokerRepository;
+
+    @Mock
+    private InstrumentPairRepository instrumentPairRepository;
+
+    @Mock
+    private StrategyRepository strategyRepository;
+
+    @Mock
+    private TimeframeRepository timeframeRepository;
+
+    @Mock
+    private BotOrchestratorService botOrchestratorService;
+
+    @Mock
+    private TradingEngineClient tradingEngineClient;
+
+    private BotBacktestService service;
+
+    @BeforeEach
+    void setUp() {
+        Clock clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
+        JsonMapper jsonMapper = JsonMapper.builder().build();
+        service = new BotBacktestService(
+                algotradingRepository,
+                brokerClientRepository,
+                brokerRepository,
+                instrumentPairRepository,
+                strategyRepository,
+                timeframeRepository,
+                botOrchestratorService,
+                tradingEngineClient,
+                clock,
+                jsonMapper
+        );
+    }
+
+    @Test
+    void loadContextThrowsWhenBotNotOwnedByUser() {
+        long userId = Instancio.create(Long.class);
+        long botId = Instancio.create(Long.class);
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.loadContext(userId, botId))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verifyNoInteractions(tradingEngineClient);
+    }
+
+    @Test
+    void runBacktestThrowsWhenBotNotOwnedByUser() {
+        long userId = Instancio.create(Long.class);
+        long botId = Instancio.create(Long.class);
+        BotBacktestForm form = new BotBacktestForm(
+                30,
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.runBacktest(userId, botId, form))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verifyNoInteractions(tradingEngineClient);
+    }
+
+    @Test
+    void loadContextUsesBitfinexDefaultFeeRate() {
+        long userId = 7L;
+        long botId = 42L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        InstrumentPairEntity pair = Instancio.create(InstrumentPairEntity.class);
+        StrategyEntity strategy = Instancio.create(StrategyEntity.class);
+        BrokerEntity broker = Instancio.create(BrokerEntity.class);
+        broker.setCode(BrokerCode.BITFINEX);
+        TimeframeEntity timeframe = Instancio.create(TimeframeEntity.class);
+        timeframe.setCode(TimeframeCode.M15);
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        when(instrumentPairRepository.getRequiredById(bot.getInstrumentPairId())).thenReturn(pair);
+        when(strategyRepository.getRequiredById(bot.getStrategyId())).thenReturn(strategy);
+        when(brokerRepository.getRequiredById(pair.getBrokerId())).thenReturn(broker);
+        when(timeframeRepository.getRequiredById(bot.getTimeframeId())).thenReturn(timeframe);
+        when(botOrchestratorService.findEnabledBotIds(List.of(botId))).thenReturn(Set.of(botId));
+
+        BotBacktestContext context = service.loadContext(userId, botId);
+
+        assertThat(context.botId()).isEqualTo(botId);
+        assertThat(context.symbol()).isEqualTo(pair.getSymbol());
+        assertThat(context.strategyName()).isEqualTo(strategy.getName());
+        assertThat(context.brokerName()).isEqualTo(broker.getName());
+        assertThat(context.timeframeCode()).isEqualTo(TimeframeCode.M15);
+        assertThat(context.orchestrated()).isTrue();
+        assertThat(context.defaultForm().periodDays()).isEqualTo(BacktestDefaultParameter.PERIOD_DAYS.intValue());
+        assertThat(context.defaultForm().initialBalance())
+                .isEqualByComparingTo(BacktestDefaultParameter.INITIAL_BALANCE.value());
+        assertThat(context.defaultForm().feeRatePercent())
+                .isEqualByComparingTo(BrokerBacktestFee.BITFINEX.feeRatePercent());
+        assertThat(context.defaultForm().slippagePercent())
+                .isEqualByComparingTo(BacktestDefaultParameter.SLIPPAGE_PERCENT.value());
+    }
+
+    @Test
+    void runBacktestTruncatesToHourAndComputesFrom() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                30,
+                new BigDecimal("2500"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+        BacktestReport report = Instancio.create(BacktestReport.class);
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
+        when(tradingEngineClient.runBacktest(captor.capture())).thenReturn(report);
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        BacktestRequest sent = captor.getValue();
+        assertThat(sent.algotradingId()).isEqualTo(botId);
+        assertThat(sent.to()).isEqualTo(EXPECTED_HOUR);
+        assertThat(sent.from()).isEqualTo(Instant.parse("2026-05-16T14:00:00Z"));
+        assertThat(sent.initialBalance()).isEqualByComparingTo(form.initialBalance());
+        assertThat(sent.feeRatePercent()).isEqualByComparingTo(form.feeRatePercent());
+        assertThat(sent.slippagePercent()).isEqualByComparingTo(form.slippagePercent());
+        assertThat(sent.tickMode()).isEqualTo(BacktestTickMode.OHLC_4_TICKS);
+        assertThat(result.hasError()).isFalse();
+        assertThat(result.report()).isEqualTo(report);
+    }
+
+    @Test
+    void runBacktestMapsProblemDetailResponseExceptionToErrorResult() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                30,
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+        String body = "{\"status\":400,\"title\":\"Bad Request\",\"detail\":\"Not enough candle history\"}";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        RestClientResponseException exception = new RestClientResponseException(
+                "400 Bad Request",
+                HttpStatus.BAD_REQUEST.value(),
+                "Bad Request",
+                headers,
+                body.getBytes(StandardCharsets.UTF_8),
+                StandardCharsets.UTF_8
+        );
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
+        when(tradingEngineClient.runBacktest(captor.capture())).thenThrow(exception);
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        verify(tradingEngineClient).runBacktest(captor.getValue());
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.report()).isNull();
+        assertThat(result.errorMessage()).isEqualTo("Not enough candle history");
+    }
+
+    @Test
+    void runBacktestMapsRestClientExceptionToUnavailableErrorResult() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                30,
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+        ArgumentCaptor<BacktestRequest> captor = ArgumentCaptor.forClass(BacktestRequest.class);
+        when(tradingEngineClient.runBacktest(captor.capture()))
+                .thenThrow(new RestClientException("Connection refused"));
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.report()).isNull();
+        assertThat(result.errorMessage())
+                .isEqualTo(BacktestErrorMessage.ENGINE_UNAVAILABLE.text());
+    }
+}
