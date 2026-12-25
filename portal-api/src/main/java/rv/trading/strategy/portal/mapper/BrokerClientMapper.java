@@ -1,10 +1,6 @@
 package rv.trading.strategy.portal.mapper;
 
-import org.mapstruct.Mapper;
-import org.mapstruct.Mapping;
-import org.mapstruct.MappingConstants;
-import org.mapstruct.MappingTarget;
-import org.mapstruct.ReportingPolicy;
+import org.mapstruct.*;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
@@ -33,6 +29,7 @@ public interface BrokerClientMapper {
     @Mapping(target = "status", constant = "ACTIVE")
     @Mapping(target = "createdAt", source = "now")
     @Mapping(target = "updatedAt", source = "now")
+    @Mapping(target = "paper", source = "request.paper", qualifiedByName = "toBrokerClientPaper")
     BrokerClientEntity toEntity(long userId,
                                 long brokerId,
                                 BrokerClientRequest request,
@@ -48,5 +45,11 @@ public interface BrokerClientMapper {
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "paper", source = "request.paper", qualifiedByName = "toBrokerClientPaper")
     void updateEntity(BrokerClientRequest request, @MappingTarget BrokerClientEntity entity);
+
+    @Named("toBrokerClientPaper")
+    default boolean toBrokerClientPaper(Boolean paper) {
+        return Boolean.TRUE.equals(paper);
+    }
 }

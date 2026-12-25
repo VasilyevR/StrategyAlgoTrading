@@ -39,9 +39,10 @@
                 </div>
                 <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
                     <div class="form-check">
+                        <input type="hidden" name="paper" value="false" />
                         <input id="accountPaper" class="form-check-input" name="paper" type="checkbox" value="true">
                         <label class="form-check-label small fw-semibold" for="accountPaper">
-                            Bybit demo / paper trading
+                            Demo / paper
                         </label>
                     </div>
                     <button class="btn btn-primary" type="submit">Save account</button>
@@ -120,6 +121,7 @@
                                     </div>
                                     <div class="col-12 d-flex align-items-center justify-content-between gap-2">
                                         <div class="form-check mb-0">
+                                            <input type="hidden" name="paper" value="false" />
                                             <input class="form-check-input" th:id="${'editPaper-' + account.id}"
                                                    name="paper" type="checkbox" value="true"
                                                    th:checked="${account.paper}">

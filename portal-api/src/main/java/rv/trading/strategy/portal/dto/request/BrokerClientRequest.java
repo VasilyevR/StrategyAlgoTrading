@@ -11,6 +11,6 @@ public record BrokerClientRequest(
         @Size(max = 64) String externalAccountId,
         @NotBlank String apiKey,
         @NotBlank String apiSecret,
-        boolean paper
+        Boolean paper
 ) {
 }
