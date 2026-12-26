@@ -1,17 +1,20 @@
 package rv.trading.strategy.portal.dto.backtest;
 
 import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import org.springframework.format.annotation.DateTimeFormat;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 public record BotBacktestForm(
-        @Min(1)
-        @Max(30)
-        int periodDays,
+        @NotNull
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+        LocalDate fromDate,
+        @NotNull
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+        LocalDate toDate,
         @NotNull
         @Positive
         BigDecimal initialBalance,

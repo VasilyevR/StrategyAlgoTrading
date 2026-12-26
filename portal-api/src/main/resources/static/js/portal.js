@@ -362,3 +362,70 @@ document.addEventListener('click', function (event) {
             });
     });
 })();
+
+(function () {
+    function initBacktestDatePicker(root) {
+        if (typeof flatpickr !== 'function') {
+            return;
+        }
+        const scope = root && typeof root.querySelector === 'function' ? root : document;
+        const dateInput = scope.querySelector('#backtestDateRange');
+        if (!dateInput || dateInput._flatpickr) {
+            return;
+        }
+        const fromInput = scope.querySelector('#backtestFromDate') || document.getElementById('backtestFromDate');
+        const toInput = scope.querySelector('#backtestToDate') || document.getElementById('backtestToDate');
+        if (!fromInput || !toInput) {
+            return;
+        }
+        const defaultDates = [];
+        if (fromInput.value && toInput.value) {
+            defaultDates.push(fromInput.value, toInput.value);
+        }
+
+        function syncHiddenInputs(selectedDates, instance) {
+            if (selectedDates.length === 2) {
+                fromInput.value = instance.formatDate(selectedDates[0], 'Y-m-d');
+                toInput.value = instance.formatDate(selectedDates[1], 'Y-m-d');
+                dateInput.classList.remove('is-invalid');
+            } else {
+                toInput.value = '';
+            }
+        }
+
+        flatpickr(dateInput, {
+            mode: 'range',
+            allowInput: false,
+            dateFormat: 'Y-m-d',
+            maxDate: dateInput.dataset.maxDate || 'today',
+            defaultDate: defaultDates,
+            onChange: syncHiddenInputs,
+            onClose: syncHiddenInputs
+        });
+
+        const form = dateInput.closest('form');
+        if (form) {
+            const validateRangeSelection = function (event) {
+                const picker = dateInput._flatpickr;
+                const hasTwoDates = picker && picker.selectedDates.length === 2;
+                if (!hasTwoDates || !fromInput.value || !toInput.value) {
+                    event.preventDefault();
+                    dateInput.classList.add('is-invalid');
+                    if (picker) {
+                        picker.open();
+                    }
+                }
+            };
+            form.addEventListener('submit', validateRangeSelection);
+            form.addEventListener('htmx:beforeRequest', validateRangeSelection);
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initBacktestDatePicker(document);
+    });
+
+    document.body.addEventListener('htmx:afterSwap', function (event) {
+        initBacktestDatePicker(event.detail?.target || document);
+    });
+})();

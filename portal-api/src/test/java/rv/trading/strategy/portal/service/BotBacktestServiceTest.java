@@ -45,6 +45,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -62,6 +63,10 @@ class BotBacktestServiceTest {
     private static final Instant FIXED_NOW = Instant.parse("2026-06-15T14:37:52Z");
 
     private static final Instant EXPECTED_HOUR = Instant.parse("2026-06-15T14:00:00Z");
+
+    private static final LocalDate DEFAULT_FROM_DATE = LocalDate.of(2026, 5, 16);
+
+    private static final LocalDate DEFAULT_TO_DATE = LocalDate.of(2026, 6, 15);
 
     @Mock
     private AlgotradingRepository algotradingRepository;
@@ -125,7 +130,8 @@ class BotBacktestServiceTest {
         long userId = Instancio.create(Long.class);
         long botId = Instancio.create(Long.class);
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -169,7 +175,8 @@ class BotBacktestServiceTest {
         assertThat(context.brokerName()).isEqualTo(broker.getName());
         assertThat(context.timeframeCode()).isEqualTo(TimeframeCode.M15);
         assertThat(context.orchestrated()).isTrue();
-        assertThat(context.defaultForm().periodDays()).isEqualTo(BacktestDefaultParameter.PERIOD_DAYS.intValue());
+        assertThat(context.defaultForm().fromDate()).isEqualTo(DEFAULT_FROM_DATE);
+        assertThat(context.defaultForm().toDate()).isEqualTo(DEFAULT_TO_DATE);
         assertThat(context.defaultForm().initialBalance())
                 .isEqualByComparingTo(BacktestDefaultParameter.INITIAL_BALANCE.value());
         assertThat(context.defaultForm().feeRatePercent())
@@ -179,13 +186,14 @@ class BotBacktestServiceTest {
     }
 
     @Test
-    void runBacktestTruncatesToHourAndComputesFrom() {
+    void runBacktestConvertsDatesToUtcRangeAndClampsEndToNow() {
         long userId = 11L;
         long botId = 99L;
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("2500"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -211,8 +219,8 @@ class BotBacktestServiceTest {
 
         BacktestRequest sent = captor.getValue();
         assertThat(sent.algotradingId()).isEqualTo(botId);
+        assertThat(sent.from()).isEqualTo(Instant.parse("2026-05-16T00:00:00Z"));
         assertThat(sent.to()).isEqualTo(EXPECTED_HOUR);
-        assertThat(sent.from()).isEqualTo(Instant.parse("2026-05-16T14:00:00Z"));
         assertThat(sent.initialBalance()).isEqualByComparingTo(form.initialBalance());
         assertThat(sent.feeRatePercent()).isEqualByComparingTo(form.feeRatePercent());
         assertThat(sent.slippagePercent()).isEqualByComparingTo(form.slippagePercent());
@@ -229,7 +237,8 @@ class BotBacktestServiceTest {
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("2500"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -265,7 +274,8 @@ class BotBacktestServiceTest {
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("2500"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -294,13 +304,14 @@ class BotBacktestServiceTest {
     }
 
     @Test
-    void runBacktestReturnsErrorWhenPeriodExceedsTickModeLimit() {
+    void runBacktestReturnsErrorWhenDateRangeExceedsMaxDays() {
         long userId = 11L;
         long botId = 99L;
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
-                31,
+                LocalDate.of(2026, 5, 1),
+                LocalDate.of(2026, 6, 1),
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -312,7 +323,55 @@ class BotBacktestServiceTest {
         BotBacktestResult result = service.runBacktest(userId, botId, form);
 
         assertThat(result.hasError()).isTrue();
-        assertThat(result.errorMessage()).contains("30");
+        assertThat(result.errorMessage()).contains("31");
+        verifyNoInteractions(tradingEngineClient);
+    }
+
+    @Test
+    void runBacktestReturnsErrorWhenFromDateIsAfterToDate() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                LocalDate.of(2026, 6, 10),
+                LocalDate.of(2026, 6, 5),
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.errorMessage()).contains("fromDate must not be after toDate");
+        verifyNoInteractions(tradingEngineClient);
+    }
+
+    @Test
+    void runBacktestReturnsErrorWhenToDateIsInFuture() {
+        long userId = 11L;
+        long botId = 99L;
+        AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        BotBacktestForm form = new BotBacktestForm(
+                LocalDate.of(2026, 6, 10),
+                LocalDate.of(2026, 6, 16),
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+        when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
+        when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
+                .thenReturn(Optional.of(client));
+
+        BotBacktestResult result = service.runBacktest(userId, botId, form);
+
+        assertThat(result.hasError()).isTrue();
+        assertThat(result.errorMessage()).contains("future");
         verifyNoInteractions(tradingEngineClient);
     }
 
@@ -323,7 +382,8 @@ class BotBacktestServiceTest {
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -361,7 +421,8 @@ class BotBacktestServiceTest {
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")

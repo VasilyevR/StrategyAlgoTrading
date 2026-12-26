@@ -27,6 +27,7 @@ import rv.trading.strategy.portal.web.format.PortalFormatHelper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
@@ -49,6 +50,10 @@ class BotBacktestControllerWebTest {
 
     private static final long BOT_ID = 42L;
 
+    private static final LocalDate DEFAULT_FROM_DATE = LocalDate.of(2026, 5, 16);
+
+    private static final LocalDate DEFAULT_TO_DATE = LocalDate.of(2026, 6, 15);
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -58,7 +63,8 @@ class BotBacktestControllerWebTest {
     @Test
     void rendersBacktestPanelWithDefaults() throws Exception {
         BotBacktestForm defaults = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -81,11 +87,14 @@ class BotBacktestControllerWebTest {
                 .andExpect(content().string(containsString("BTCUSDT")))
                 .andExpect(content().string(containsString("Dual SMA")))
                 .andExpect(content().string(containsString("Orchestrated")))
-                .andExpect(content().string(containsString("value=\"30\"")))
+                .andExpect(content().string(containsString("id=\"backtestDateRange\"")))
+                .andExpect(content().string(containsString("data-max-date=\"2026-06-15\"")))
+                .andExpect(content().string(containsString("name=\"fromDate\" value=\"2026-05-16\"")))
+                .andExpect(content().string(containsString("name=\"toDate\" value=\"2026-06-15\"")))
                 .andExpect(content().string(containsString("value=\"1000\"")))
                 .andExpect(content().string(containsString("value=\"0.055\"")))
                 .andExpect(content().string(containsString("value=\"0.02\"")))
-                .andExpect(content().string(containsString("max=\"30\"")))
+                .andExpect(content().string(not(containsString("name=\"periodDays\""))))
                 .andExpect(content().string(not(containsString("name=\"tickMode\""))))
                 .andExpect(content().string(not(containsString("OHLC_4_TICKS"))));
     }
@@ -93,7 +102,8 @@ class BotBacktestControllerWebTest {
     @Test
     void rendersBacktestResultsWithCachedBadgeInfinityProfitFactorAndTables() throws Exception {
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -155,7 +165,8 @@ class BotBacktestControllerWebTest {
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
                         .with(csrf())
-                        .param("periodDays", "30")
+                        .param("fromDate", "2026-05-16")
+                        .param("toDate", "2026-06-15")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
                         .param("slippagePercent", "0.02"))
@@ -174,7 +185,8 @@ class BotBacktestControllerWebTest {
     @Test
     void rendersWarningAlertWhenResultHasError() throws Exception {
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -185,7 +197,8 @@ class BotBacktestControllerWebTest {
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
                         .with(csrf())
-                        .param("periodDays", "30")
+                        .param("fromDate", "2026-05-16")
+                        .param("toDate", "2026-06-15")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
                         .param("slippagePercent", "0.02"))
@@ -200,7 +213,8 @@ class BotBacktestControllerWebTest {
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
                         .with(csrf())
-                        .param("periodDays", "0")
+                        .param("fromDate", "")
+                        .param("toDate", "")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
                         .param("slippagePercent", "0.02"))
@@ -211,24 +225,36 @@ class BotBacktestControllerWebTest {
     }
 
     @Test
-    void rendersValidationErrorAlertWhenPeriodExceedsMaxDays() throws Exception {
+    void rendersValidationErrorAlertWhenFromDateIsAfterToDate() throws Exception {
+        BotBacktestForm form = new BotBacktestForm(
+                LocalDate.of(2026, 6, 15),
+                LocalDate.of(2026, 5, 16),
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+        when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
+                .thenReturn(new BotBacktestResult(null, "Invalid parameters: fromDate must not be after toDate", null));
+
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
                         .with(csrf())
-                        .param("periodDays", "31")
+                        .param("fromDate", "2026-06-15")
+                        .param("toDate", "2026-05-16")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
                         .param("slippagePercent", "0.02"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
                 .andExpect(content().string(containsString("alert-warning")))
-                .andExpect(content().string(containsString("Invalid parameters")));
+                .andExpect(content().string(containsString("fromDate must not be after toDate")));
     }
 
     @Test
     void rendersPollingBlockWhenSubmitReturnsRunningResult() throws Exception {
         BotBacktestForm form = new BotBacktestForm(
-                30,
+                DEFAULT_FROM_DATE,
+                DEFAULT_TO_DATE,
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -239,7 +265,8 @@ class BotBacktestControllerWebTest {
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
                         .with(csrf())
-                        .param("periodDays", "30")
+                        .param("fromDate", "2026-05-16")
+                        .param("toDate", "2026-06-15")
                         .param("initialBalance", "1000")
                         .param("feeRatePercent", "0.055")
                         .param("slippagePercent", "0.02"))

@@ -3,8 +3,8 @@ package rv.trading.strategy.portal.dto.backtest;
 import java.math.BigDecimal;
 
 public enum BacktestDefaultParameter {
-    PERIOD_DAYS(new BigDecimal("30")),
-    MAX_PERIOD_DAYS(new BigDecimal("30")),
+    DEFAULT_RANGE_DAYS(new BigDecimal("30")),
+    MAX_RANGE_DAYS(new BigDecimal("31")),
     INITIAL_BALANCE(new BigDecimal("1000")),
     SLIPPAGE_PERCENT(new BigDecimal("0.02"));
 

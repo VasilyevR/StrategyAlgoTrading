@@ -34,8 +34,9 @@ import rv.trading.strategy.portal.persistence.repository.StrategyRepository;
 import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -73,8 +74,12 @@ public class BotBacktestService {
         TimeframeEntity timeframe = timeframeRepository.getRequiredById(bot.getTimeframeId());
         boolean orchestrated = botOrchestratorService.findEnabledBotIds(List.of(botId)).contains(botId);
 
+        LocalDate defaultToDate = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+        LocalDate defaultFromDate = defaultToDate.minusDays(BacktestDefaultParameter.DEFAULT_RANGE_DAYS.intValue());
+
         BotBacktestForm defaultForm = new BotBacktestForm(
-                BacktestDefaultParameter.PERIOD_DAYS.intValue(),
+                defaultFromDate,
+                defaultToDate,
                 BacktestDefaultParameter.INITIAL_BALANCE.value(),
                 BrokerBacktestFee.defaultFeeRate(broker.getCode()),
                 BacktestDefaultParameter.SLIPPAGE_PERCENT.value()
@@ -93,21 +98,29 @@ public class BotBacktestService {
 
     public BotBacktestResult runBacktest(long userId, long botId, BotBacktestForm form) {
         ensureOwnedBot(userId, botId);
-        int maxRangeDays = BacktestDefaultParameter.MAX_PERIOD_DAYS.intValue();
-        if (form.periodDays() > maxRangeDays) {
+        String dateError = validateDateRange(form.fromDate(), form.toDate());
+        if (dateError != null) {
+            return new BotBacktestResult(null, dateError, null);
+        }
+
+        Instant simStart = form.fromDate().atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant simEnd = form.toDate().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant now = clock.instant().truncatedTo(ChronoUnit.HOURS);
+        if (simEnd.isAfter(now)) {
+            simEnd = now;
+        }
+        if (!simStart.isBefore(simEnd)) {
             return new BotBacktestResult(
                     null,
-                    "Invalid parameters: periodDays exceeds maximum of " + maxRangeDays + " days",
+                    "Invalid parameters: selected date range must span a non-empty period",
                     null
             );
         }
 
-        Instant to = Instant.now(clock).truncatedTo(ChronoUnit.HOURS);
-        Instant from = to.minus(Duration.ofDays(form.periodDays()));
         BacktestRequest request = new BacktestRequest(
                 botId,
-                from,
-                to,
+                simStart,
+                simEnd,
                 form.initialBalance(),
                 form.feeRatePercent(),
                 form.slippagePercent(),
@@ -171,6 +184,25 @@ public class BotBacktestService {
             return message;
         }
         return BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text();
+    }
+
+    private String validateDateRange(LocalDate fromDate, LocalDate toDate) {
+        if (fromDate == null || toDate == null) {
+            return "Invalid parameters: fromDate and toDate are required";
+        }
+        if (fromDate.isAfter(toDate)) {
+            return "Invalid parameters: fromDate must not be after toDate";
+        }
+        LocalDate todayUtc = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC);
+        if (toDate.isAfter(todayUtc)) {
+            return "Invalid parameters: toDate must not be in the future";
+        }
+        long rangeDays = ChronoUnit.DAYS.between(fromDate, toDate) + 1L;
+        int maxRangeDays = BacktestDefaultParameter.MAX_RANGE_DAYS.intValue();
+        if (rangeDays > maxRangeDays) {
+            return "Invalid parameters: date range exceeds maximum of " + maxRangeDays + " days";
+        }
+        return null;
     }
 
     private AlgotradingEntity ensureOwnedBot(long userId, long botId) {
