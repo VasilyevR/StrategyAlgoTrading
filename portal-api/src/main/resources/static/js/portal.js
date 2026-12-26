@@ -383,7 +383,7 @@ document.addEventListener('click', function (event) {
             defaultDates.push(fromInput.value, toInput.value);
         }
 
-        function syncHiddenInputs(selectedDates, instance) {
+        function syncHiddenInputs(selectedDates, _dateStr, instance) {
             if (selectedDates.length === 2) {
                 fromInput.value = instance.formatDate(selectedDates[0], 'Y-m-d');
                 toInput.value = instance.formatDate(selectedDates[1], 'Y-m-d');
