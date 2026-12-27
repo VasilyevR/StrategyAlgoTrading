@@ -68,11 +68,8 @@ public class BacktestSimulationRunner {
                 warmupDuration = maxWarmupDuration;
             }
             Instant warmupFrom = request.from().minus(warmupDuration);
-            List<CandleEvent> warmupFetched = marketHistoryPort.loadHistoricalRange(
-                    brokerCode,
+            List<CandleEvent> warmupFetched = marketHistoryPort.loadCandlesInRange(
                     config.instrumentPairId(),
-                    config.symbol(),
-                    marketCategory,
                     timeframe,
                     warmupFrom,
                     request.from()
@@ -87,11 +84,8 @@ public class BacktestSimulationRunner {
             }
             warmupByTimeframe.put(timeframe, warmupList);
 
-            List<CandleEvent> replayFetched = marketHistoryPort.loadHistoricalRange(
-                    brokerCode,
+            List<CandleEvent> replayFetched = marketHistoryPort.loadCandlesInRange(
                     config.instrumentPairId(),
-                    config.symbol(),
-                    marketCategory,
                     timeframe,
                     request.from(),
                     request.to()
@@ -205,11 +199,8 @@ public class BacktestSimulationRunner {
         if (replayByTimeframe.containsKey(TimeframeCode.M1)) {
             return new BacktestDriverSeries(new ArrayList<>(replayByTimeframe.get(TimeframeCode.M1)), true);
         }
-        List<CandleEvent> fetchedMinuteCandles = marketHistoryPort.loadHistoricalRange(
-                brokerCode,
+        List<CandleEvent> fetchedMinuteCandles = marketHistoryPort.loadCandlesInRange(
                 config.instrumentPairId(),
-                config.symbol(),
-                marketCategory,
                 TimeframeCode.M1,
                 request.from(),
                 request.to()

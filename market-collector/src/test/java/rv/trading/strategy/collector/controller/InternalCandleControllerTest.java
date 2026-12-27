@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import rv.trading.strategy.collector.feed.bybit.BybitConstants;
 import rv.trading.strategy.collector.security.InternalTokenAuthFilter;
 import rv.trading.strategy.collector.service.BacktestCandleHistoryService;
+import rv.trading.strategy.collector.service.CandleHistoryRangeService;
 import rv.trading.strategy.collector.service.CandleStorageService;
 import rv.trading.strategy.contracts.InternalApiHeaders;
 import rv.trading.strategy.contracts.InternalApiParams;
@@ -51,6 +52,9 @@ class InternalCandleControllerTest {
 
     @MockitoBean
     private BacktestCandleHistoryService backtestCandleHistoryService;
+
+    @MockitoBean
+    private CandleHistoryRangeService candleHistoryRangeService;
 
     @Test
     void returnsCandleEventsWhenInternalTokenIsValid() throws Exception {
@@ -205,6 +209,60 @@ class InternalCandleControllerTest {
                         .header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Unsupported broker code: IBKR"));
+    }
+
+    @Test
+    void delegatesCandlesRangeRequestToRangeService() throws Exception {
+        Instant from = Instant.parse("2025-01-01T00:00:00Z");
+        Instant to = Instant.parse("2025-01-02T00:00:00Z");
+        CandleEvent candle = Instancio.of(CandleEvent.class)
+                .set(Select.field(CandleEvent.class, "instrumentPairId"), INSTRUMENT_PAIR_ID)
+                .set(Select.field(CandleEvent.class, "symbol"), "BTCUSDT")
+                .set(Select.field(CandleEvent.class, "timeframeCode"), TimeframeCode.M15)
+                .set(Select.field(CandleEvent.class, "openTime"), from)
+                .set(Select.field(CandleEvent.class, "closeTime"), from.plusSeconds(900))
+                .set(Select.field(CandleEvent.class, "closed"), true)
+                .create();
+        given(candleHistoryRangeService.loadRange(INSTRUMENT_PAIR_ID, TimeframeCode.M15, from, to))
+                .willReturn(List.of(candle));
+
+        mockMvc.perform(get(InternalApiPaths.INTERNAL_CANDLES_RANGE)
+                        .param(InternalApiParams.INSTRUMENT_PAIR_ID_PARAM, Long.toString(INSTRUMENT_PAIR_ID))
+                        .param(InternalApiParams.TIMEFRAME_CODE_PARAM, TimeframeCode.M15.name())
+                        .param(InternalApiParams.FROM_PARAM, from.toString())
+                        .param(InternalApiParams.TO_PARAM, to.toString())
+                        .header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].instrumentPairId").value(INSTRUMENT_PAIR_ID))
+                .andExpect(jsonPath("$[0].symbol").value("BTCUSDT"))
+                .andExpect(jsonPath("$[0].timeframeCode").value(TimeframeCode.M15.name()));
+    }
+
+    @Test
+    void rejectsCandlesRangeRequestWhenFromIsNotBeforeTo() throws Exception {
+        Instant timestamp = Instant.parse("2025-01-02T00:00:00Z");
+        mockMvc.perform(get(InternalApiPaths.INTERNAL_CANDLES_RANGE)
+                        .param(InternalApiParams.INSTRUMENT_PAIR_ID_PARAM, Long.toString(INSTRUMENT_PAIR_ID))
+                        .param(InternalApiParams.TIMEFRAME_CODE_PARAM, TimeframeCode.M15.name())
+                        .param(InternalApiParams.FROM_PARAM, timestamp.toString())
+                        .param(InternalApiParams.TO_PARAM, timestamp.toString())
+                        .header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(candleHistoryRangeService);
+    }
+
+    @Test
+    void rejectsCandlesRangeRequestWithNonPositiveInstrumentPairId() throws Exception {
+        Instant from = Instant.parse("2025-01-01T00:00:00Z");
+        Instant to = Instant.parse("2025-01-02T00:00:00Z");
+        mockMvc.perform(get(InternalApiPaths.INTERNAL_CANDLES_RANGE)
+                        .param(InternalApiParams.INSTRUMENT_PAIR_ID_PARAM, "0")
+                        .param(InternalApiParams.TIMEFRAME_CODE_PARAM, TimeframeCode.M15.name())
+                        .param(InternalApiParams.FROM_PARAM, from.toString())
+                        .param(InternalApiParams.TO_PARAM, to.toString())
+                        .header(InternalApiHeaders.INTERNAL_TOKEN, TOKEN))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(candleHistoryRangeService);
     }
 
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder validRequest() {

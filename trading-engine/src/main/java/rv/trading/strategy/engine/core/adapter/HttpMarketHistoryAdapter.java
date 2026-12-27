@@ -78,4 +78,24 @@ public class HttpMarketHistoryAdapter implements MarketHistoryPort {
                 .body(CandleEvent[].class));
         return candles == null ? List.of() : Arrays.asList(candles);
     }
+
+    @Override
+    public List<CandleEvent> loadCandlesInRange(
+            long instrumentPairId,
+            TimeframeCode timeframeCode,
+            Instant from,
+            Instant to
+    ) {
+        CandleEvent[] candles = retry.execute(() -> restClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path(InternalApiPaths.INTERNAL_CANDLES_RANGE)
+                        .queryParam(InternalApiParams.INSTRUMENT_PAIR_ID_PARAM, instrumentPairId)
+                        .queryParam(InternalApiParams.TIMEFRAME_CODE_PARAM, timeframeCode)
+                        .queryParam(InternalApiParams.FROM_PARAM, from)
+                        .queryParam(InternalApiParams.TO_PARAM, to)
+                        .build())
+                .retrieve()
+                .body(CandleEvent[].class));
+        return candles == null ? List.of() : Arrays.asList(candles);
+    }
 }

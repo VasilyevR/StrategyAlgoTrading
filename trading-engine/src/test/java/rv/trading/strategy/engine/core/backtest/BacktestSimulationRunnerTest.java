@@ -115,12 +115,12 @@ class BacktestSimulationRunnerTest {
                 new BigDecimal("0.1"), new BigDecimal("0.05"), BacktestTickMode.OHLC_4_TICKS
         );
 
-        given(marketHistoryPort.loadHistoricalRange(
-                BrokerCode.BYBIT, INSTRUMENT_PAIR_ID, SYMBOL, MARKET_CATEGORY,
+        given(marketHistoryPort.loadCandlesInRange(
+                INSTRUMENT_PAIR_ID,
                 TimeframeCode.H1, expectedWarmupFrom, from
         )).willReturn(warmupCandles);
-        given(marketHistoryPort.loadHistoricalRange(
-                BrokerCode.BYBIT, INSTRUMENT_PAIR_ID, SYMBOL, MARKET_CATEGORY,
+        given(marketHistoryPort.loadCandlesInRange(
+                INSTRUMENT_PAIR_ID,
                 TimeframeCode.H1, from, to
         )).willReturn(replayCandles);
 
@@ -180,12 +180,12 @@ class BacktestSimulationRunnerTest {
                 new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.OHLC_4_TICKS
         );
 
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.H1), eq(warmupFrom), eq(from)
         )).willReturn(warmupCandles);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.H1), eq(from), eq(to)
         )).willReturn(candles);
 
@@ -241,20 +241,20 @@ class BacktestSimulationRunnerTest {
                 new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.OHLC_4_TICKS
         );
 
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M15), any(Instant.class), eq(from)
         )).willReturn(List.of());
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M15), eq(from), eq(to)
         )).willReturn(m15Candles);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.H1), any(Instant.class), eq(from)
         )).willReturn(List.of());
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.H1), eq(from), eq(to)
         )).willReturn(h1Candles);
 
@@ -380,35 +380,35 @@ class BacktestSimulationRunnerTest {
                 new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.M1_STREAM
         );
 
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M15), any(Instant.class), eq(from)
         )).willReturn(m15Warmup);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M15), eq(from), eq(to)
         )).willReturn(m15Replay);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.H1), any(Instant.class), eq(from)
         )).willReturn(List.of());
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.H1), eq(from), eq(to)
         )).willReturn(h1Replay);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M1), eq(from), eq(to)
         )).willReturn(m1Replay);
 
         BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
 
-        verify(marketHistoryPort, never()).loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        verify(marketHistoryPort, never()).loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M1), any(Instant.class), eq(from)
         );
-        verify(marketHistoryPort, times(1)).loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        verify(marketHistoryPort, times(1)).loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M1), eq(from), eq(to)
         );
         assertThat(report.totalTrades()).isGreaterThan(0);
@@ -454,19 +454,19 @@ class BacktestSimulationRunnerTest {
                 new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.M1_STREAM
         );
 
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M1), any(Instant.class), eq(from)
         )).willReturn(warmupCandles);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M1), eq(from), eq(to)
         )).willReturn(replayCandles);
 
         BacktestReport report = runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY);
 
-        verify(marketHistoryPort, times(1)).loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        verify(marketHistoryPort, times(1)).loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M1), eq(from), eq(to)
         );
         assertThat(report.totalTrades()).isGreaterThan(0);
@@ -543,16 +543,16 @@ class BacktestSimulationRunnerTest {
                 new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.M1_STREAM
         );
 
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M15), any(Instant.class), eq(from)
         )).willReturn(m15Warmup);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M15), eq(from), eq(to)
         )).willReturn(m15Replay);
-        given(marketHistoryPort.loadHistoricalRange(
-                eq(BrokerCode.BYBIT), eq(INSTRUMENT_PAIR_ID), eq(SYMBOL), eq(MARKET_CATEGORY),
+        given(marketHistoryPort.loadCandlesInRange(
+                eq(INSTRUMENT_PAIR_ID),
                 eq(TimeframeCode.M1), eq(from), eq(to)
         )).willReturn(m1Replay);
 

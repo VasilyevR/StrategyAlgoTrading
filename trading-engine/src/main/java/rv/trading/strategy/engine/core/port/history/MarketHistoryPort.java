@@ -22,4 +22,13 @@ public interface MarketHistoryPort {
     ) {
         return List.of();
     }
+
+    default List<CandleEvent> loadCandlesInRange(
+            long instrumentPairId,
+            TimeframeCode timeframeCode,
+            Instant from,
+            Instant to
+    ) {
+        return List.of();
+    }
 }

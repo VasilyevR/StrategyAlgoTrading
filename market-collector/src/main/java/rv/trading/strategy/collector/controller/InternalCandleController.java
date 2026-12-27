@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import rv.trading.strategy.collector.service.BacktestCandleHistoryService;
+import rv.trading.strategy.collector.service.CandleHistoryRangeService;
 import rv.trading.strategy.collector.service.CandleStorageService;
 import rv.trading.strategy.contracts.InternalApiParams;
 import rv.trading.strategy.contracts.InternalApiPaths;
@@ -45,6 +46,8 @@ public class InternalCandleController {
     private final CandleStorageService candleStorageService;
 
     private final BacktestCandleHistoryService backtestCandleHistoryService;
+
+    private final CandleHistoryRangeService candleHistoryRangeService;
 
     @GetMapping(CANDLES_PATH)
     public List<CandleEvent> getCandles(
@@ -81,6 +84,17 @@ public class InternalCandleController {
                 from,
                 to
         );
+    }
+
+    @GetMapping(InternalApiPaths.INTERNAL_CANDLES_RANGE)
+    public List<CandleEvent> getCandlesInRange(
+            @RequestParam(InternalApiParams.INSTRUMENT_PAIR_ID_PARAM) @Positive long instrumentPairId,
+            @RequestParam(InternalApiParams.TIMEFRAME_CODE_PARAM) TimeframeCode timeframeCode,
+            @RequestParam(InternalApiParams.FROM_PARAM) Instant from,
+            @RequestParam(InternalApiParams.TO_PARAM) Instant to
+    ) {
+        validateHistoryRange(from, to);
+        return candleHistoryRangeService.loadRange(instrumentPairId, timeframeCode, from, to);
     }
 
     private static void validateHistoryRange(Instant from, Instant to) {

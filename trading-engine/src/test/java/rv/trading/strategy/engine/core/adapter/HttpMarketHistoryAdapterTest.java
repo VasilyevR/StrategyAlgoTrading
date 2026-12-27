@@ -150,4 +150,24 @@ class HttpMarketHistoryAdapterTest {
                 .withQueryParam(InternalApiParams.TO_PARAM, equalTo(to.toString()))
                 .withHeader(InternalApiHeaders.INTERNAL_TOKEN, equalTo(INTERNAL_TOKEN)));
     }
+
+    @Test
+    void requestsCandlesInRangeWithQueryParametersAndDeserializesEvents() {
+        Instant from = Instant.parse("2026-01-01T00:00:00Z");
+        Instant to = Instant.parse("2026-01-03T00:00:00Z");
+        wireMock.stubFor(get(urlPathEqualTo(InternalApiPaths.INTERNAL_CANDLES_RANGE))
+                .willReturn(aResponse().withStatus(200)
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody(JSON_MAPPER.writeValueAsString(List.of(candle)))));
+
+        List<CandleEvent> candles = adapter.loadCandlesInRange(INSTRUMENT_PAIR_ID, TimeframeCode.M5, from, to);
+
+        assertThat(candles).containsExactly(candle);
+        wireMock.verify(getRequestedFor(urlPathEqualTo(InternalApiPaths.INTERNAL_CANDLES_RANGE))
+                .withQueryParam(InternalApiParams.INSTRUMENT_PAIR_ID_PARAM, equalTo(Long.toString(INSTRUMENT_PAIR_ID)))
+                .withQueryParam(InternalApiParams.TIMEFRAME_CODE_PARAM, equalTo(TimeframeCode.M5.name()))
+                .withQueryParam(InternalApiParams.FROM_PARAM, equalTo(from.toString()))
+                .withQueryParam(InternalApiParams.TO_PARAM, equalTo(to.toString()))
+                .withHeader(InternalApiHeaders.INTERNAL_TOKEN, equalTo(INTERNAL_TOKEN)));
+    }
 }

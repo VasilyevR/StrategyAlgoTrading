@@ -47,4 +47,20 @@ public interface CandleRepository extends JpaRepository<CandleEntity, Long> {
     @Query(value = "SELECT id FROM timeframe WHERE code = :timeframeCode", nativeQuery = true)
     Optional<Long> findTimeframeIdByCode(@Param("timeframeCode") String timeframeCode);
 
+    @Query(value = """
+            SELECT c.*
+            FROM candle c
+            WHERE c.instrument_pair_id = :instrumentPairId
+              AND c.timeframe_id = :timeframeId
+              AND c.open_time >= :from
+              AND c.open_time < :to
+            ORDER BY c.open_time ASC
+            """, nativeQuery = true)
+    List<CandleEntity> findInRangeByInstrumentPairIdAndTimeframeId(
+            @Param("instrumentPairId") long instrumentPairId,
+            @Param("timeframeId") long timeframeId,
+            @Param("from") Instant from,
+            @Param("to") Instant to
+    );
+
 }
