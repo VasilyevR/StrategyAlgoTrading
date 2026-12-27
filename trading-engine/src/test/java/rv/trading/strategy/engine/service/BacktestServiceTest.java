@@ -17,6 +17,8 @@ import rv.trading.strategy.contracts.enums.BacktestTickMode;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
 import rv.trading.strategy.engine.core.backtest.BacktestJobStore;
+import rv.trading.strategy.engine.core.backtest.BacktestConstants;
+import rv.trading.strategy.engine.core.backtest.BacktestProgressListener;
 import rv.trading.strategy.engine.core.backtest.BacktestReportCacheService;
 import rv.trading.strategy.engine.core.backtest.BacktestSimulationRunner;
 import rv.trading.strategy.engine.core.port.credentials.BrokerCredentialsPort;
@@ -180,7 +182,11 @@ class BacktestServiceTest {
     void enforcesPerTickModeMaxRangeDays() {
         Instant from = Instant.parse("2026-01-01T00:00:00Z");
         BacktestRequest minuteStreamTooLong = new BacktestRequest(
-                ALGOTRADING_ID, from, from.plusSeconds(86400L * 36), BigDecimal.TEN,
+                ALGOTRADING_ID, from, from.plusSeconds(86400L * 181), BigDecimal.TEN,
+                BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.M1_STREAM
+        );
+        BacktestRequest minuteStreamAtLimit = new BacktestRequest(
+                ALGOTRADING_ID, from, from.plusSeconds(86400L * 180), BigDecimal.TEN,
                 BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.M1_STREAM
         );
         BacktestRequest ohlcAtLimit = new BacktestRequest(
@@ -193,7 +199,7 @@ class BacktestServiceTest {
 
         assertThatThrownBy(() -> backtestService.runBacktest(minuteStreamTooLong))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("35");
+                .hasMessageContaining("180");
 
         given(runtimeConfigPort.loadConfig(ALGOTRADING_ID)).willReturn(Optional.of(config));
         given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
@@ -202,6 +208,11 @@ class BacktestServiceTest {
         given(simulationRunner.run(ohlcAtLimit, config, BrokerCode.BYBIT, "linear")).willReturn(report);
 
         assertThat(backtestService.runBacktest(ohlcAtLimit)).isEqualTo(report);
+
+        given(reportCacheService.buildCacheKey(minuteStreamAtLimit, config)).willReturn(CACHE_KEY);
+        given(simulationRunner.run(minuteStreamAtLimit, config, BrokerCode.BYBIT, "linear")).willReturn(report);
+
+        assertThat(backtestService.runBacktest(minuteStreamAtLimit)).isEqualTo(report);
     }
 
     @Test
@@ -222,6 +233,8 @@ class BacktestServiceTest {
         assertThat(job.algotradingId()).isEqualTo(ALGOTRADING_ID);
         assertThat(job.report()).isEqualTo(cachedReport);
         assertThat(job.completedAt()).isNotNull();
+        assertThat(job.progressPercent()).isEqualTo(BacktestConstants.PROGRESS_PERCENT_COMPLETE);
+        assertThat(job.progressStage()).isEqualTo(BacktestConstants.PROGRESS_STAGE_COMPLETED);
         verifyNoInteractions(simulationRunner);
     }
 
@@ -238,7 +251,15 @@ class BacktestServiceTest {
         given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
         given(reportCacheService.buildCacheKey(request, config)).willReturn(CACHE_KEY);
         given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.empty());
-        given(simulationRunner.run(request, config, BrokerCode.BYBIT, "linear")).willAnswer(invocation -> {
+        given(simulationRunner.run(
+                org.mockito.ArgumentMatchers.eq(request),
+                org.mockito.ArgumentMatchers.eq(config),
+                org.mockito.ArgumentMatchers.eq(BrokerCode.BYBIT),
+                org.mockito.ArgumentMatchers.eq("linear"),
+                org.mockito.ArgumentMatchers.any(BacktestProgressListener.class))).willAnswer(invocation -> {
+            BacktestProgressListener listener = invocation.getArgument(4);
+            listener.onProgress(BacktestConstants.FETCH_PROGRESS_MAX_PERCENT,
+                    BacktestConstants.PROGRESS_STAGE_LOADING_MARKET_DATA);
             started.countDown();
             finish.await(5, TimeUnit.SECONDS);
             return freshReport;
@@ -246,13 +267,20 @@ class BacktestServiceTest {
 
         BacktestJobView submitted = backtestService.submitBacktest(request);
         assertThat(submitted.status()).isEqualTo(BacktestJobStatus.RUNNING);
+        assertThat(submitted.progressPercent()).isZero();
+        assertThat(submitted.progressStage()).isEqualTo(BacktestConstants.PROGRESS_STAGE_STARTING);
         assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+        BacktestJobView loading = backtestService.getBacktestJob(submitted.jobId());
+        assertThat(loading.progressPercent()).isEqualTo(BacktestConstants.FETCH_PROGRESS_MAX_PERCENT);
+        assertThat(loading.progressStage()).isEqualTo(BacktestConstants.PROGRESS_STAGE_LOADING_MARKET_DATA);
 
         finish.countDown();
         BacktestJobView completed = awaitFinalState(submitted.jobId());
         assertThat(completed.status()).isEqualTo(BacktestJobStatus.COMPLETED);
         assertThat(completed.report()).isEqualTo(freshReport);
         assertThat(completed.completedAt()).isNotNull();
+        assertThat(completed.progressPercent()).isEqualTo(BacktestConstants.PROGRESS_PERCENT_COMPLETE);
+        assertThat(completed.progressStage()).isEqualTo(BacktestConstants.PROGRESS_STAGE_COMPLETED);
         verify(reportCacheService).storeReport(CACHE_KEY, freshReport);
     }
 
@@ -269,7 +297,12 @@ class BacktestServiceTest {
         given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
         given(reportCacheService.buildCacheKey(request, config)).willReturn(CACHE_KEY);
         given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.empty());
-        given(simulationRunner.run(request, config, BrokerCode.BYBIT, "linear")).willAnswer(invocation -> {
+        given(simulationRunner.run(
+                org.mockito.ArgumentMatchers.eq(request),
+                org.mockito.ArgumentMatchers.eq(config),
+                org.mockito.ArgumentMatchers.eq(BrokerCode.BYBIT),
+                org.mockito.ArgumentMatchers.eq("linear"),
+                org.mockito.ArgumentMatchers.any(BacktestProgressListener.class))).willAnswer(invocation -> {
             started.countDown();
             finish.await(5, TimeUnit.SECONDS);
             return freshReport;
@@ -285,7 +318,12 @@ class BacktestServiceTest {
         finish.countDown();
         BacktestJobView completed = awaitFinalState(first.jobId());
         assertThat(completed.status()).isEqualTo(BacktestJobStatus.COMPLETED);
-        verify(simulationRunner, times(1)).run(request, config, BrokerCode.BYBIT, "linear");
+        verify(simulationRunner, times(1)).run(
+                org.mockito.ArgumentMatchers.eq(request),
+                org.mockito.ArgumentMatchers.eq(config),
+                org.mockito.ArgumentMatchers.eq(BrokerCode.BYBIT),
+                org.mockito.ArgumentMatchers.eq("linear"),
+                org.mockito.ArgumentMatchers.any(BacktestProgressListener.class));
     }
 
     @Test
@@ -298,7 +336,12 @@ class BacktestServiceTest {
         given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
         given(reportCacheService.buildCacheKey(request, config)).willReturn(CACHE_KEY);
         given(reportCacheService.findCachedReport(CACHE_KEY)).willReturn(Optional.empty());
-        given(simulationRunner.run(request, config, BrokerCode.BYBIT, "linear"))
+        given(simulationRunner.run(
+                org.mockito.ArgumentMatchers.eq(request),
+                org.mockito.ArgumentMatchers.eq(config),
+                org.mockito.ArgumentMatchers.eq(BrokerCode.BYBIT),
+                org.mockito.ArgumentMatchers.eq("linear"),
+                org.mockito.ArgumentMatchers.any(BacktestProgressListener.class)))
                 .willThrow(new IllegalStateException("Market history timeout"));
 
         BacktestJobView submitted = backtestService.submitBacktest(request);
@@ -308,6 +351,7 @@ class BacktestServiceTest {
         assertThat(failed.errorMessage()).isEqualTo("Market history timeout");
         assertThat(failed.report()).isNull();
         assertThat(failed.completedAt()).isNotNull();
+        assertThat(failed.progressPercent()).isZero();
     }
 
     @Test

@@ -473,6 +473,90 @@ class BacktestSimulationRunnerTest {
     }
 
     @Test
+    void chunksLongM1RangesAndMergesCandlesChronologically() {
+        Instant from = Instant.parse("2026-01-01T00:00:00Z");
+        Instant to = from.plus(Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS + 1L));
+        Instant middle = from.plus(Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS));
+        List<CandleEvent> firstChunk = List.of(
+                candleAt(TimeframeCode.M1, from.plus(Duration.ofDays(10))),
+                candleAt(TimeframeCode.M1, from.plus(Duration.ofDays(1)))
+        );
+        CandleEvent secondChunkCandle = candleAt(TimeframeCode.M1, middle);
+        given(marketHistoryPort.loadCandlesInRange(INSTRUMENT_PAIR_ID, TimeframeCode.M1, from, middle))
+                .willReturn(firstChunk);
+        given(marketHistoryPort.loadCandlesInRange(INSTRUMENT_PAIR_ID, TimeframeCode.M1, middle, to))
+                .willReturn(List.of(secondChunkCandle));
+
+        List<CandleEvent> candles = runner.loadCandlesInRange(
+                INSTRUMENT_PAIR_ID, TimeframeCode.M1, from, to, () -> {
+                });
+
+        assertThat(candles)
+                .extracting(CandleEvent::openTime)
+                .containsExactly(
+                        from.plus(Duration.ofDays(1)),
+                        from.plus(Duration.ofDays(10)),
+                        middle
+                );
+        verify(marketHistoryPort).loadCandlesInRange(INSTRUMENT_PAIR_ID, TimeframeCode.M1, from, middle);
+        verify(marketHistoryPort).loadCandlesInRange(INSTRUMENT_PAIR_ID, TimeframeCode.M1, middle, to);
+    }
+
+    @Test
+    void reportsMonotonicProgressFromStartThroughFetchAndReplay() {
+        Instant from = Instant.parse("2026-01-01T00:00:00Z");
+        Instant to = from.plus(Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS + 1L));
+        Instant warmupFrom = from.minus(TimeframeCode.M1.duration().multipliedBy(BacktestConstants.WARMUP_BARS));
+        List<CandleEvent> warmup = buildCandles(TimeframeCode.M1, warmupFrom, new double[]{100, 100, 98, 96});
+        List<CandleEvent> firstChunk = buildCandles(TimeframeCode.M1, from.plus(Duration.ofDays(1)),
+                new double[]{94, 92, 95});
+        List<CandleEvent> secondChunk = buildCandles(TimeframeCode.M1, from.plus(Duration.ofDays(
+                BacktestConstants.M1_RANGE_CHUNK_DAYS)), new double[]{100, 108, 115});
+        AlgotradingRuntimeConfig config = baseConfig(
+                TimeframeCode.M1,
+                ExitMode.SIGNAL_MARKET,
+                SizingMode.FIXED_VOLUME,
+                BigDecimal.ONE,
+                1,
+                List.of(smaCrossIndicator(2, 4)),
+                null
+        );
+        BacktestRequest request = new BacktestRequest(
+                ALGOTRADING_ID, from, to, new BigDecimal("10000"),
+                new BigDecimal("0.05"), new BigDecimal("0.02"), BacktestTickMode.M1_STREAM
+        );
+        given(marketHistoryPort.loadCandlesInRange(INSTRUMENT_PAIR_ID, TimeframeCode.M1, warmupFrom, from))
+                .willReturn(warmup);
+        given(marketHistoryPort.loadCandlesInRange(
+                INSTRUMENT_PAIR_ID, TimeframeCode.M1, from,
+                from.plus(Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS))))
+                .willReturn(firstChunk);
+        given(marketHistoryPort.loadCandlesInRange(
+                INSTRUMENT_PAIR_ID,
+                TimeframeCode.M1,
+                from.plus(Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS)),
+                to
+        )).willReturn(secondChunk);
+        List<Integer> progressPercents = new ArrayList<>();
+        List<String> progressStages = new ArrayList<>();
+
+        runner.run(request, config, BrokerCode.BYBIT, MARKET_CATEGORY,
+                (percent, stage) -> {
+                    progressPercents.add(percent);
+                    progressStages.add(stage);
+                });
+
+        assertThat(progressPercents).isSorted();
+        assertThat(progressPercents.getFirst()).isZero();
+        assertThat(progressPercents).contains(BacktestConstants.FETCH_PROGRESS_MAX_PERCENT,
+                BacktestConstants.REPLAY_PROGRESS_MAX_PERCENT);
+        assertThat(progressPercents.getLast()).isEqualTo(BacktestConstants.REPLAY_PROGRESS_MAX_PERCENT);
+        assertThat(progressStages.getFirst()).isEqualTo(BacktestConstants.PROGRESS_STAGE_STARTING);
+        assertThat(progressStages).contains(BacktestConstants.PROGRESS_STAGE_LOADING_MARKET_DATA,
+                BacktestConstants.PROGRESS_STAGE_SIMULATING_TRADES);
+    }
+
+    @Test
     void triggersTrailingStopOnIntraMinuteWickInMinuteStreamMode() {
         Instant from = Instant.parse("2026-01-01T01:00:00Z");
         List<CandleEvent> m15Warmup = buildCandles(
@@ -637,5 +721,21 @@ class BacktestSimulationRunnerTest {
             ));
         }
         return candles;
+    }
+
+    private static CandleEvent candleAt(TimeframeCode timeframe, Instant openTime) {
+        return new CandleEvent(
+                INSTRUMENT_PAIR_ID,
+                SYMBOL,
+                timeframe,
+                openTime,
+                openTime.plus(timeframe.duration()),
+                BigDecimal.ONE,
+                BigDecimal.TEN,
+                BigDecimal.ZERO,
+                BigDecimal.ONE,
+                BigDecimal.TEN,
+                true
+        );
     }
 }

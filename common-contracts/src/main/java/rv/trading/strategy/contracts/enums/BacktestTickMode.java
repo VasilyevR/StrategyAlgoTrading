@@ -2,7 +2,7 @@ package rv.trading.strategy.contracts.enums;
 
 public enum BacktestTickMode {
 
-    M1_STREAM(35, true),
+    M1_STREAM(180, true),
 
     OHLC_4_TICKS(180, false);
 

@@ -5,7 +5,9 @@ import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 public record BotBacktestResult(
         BacktestReport report,
         String errorMessage,
-        String pendingJobId
+        String pendingJobId,
+        int progressPercent,
+        String progressStage
 ) {
 
     public boolean hasError() {

@@ -10,6 +10,8 @@ import rv.trading.strategy.contracts.dto.internal.BacktestReport;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
 import rv.trading.strategy.contracts.enums.BacktestJobStatus;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
+import rv.trading.strategy.engine.core.backtest.BacktestConstants;
+import rv.trading.strategy.engine.core.backtest.BacktestJobProgress;
 import rv.trading.strategy.engine.core.backtest.BacktestJobStore;
 import rv.trading.strategy.engine.core.backtest.BacktestReportCacheService;
 import rv.trading.strategy.engine.core.backtest.BacktestSimulationRunner;
@@ -41,6 +43,8 @@ public class BacktestService {
     private final BacktestJobStore jobStore;
 
     private final ConcurrentHashMap<String, String> activeJobIdsByCacheKey = new ConcurrentHashMap<>();
+
+    private final ConcurrentHashMap<String, BacktestJobProgress> progressByJobId = new ConcurrentHashMap<>();
 
     private final ExecutorService executorService = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -95,7 +99,9 @@ public class BacktestService {
                     cachedReport.get(),
                     null,
                     now,
-                    now
+                    now,
+                    BacktestConstants.PROGRESS_PERCENT_COMPLETE,
+                    BacktestConstants.PROGRESS_STAGE_COMPLETED
             );
         }
 
@@ -113,17 +119,23 @@ public class BacktestService {
                 null,
                 null,
                 createdAt,
-                null
+                null,
+                BacktestConstants.PROGRESS_PERCENT_START,
+                BacktestConstants.PROGRESS_STAGE_STARTING
         );
+        BacktestJobProgress progress = new BacktestJobProgress();
+        progressByJobId.put(jobId, progress);
         jobStore.save(runningJob);
         activeJobIdsByCacheKey.put(cacheKey, jobId);
 
-        executorService.submit(() -> executeAsyncJob(jobId, cacheKey, createdAt, request, config, credentials));
+        executorService.submit(() -> executeAsyncJob(
+                jobId, cacheKey, createdAt, request, config, credentials, progress));
         return runningJob;
     }
 
     public BacktestJobView getBacktestJob(String jobId) {
         return jobStore.findById(jobId)
+                .map(this::withCurrentProgress)
                 .orElseThrow(() -> new ResourceNotFoundException("Backtest job", jobId));
     }
 
@@ -139,7 +151,7 @@ public class BacktestService {
         }
         Optional<BacktestJobView> existingJob = jobStore.findById(existingJobId);
         if (existingJob.isPresent() && existingJob.get().status() == BacktestJobStatus.RUNNING) {
-            return existingJob;
+            return existingJob.map(this::withCurrentProgress);
         }
         activeJobIdsByCacheKey.remove(cacheKey, existingJobId);
         return Optional.empty();
@@ -151,16 +163,20 @@ public class BacktestService {
             Instant createdAt,
             BacktestRequest request,
             AlgotradingRuntimeConfig config,
-            DecryptedBrokerCredentials credentials
+            DecryptedBrokerCredentials credentials,
+            BacktestJobProgress progress
     ) {
         try {
             BacktestReport report = simulationRunner.run(
                     request,
                     config,
                     credentials.brokerCode(),
-                    credentials.marketCategory()
+                    credentials.marketCategory(),
+                    (percent, stage) -> updateProgress(
+                            jobId, request.algotradingId(), createdAt, progress, percent, stage)
             );
             reportCacheService.storeReport(cacheKey, report);
+            progress.complete();
             jobStore.save(new BacktestJobView(
                     jobId,
                     request.algotradingId(),
@@ -168,7 +184,9 @@ public class BacktestService {
                     report,
                     null,
                     createdAt,
-                    Instant.now()
+                    Instant.now(),
+                    progress.progressPercent(),
+                    progress.progressStage()
             ));
         } catch (RuntimeException exception) {
             log.warn("Backtest job {} failed for algotradingId={}: {}",
@@ -180,11 +198,54 @@ public class BacktestService {
                     null,
                     exception.getMessage(),
                     createdAt,
-                    Instant.now()
+                    Instant.now(),
+                    progress.progressPercent(),
+                    progress.progressStage()
             ));
         } finally {
             activeJobIdsByCacheKey.remove(cacheKey, jobId);
+            progressByJobId.remove(jobId, progress);
         }
+    }
+
+    private BacktestJobView withCurrentProgress(BacktestJobView job) {
+        BacktestJobProgress progress = progressByJobId.get(job.jobId());
+        if (progress == null || job.status() != BacktestJobStatus.RUNNING) {
+            return job;
+        }
+        return new BacktestJobView(
+                job.jobId(),
+                job.algotradingId(),
+                job.status(),
+                job.report(),
+                job.errorMessage(),
+                job.createdAt(),
+                job.completedAt(),
+                progress.progressPercent(),
+                progress.progressStage()
+        );
+    }
+
+    private void updateProgress(
+            String jobId,
+            long algotradingId,
+            Instant createdAt,
+            BacktestJobProgress progress,
+            int percent,
+            String stage
+    ) {
+        progress.update(percent, stage);
+        jobStore.save(new BacktestJobView(
+                jobId,
+                algotradingId,
+                BacktestJobStatus.RUNNING,
+                null,
+                null,
+                createdAt,
+                null,
+                progress.progressPercent(),
+                progress.progressStage()
+        ));
     }
 
     private static void validateRequest(BacktestRequest request) {

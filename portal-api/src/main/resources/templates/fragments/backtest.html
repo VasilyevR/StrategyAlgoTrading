@@ -69,12 +69,17 @@
     <div th:if="${result.isRunning()}"
          class="alert alert-info d-flex align-items-center gap-2 mb-0"
          role="status"
-         hx-trigger="load delay:2s"
+         hx-trigger="load delay:1s"
          th:hx-get="@{/bots/{id}/backtest/jobs/{jobId}(id=${botId}, jobId=${result.pendingJobId()})}"
          hx-target="#backtestResult"
          hx-swap="innerHTML">
         <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
-        <span>Running backtest simulation... Loading historical candles and replaying ticks.</span>
+        <span th:text="${result.progressStage() + ' — ' + result.progressPercent() + '%'}">Starting — 0%</span>
+        <div class="progress flex-grow-1" role="progressbar" aria-label="Backtest progress"
+             th:attr="aria-valuenow=${result.progressPercent()}, aria-valuemin=0, aria-valuemax=100">
+            <div class="progress-bar progress-bar-striped progress-bar-animated"
+                 th:style="|width: ${result.progressPercent()}%|"></div>
+        </div>
     </div>
 
     <div th:if="${result.hasError()}" class="alert alert-warning mb-0" role="alert">

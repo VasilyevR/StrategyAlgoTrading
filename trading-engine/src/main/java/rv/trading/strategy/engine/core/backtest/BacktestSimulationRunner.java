@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Slf4j
 @Component
@@ -54,13 +55,27 @@ public class BacktestSimulationRunner {
             BrokerCode brokerCode,
             String marketCategory
     ) {
+        return run(request, config, brokerCode, marketCategory, BacktestProgressListener.NO_OP);
+    }
+
+    public BacktestReport run(
+            BacktestRequest request,
+            AlgotradingRuntimeConfig config,
+            BrokerCode brokerCode,
+            String marketCategory,
+            BacktestProgressListener progressListener
+    ) {
         Set<TimeframeCode> timeframes = resolveTimeframes(config);
         TimeframeCode baseTimeframe = resolveBaseTimeframe(timeframes);
         Map<TimeframeCode, List<CandleEvent>> warmupByTimeframe = new EnumMap<>(TimeframeCode.class);
         Map<TimeframeCode, List<CandleEvent>> replayByTimeframe = new EnumMap<>(TimeframeCode.class);
         List<CandleEvent> monitoredClosedCandles = new ArrayList<>();
+        int totalFetchCalls = countPlannedFetchCalls(request, timeframes);
+        AtomicInteger completedFetchCalls = new AtomicInteger();
         Duration maxWarmupDuration = Duration.ofDays(BacktestConstants.MAX_HISTORY_RANGE_DAYS);
         long fetchStartNanos = System.nanoTime();
+        progressListener.onProgress(BacktestConstants.PROGRESS_PERCENT_START,
+                BacktestConstants.PROGRESS_STAGE_STARTING);
 
         for (TimeframeCode timeframe : timeframes) {
             Duration warmupDuration = timeframe.duration().multipliedBy(BacktestConstants.WARMUP_BARS);
@@ -68,11 +83,12 @@ public class BacktestSimulationRunner {
                 warmupDuration = maxWarmupDuration;
             }
             Instant warmupFrom = request.from().minus(warmupDuration);
-            List<CandleEvent> warmupFetched = marketHistoryPort.loadCandlesInRange(
+            List<CandleEvent> warmupFetched = loadCandlesInRange(
                     config.instrumentPairId(),
                     timeframe,
                     warmupFrom,
-                    request.from()
+                    request.from(),
+                    () -> reportFetchProgress(progressListener, completedFetchCalls, totalFetchCalls)
             );
             List<CandleEvent> warmupList = new ArrayList<>();
             if (warmupFetched != null) {
@@ -84,11 +100,12 @@ public class BacktestSimulationRunner {
             }
             warmupByTimeframe.put(timeframe, warmupList);
 
-            List<CandleEvent> replayFetched = marketHistoryPort.loadCandlesInRange(
+            List<CandleEvent> replayFetched = loadCandlesInRange(
                     config.instrumentPairId(),
                     timeframe,
                     request.from(),
-                    request.to()
+                    request.to(),
+                    () -> reportFetchProgress(progressListener, completedFetchCalls, totalFetchCalls)
             );
             List<CandleEvent> nonNullReplay = new ArrayList<>();
             if (replayFetched != null) {
@@ -108,7 +125,10 @@ public class BacktestSimulationRunner {
                 brokerCode,
                 marketCategory,
                 baseTimeframe,
-                replayByTimeframe
+                replayByTimeframe,
+                progressListener,
+                completedFetchCalls,
+                totalFetchCalls
         );
         long fetchMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - fetchStartNanos);
         List<CandleEvent> driverCandles = driverSeries.candles();
@@ -149,7 +169,8 @@ public class BacktestSimulationRunner {
                     error != null && !error.isBlank() ? error : "Backtest worker failed during warm-up");
         }
 
-        replay(worker, brokerPort, clock, config, runtimeConfigPort, driverSeries, monitoredClosedCandles);
+        replay(worker, brokerPort, clock, config, runtimeConfigPort, driverSeries,
+                monitoredClosedCandles, progressListener);
 
         if (!driverCandles.isEmpty()) {
             CandleEvent lastCandle = driverCandles.get(driverCandles.size() - 1);
@@ -190,7 +211,10 @@ public class BacktestSimulationRunner {
             BrokerCode brokerCode,
             String marketCategory,
             TimeframeCode baseTimeframe,
-            Map<TimeframeCode, List<CandleEvent>> replayByTimeframe
+            Map<TimeframeCode, List<CandleEvent>> replayByTimeframe,
+            BacktestProgressListener progressListener,
+            AtomicInteger completedFetchCalls,
+            int totalFetchCalls
     ) {
         List<CandleEvent> baseCandles = replayByTimeframe.getOrDefault(baseTimeframe, List.of());
         if (!request.tickMode().usesMinuteStream()) {
@@ -199,11 +223,12 @@ public class BacktestSimulationRunner {
         if (replayByTimeframe.containsKey(TimeframeCode.M1)) {
             return new BacktestDriverSeries(new ArrayList<>(replayByTimeframe.get(TimeframeCode.M1)), true);
         }
-        List<CandleEvent> fetchedMinuteCandles = marketHistoryPort.loadCandlesInRange(
+        List<CandleEvent> fetchedMinuteCandles = loadCandlesInRange(
                 config.instrumentPairId(),
                 TimeframeCode.M1,
                 request.from(),
-                request.to()
+                request.to(),
+                () -> reportFetchProgress(progressListener, completedFetchCalls, totalFetchCalls)
         );
         List<CandleEvent> minuteCandles = new ArrayList<>();
         if (fetchedMinuteCandles != null) {
@@ -228,10 +253,14 @@ public class BacktestSimulationRunner {
             AlgotradingRuntimeConfig config,
             BacktestRuntimeConfigPort runtimeConfigPort,
             BacktestDriverSeries driverSeries,
-            List<CandleEvent> monitoredClosedCandles
+            List<CandleEvent> monitoredClosedCandles,
+            BacktestProgressListener progressListener
     ) {
         int monitoredIndex = 0;
         boolean minuteStreamActive = driverSeries.minuteStreamActive();
+        int totalDriverCandles = driverSeries.candles().size();
+        int processedDriverCandles = 0;
+        int lastReportedPercent = BacktestConstants.FETCH_PROGRESS_MAX_PERCENT;
         for (CandleEvent driverCandle : driverSeries.candles()) {
             if (worker.isStopped()) {
                 log.warn("Backtest worker stopped early for algotradingId={}, reason={}",
@@ -272,6 +301,14 @@ public class BacktestSimulationRunner {
                     break;
                 }
             }
+            processedDriverCandles++;
+            int percent = BacktestConstants.FETCH_PROGRESS_MAX_PERCENT
+                    + (int) ((processedDriverCandles * (long) BacktestConstants.REPLAY_PROGRESS_PERCENT_RANGE)
+                    / totalDriverCandles);
+            if (percent > lastReportedPercent) {
+                progressListener.onProgress(percent, BacktestConstants.PROGRESS_STAGE_SIMULATING_TRADES);
+                lastReportedPercent = percent;
+            }
         }
 
         while (!worker.isStopped() && monitoredIndex < monitoredClosedCandles.size()) {
@@ -285,6 +322,80 @@ public class BacktestSimulationRunner {
             worker.onCandleClosed(monitoredCandle);
             monitoredIndex++;
         }
+    }
+
+    List<CandleEvent> loadCandlesInRange(
+            long instrumentPairId,
+            TimeframeCode timeframe,
+            Instant from,
+            Instant to,
+            Runnable afterLoad
+    ) {
+        boolean chunkedMinuteRange = timeframe == TimeframeCode.M1
+                && Duration.between(from, to).compareTo(Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS)) > 0;
+        Duration chunkDuration = Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS);
+        List<CandleEvent> candles = new ArrayList<>();
+        Instant chunkFrom = from;
+        do {
+            Instant chunkTo = chunkedMinuteRange && chunkFrom.plus(chunkDuration).isBefore(to)
+                    ? chunkFrom.plus(chunkDuration)
+                    : to;
+            List<CandleEvent> fetched = marketHistoryPort.loadCandlesInRange(
+                    instrumentPairId, timeframe, chunkFrom, chunkTo);
+            if (fetched != null) {
+                candles.addAll(fetched);
+            }
+            afterLoad.run();
+            chunkFrom = chunkTo;
+        } while (chunkFrom.isBefore(to));
+        if (chunkedMinuteRange) {
+            candles.sort(Comparator.nullsLast(Comparator.comparing(CandleEvent::openTime,
+                    Comparator.nullsLast(Comparator.naturalOrder()))));
+        }
+        return candles;
+    }
+
+    private int countPlannedFetchCalls(BacktestRequest request, Set<TimeframeCode> timeframes) {
+        int calls = 0;
+        Duration maxWarmupDuration = Duration.ofDays(BacktestConstants.MAX_HISTORY_RANGE_DAYS);
+        for (TimeframeCode timeframe : timeframes) {
+            Duration warmupDuration = timeframe.duration().multipliedBy(BacktestConstants.WARMUP_BARS);
+            if (warmupDuration.compareTo(maxWarmupDuration) > 0) {
+                warmupDuration = maxWarmupDuration;
+            }
+            Instant warmupFrom = request.from().minus(warmupDuration);
+            calls += rangeLoadCallCount(timeframe, warmupFrom, request.from());
+            calls += rangeLoadCallCount(timeframe, request.from(), request.to());
+        }
+        if (request.tickMode().usesMinuteStream() && !timeframes.contains(TimeframeCode.M1)) {
+            calls += rangeLoadCallCount(TimeframeCode.M1, request.from(), request.to());
+        }
+        return calls;
+    }
+
+    private int rangeLoadCallCount(TimeframeCode timeframe, Instant from, Instant to) {
+        if (timeframe != TimeframeCode.M1
+                || Duration.between(from, to).compareTo(Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS)) <= 0) {
+            return 1;
+        }
+        int calls = 0;
+        Instant chunkFrom = from;
+        Duration chunkDuration = Duration.ofDays(BacktestConstants.M1_RANGE_CHUNK_DAYS);
+        while (chunkFrom.isBefore(to)) {
+            calls++;
+            chunkFrom = chunkFrom.plus(chunkDuration).isBefore(to) ? chunkFrom.plus(chunkDuration) : to;
+        }
+        return calls;
+    }
+
+    private void reportFetchProgress(
+            BacktestProgressListener progressListener,
+            AtomicInteger completedFetchCalls,
+            int totalFetchCalls
+    ) {
+        int completed = completedFetchCalls.incrementAndGet();
+        int percent = (int) ((completed * (long) BacktestConstants.FETCH_PROGRESS_MAX_PERCENT) / totalFetchCalls);
+        progressListener.onProgress(percent, BacktestConstants.PROGRESS_STAGE_LOADING_MARKET_DATA);
     }
 
     private static List<TickEvent> buildOhlcTicks(CandleEvent candle) {

@@ -160,7 +160,7 @@ class BotBacktestControllerWebTest {
                 true
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
-                .thenReturn(new BotBacktestResult(report, null, null));
+                .thenReturn(new BotBacktestResult(report, null, null, 100, "Completed"));
 
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
@@ -192,7 +192,7 @@ class BotBacktestControllerWebTest {
                 new BigDecimal("0.02")
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
-                .thenReturn(new BotBacktestResult(null, "Trading engine is currently unavailable.", null));
+                .thenReturn(new BotBacktestResult(null, "Trading engine is currently unavailable.", null, 0, null));
 
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
@@ -234,7 +234,8 @@ class BotBacktestControllerWebTest {
                 new BigDecimal("0.02")
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
-                .thenReturn(new BotBacktestResult(null, "Invalid parameters: fromDate must not be after toDate", null));
+                .thenReturn(new BotBacktestResult(null, "Invalid parameters: fromDate must not be after toDate", null,
+                        0, null));
 
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
@@ -260,7 +261,7 @@ class BotBacktestControllerWebTest {
                 new BigDecimal("0.02")
         );
         when(botBacktestService.runBacktest(USER_ID, BOT_ID, form))
-                .thenReturn(new BotBacktestResult(null, null, "job-poll-1"));
+                .thenReturn(new BotBacktestResult(null, null, "job-poll-1", 0, "Starting"));
 
         mockMvc.perform(post("/bots/{id}/backtest", BOT_ID)
                         .with(user(principal()))
@@ -272,22 +273,28 @@ class BotBacktestControllerWebTest {
                         .param("slippagePercent", "0.02"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
-                .andExpect(content().string(containsString("hx-trigger=\"load delay:2s\"")))
+                .andExpect(content().string(containsString("hx-trigger=\"load delay:1s\"")))
                 .andExpect(content().string(containsString("/bots/42/backtest/jobs/job-poll-1")))
-                .andExpect(content().string(containsString("alert-info")));
+                .andExpect(content().string(containsString("alert-info")))
+                .andExpect(content().string(containsString("progress-bar-striped progress-bar-animated")))
+                .andExpect(content().string(containsString("aria-valuenow=\"0\"")))
+                .andExpect(content().string(containsString("Starting — 0%")));
     }
 
     @Test
     void pollEndpointRendersPollingBlockWhileRunningAndReportWhenCompleted() throws Exception {
         when(botBacktestService.pollBacktestJob(USER_ID, BOT_ID, "job-poll-2"))
-                .thenReturn(new BotBacktestResult(null, null, "job-poll-2"));
+                .thenReturn(new BotBacktestResult(null, null, "job-poll-2", 73, "Simulating trades"));
 
         mockMvc.perform(get("/bots/{id}/backtest/jobs/{jobId}", BOT_ID, "job-poll-2")
                         .with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
-                .andExpect(content().string(containsString("hx-trigger=\"load delay:2s\"")))
-                .andExpect(content().string(containsString("/bots/42/backtest/jobs/job-poll-2")));
+                .andExpect(content().string(containsString("hx-trigger=\"load delay:1s\"")))
+                .andExpect(content().string(containsString("/bots/42/backtest/jobs/job-poll-2")))
+                .andExpect(content().string(containsString("Simulating trades — 73%")))
+                .andExpect(content().string(containsString("aria-valuenow=\"73\"")))
+                .andExpect(content().string(containsString("width: 73%")));
 
         BacktestReport report = new BacktestReport(
                 BOT_ID,
@@ -314,13 +321,13 @@ class BotBacktestControllerWebTest {
                 false
         );
         when(botBacktestService.pollBacktestJob(USER_ID, BOT_ID, "job-poll-3"))
-                .thenReturn(new BotBacktestResult(report, null, null));
+                .thenReturn(new BotBacktestResult(report, null, null, 100, "Completed"));
 
         mockMvc.perform(get("/bots/{id}/backtest/jobs/{jobId}", BOT_ID, "job-poll-3")
                         .with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(view().name("fragments/backtest :: backtestResult"))
-                .andExpect(content().string(not(containsString("hx-trigger=\"load delay:2s\""))))
+                .andExpect(content().string(not(containsString("hx-trigger=\"load delay:1s\""))))
                 .andExpect(content().string(containsString("10%")))
                 .andExpect(content().string(containsString("Simulated trades")));
     }

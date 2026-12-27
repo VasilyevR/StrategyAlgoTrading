@@ -59,7 +59,9 @@ class BacktestJobStoreTest {
                 report,
                 null,
                 Instant.now(),
-                Instant.now()
+                Instant.now(),
+                BacktestConstants.PROGRESS_PERCENT_COMPLETE,
+                BacktestConstants.PROGRESS_STAGE_COMPLETED
         );
         String key = BacktestConstants.JOB_CACHE_KEY_PREFIX + job.jobId();
         String payload = JSON_MAPPER.writeValueAsString(job);
@@ -75,6 +77,8 @@ class BacktestJobStoreTest {
         assertThat(found.get().jobId()).isEqualTo(job.jobId());
         assertThat(found.get().algotradingId()).isEqualTo(job.algotradingId());
         assertThat(found.get().status()).isEqualTo(BacktestJobStatus.COMPLETED);
+        assertThat(found.get().progressPercent()).isEqualTo(job.progressPercent());
+        assertThat(found.get().progressStage()).isEqualTo(job.progressStage());
     }
 
     @Test
@@ -86,7 +90,9 @@ class BacktestJobStoreTest {
                 null,
                 null,
                 Instant.now(),
-                null
+                null,
+                BacktestConstants.PROGRESS_PERCENT_START,
+                BacktestConstants.PROGRESS_STAGE_STARTING
         );
         given(redisTemplateProvider.getIfAvailable()).willReturn(null);
 
@@ -105,7 +111,9 @@ class BacktestJobStoreTest {
                 null,
                 null,
                 Instant.now(),
-                null
+                null,
+                BacktestConstants.PROGRESS_PERCENT_START,
+                BacktestConstants.PROGRESS_STAGE_STARTING
         );
         String key = BacktestConstants.JOB_CACHE_KEY_PREFIX + job.jobId();
         given(redisTemplateProvider.getIfAvailable()).willReturn(redisTemplate);

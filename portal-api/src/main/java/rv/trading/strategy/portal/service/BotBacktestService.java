@@ -9,6 +9,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import rv.trading.strategy.contracts.BacktestProgressValues;
 import rv.trading.strategy.contracts.dto.internal.BacktestJobView;
 import rv.trading.strategy.contracts.dto.internal.BacktestRequest;
 import rv.trading.strategy.contracts.enums.BacktestJobStatus;
@@ -100,7 +101,7 @@ public class BotBacktestService {
         ensureOwnedBot(userId, botId);
         String dateError = validateDateRange(form.fromDate(), form.toDate());
         if (dateError != null) {
-            return new BotBacktestResult(null, dateError, null);
+            return new BotBacktestResult(null, dateError, null, BacktestProgressValues.INITIAL_PERCENT, null);
         }
 
         Instant simStart = form.fromDate().atStartOfDay(ZoneOffset.UTC).toInstant();
@@ -113,6 +114,8 @@ public class BotBacktestService {
             return new BotBacktestResult(
                     null,
                     "Invalid parameters: selected date range must span a non-empty period",
+                    null,
+                    BacktestProgressValues.INITIAL_PERCENT,
                     null
             );
         }
@@ -134,11 +137,12 @@ public class BotBacktestService {
             String message = extractErrorDetail(exception);
             log.warn("Backtest request failed for bot {} with status {}: {}",
                     botId, exception.getStatusCode(), message);
-            return new BotBacktestResult(null, message, null);
+            return new BotBacktestResult(null, message, null, BacktestProgressValues.INITIAL_PERCENT, null);
         } catch (RestClientException exception) {
             log.warn("Trading engine unavailable during backtest for bot {}: {}",
                     botId, exception.getMessage());
-            return new BotBacktestResult(null, BacktestErrorMessage.ENGINE_UNAVAILABLE.text(), null);
+            return new BotBacktestResult(null, BacktestErrorMessage.ENGINE_UNAVAILABLE.text(), null,
+                    BacktestProgressValues.INITIAL_PERCENT, null);
         }
     }
 
@@ -151,14 +155,16 @@ public class BotBacktestService {
             String message = extractErrorDetail(exception);
             log.warn("Backtest job poll failed for bot {} job {} with status {}: {}",
                     botId, jobId, exception.getStatusCode(), message);
-            return new BotBacktestResult(null, message, null);
+            return new BotBacktestResult(null, message, null, BacktestProgressValues.INITIAL_PERCENT, null);
         } catch (RestClientException exception) {
             log.warn("Trading engine unavailable while polling backtest job {} for bot {}: {}",
                     jobId, botId, exception.getMessage());
-            return new BotBacktestResult(null, BacktestErrorMessage.ENGINE_UNAVAILABLE.text(), null);
+            return new BotBacktestResult(null, BacktestErrorMessage.ENGINE_UNAVAILABLE.text(), null,
+                    BacktestProgressValues.INITIAL_PERCENT, null);
         }
         if (job == null) {
-            return new BotBacktestResult(null, BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text(), null);
+            return new BotBacktestResult(null, BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text(), null,
+                    BacktestProgressValues.INITIAL_PERCENT, null);
         }
         if (job.algotradingId() != botId) {
             throw new ResourceNotFoundException("Backtest job not found: " + jobId);
@@ -168,15 +174,20 @@ public class BotBacktestService {
 
     private static BotBacktestResult mapJobToResult(BacktestJobView job) {
         if (job == null || job.status() == null) {
-            return new BotBacktestResult(null, BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text(), null);
+            return new BotBacktestResult(null, BacktestErrorMessage.UNEXPECTED_ENGINE_ERROR.text(), null,
+                    BacktestProgressValues.INITIAL_PERCENT, null);
         }
         if (job.status() == BacktestJobStatus.COMPLETED) {
-            return new BotBacktestResult(job.report(), null, null);
+            return new BotBacktestResult(job.report(), null, null, job.progressPercent(), job.progressStage());
         }
         if (job.status() == BacktestJobStatus.FAILED) {
-            return new BotBacktestResult(null, nonBlankOrFallback(job.errorMessage()), null);
+            return new BotBacktestResult(
+                    null, nonBlankOrFallback(job.errorMessage()), null, job.progressPercent(), job.progressStage());
         }
-        return new BotBacktestResult(null, null, job.jobId());
+        String progressStage = job.progressStage() != null
+                ? job.progressStage()
+                : BacktestProgressValues.STARTING_STAGE;
+        return new BotBacktestResult(null, null, job.jobId(), job.progressPercent(), progressStage);
     }
 
     private static String nonBlankOrFallback(String message) {

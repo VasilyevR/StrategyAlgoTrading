@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import rv.trading.strategy.portal.dto.backtest.BacktestErrorMessage;
+import rv.trading.strategy.contracts.BacktestProgressValues;
 import rv.trading.strategy.portal.dto.backtest.BacktestViewFragment;
 import rv.trading.strategy.portal.dto.backtest.BotBacktestContext;
 import rv.trading.strategy.portal.dto.backtest.BotBacktestForm;
@@ -45,7 +46,8 @@ public class BotBacktestController {
         model.addAttribute("botId", id);
         if (bindingResult.hasErrors()) {
             String message = formatValidationErrors(bindingResult);
-            model.addAttribute("result", new BotBacktestResult(null, message, null));
+            model.addAttribute("result", new BotBacktestResult(
+                    null, message, null, BacktestProgressValues.INITIAL_PERCENT, null));
             return BacktestViewFragment.RESULT.viewName();
         }
         BotBacktestResult result = botBacktestService.runBacktest(principal.id(), id, form);

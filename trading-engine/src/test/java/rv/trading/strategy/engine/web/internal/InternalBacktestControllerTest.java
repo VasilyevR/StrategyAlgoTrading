@@ -162,7 +162,9 @@ class InternalBacktestControllerTest {
                 null,
                 null,
                 Instant.parse("2026-01-10T00:00:00Z"),
-                null
+                null,
+                0,
+                "Starting"
         );
         given(backtestService.submitBacktest(request)).willReturn(job);
 
@@ -173,7 +175,9 @@ class InternalBacktestControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobId").value("job-123"))
                 .andExpect(jsonPath("$.algotradingId").value(42))
-                .andExpect(jsonPath("$.status").value("RUNNING"));
+                .andExpect(jsonPath("$.status").value("RUNNING"))
+                .andExpect(jsonPath("$.progressPercent").value(0))
+                .andExpect(jsonPath("$.progressStage").value("Starting"));
     }
 
     @Test
@@ -185,7 +189,9 @@ class InternalBacktestControllerTest {
                 null,
                 null,
                 Instant.parse("2026-01-10T00:00:00Z"),
-                Instant.parse("2026-01-10T00:01:00Z")
+                Instant.parse("2026-01-10T00:01:00Z"),
+                100,
+                "Completed"
         );
         given(backtestService.getBacktestJob("job-456")).willReturn(job);
         given(backtestService.getBacktestJob("missing"))

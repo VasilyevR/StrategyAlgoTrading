@@ -211,7 +211,9 @@ class BotBacktestServiceTest {
                 report,
                 null,
                 FIXED_NOW,
-                FIXED_NOW
+                FIXED_NOW,
+                100,
+                "Completed"
         );
         when(tradingEngineClient.submitBacktest(captor.capture())).thenReturn(completedJob);
 
@@ -250,7 +252,9 @@ class BotBacktestServiceTest {
                 null,
                 null,
                 FIXED_NOW,
-                null
+                null,
+                37,
+                "Loading market data"
         );
 
         when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
@@ -265,6 +269,8 @@ class BotBacktestServiceTest {
         assertThat(result.hasError()).isFalse();
         assertThat(result.report()).isNull();
         assertThat(result.pendingJobId()).isEqualTo("job-async-1");
+        assertThat(result.progressPercent()).isEqualTo(37);
+        assertThat(result.progressStage()).isEqualTo("Loading market data");
     }
 
     @Test
@@ -287,7 +293,9 @@ class BotBacktestServiceTest {
                 null,
                 "Insufficient history",
                 FIXED_NOW,
-                FIXED_NOW
+                FIXED_NOW,
+                40,
+                "Loading market data"
         );
 
         when(algotradingRepository.getRequiredById(botId)).thenReturn(bot);
@@ -304,14 +312,14 @@ class BotBacktestServiceTest {
     }
 
     @Test
-    void runBacktestReturnsErrorWhenDateRangeExceedsMaxDays() {
+    void runBacktestAccepts180DaysAndRejects181Days() {
         long userId = 11L;
         long botId = 99L;
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
-                LocalDate.of(2026, 5, 1),
-                LocalDate.of(2026, 6, 1),
+                LocalDate.of(2025, 12, 18),
+                LocalDate.of(2026, 6, 15),
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -320,11 +328,26 @@ class BotBacktestServiceTest {
         when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
                 .thenReturn(Optional.of(client));
 
+        when(tradingEngineClient.submitBacktest(org.mockito.ArgumentMatchers.any(BacktestRequest.class)))
+                .thenReturn(new BacktestJobView("job-180-days", botId, BacktestJobStatus.RUNNING,
+                        null, null, FIXED_NOW, null, 0, "Starting"));
+
         BotBacktestResult result = service.runBacktest(userId, botId, form);
 
-        assertThat(result.hasError()).isTrue();
-        assertThat(result.errorMessage()).contains("31");
-        verifyNoInteractions(tradingEngineClient);
+        assertThat(result.isRunning()).isTrue();
+
+        BotBacktestForm tooLongForm = new BotBacktestForm(
+                LocalDate.of(2025, 12, 17),
+                LocalDate.of(2026, 6, 15),
+                new BigDecimal("1000"),
+                new BigDecimal("0.055"),
+                new BigDecimal("0.02")
+        );
+        BotBacktestResult tooLongResult = service.runBacktest(userId, botId, tooLongForm);
+
+        assertThat(tooLongResult.hasError()).isTrue();
+        assertThat(tooLongResult.errorMessage()).contains("180");
+        verify(tradingEngineClient).submitBacktest(org.mockito.ArgumentMatchers.any(BacktestRequest.class));
     }
 
     @Test
@@ -456,20 +479,25 @@ class BotBacktestServiceTest {
                 .thenReturn(Optional.of(client));
 
         when(tradingEngineClient.getBacktestJob("job-run"))
-                .thenReturn(new BacktestJobView("job-run", botId, BacktestJobStatus.RUNNING, null, null, FIXED_NOW, null));
+                .thenReturn(new BacktestJobView("job-run", botId, BacktestJobStatus.RUNNING, null, null, FIXED_NOW, null,
+                        63, "Simulating trades"));
         BotBacktestResult running = service.pollBacktestJob(userId, botId, "job-run");
         assertThat(running.isRunning()).isTrue();
         assertThat(running.pendingJobId()).isEqualTo("job-run");
+        assertThat(running.progressPercent()).isEqualTo(63);
+        assertThat(running.progressStage()).isEqualTo("Simulating trades");
 
         when(tradingEngineClient.getBacktestJob("job-ok"))
-                .thenReturn(new BacktestJobView("job-ok", botId, BacktestJobStatus.COMPLETED, report, null, FIXED_NOW, FIXED_NOW));
+                .thenReturn(new BacktestJobView("job-ok", botId, BacktestJobStatus.COMPLETED, report, null, FIXED_NOW, FIXED_NOW,
+                        100, "Completed"));
         BotBacktestResult completed = service.pollBacktestJob(userId, botId, "job-ok");
         assertThat(completed.isRunning()).isFalse();
         assertThat(completed.hasError()).isFalse();
         assertThat(completed.report()).isEqualTo(report);
 
         when(tradingEngineClient.getBacktestJob("job-fail"))
-                .thenReturn(new BacktestJobView("job-fail", botId, BacktestJobStatus.FAILED, null, "Engine boom", FIXED_NOW, FIXED_NOW));
+                .thenReturn(new BacktestJobView("job-fail", botId, BacktestJobStatus.FAILED, null, "Engine boom", FIXED_NOW, FIXED_NOW,
+                        55, "Simulating trades"));
         BotBacktestResult failed = service.pollBacktestJob(userId, botId, "job-fail");
         assertThat(failed.hasError()).isTrue();
         assertThat(failed.errorMessage()).isEqualTo("Engine boom");
@@ -486,7 +514,8 @@ class BotBacktestServiceTest {
         when(brokerClientRepository.findByIdAndUserId(bot.getBrokerClientId(), userId))
                 .thenReturn(Optional.of(client));
         when(tradingEngineClient.getBacktestJob("job-other-bot"))
-                .thenReturn(new BacktestJobView("job-other-bot", 123L, BacktestJobStatus.RUNNING, null, null, FIXED_NOW, null));
+                .thenReturn(new BacktestJobView("job-other-bot", 123L, BacktestJobStatus.RUNNING, null, null, FIXED_NOW, null,
+                        0, "Starting"));
 
         assertThatThrownBy(() -> service.pollBacktestJob(userId, botId, "job-other-bot"))
                 .isInstanceOf(ResourceNotFoundException.class);
