@@ -18,7 +18,7 @@ public final class BacktestConstants {
 
     public static final int WARMUP_BARS = 250;
 
-    public static final int MAX_HISTORY_RANGE_DAYS = 180;
+    public static final int MAX_HISTORY_RANGE_DAYS = 365;
 
     public static final int M1_RANGE_CHUNK_DAYS = 30;
 

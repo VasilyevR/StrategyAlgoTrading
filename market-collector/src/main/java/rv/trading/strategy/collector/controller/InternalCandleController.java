@@ -39,7 +39,7 @@ public class InternalCandleController {
 
     public static final int MAX_LIMIT = 1000;
 
-    public static final int MAX_HISTORY_RANGE_DAYS = 180;
+    public static final int MAX_HISTORY_RANGE_DAYS = 365;
 
     private static final Duration MAX_HISTORY_RANGE = Duration.ofDays(MAX_HISTORY_RANGE_DAYS);
 
