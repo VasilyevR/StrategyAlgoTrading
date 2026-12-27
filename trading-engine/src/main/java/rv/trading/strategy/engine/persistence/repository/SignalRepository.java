@@ -7,9 +7,11 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import rv.trading.strategy.contracts.enums.SignalStatus;
+import rv.trading.strategy.contracts.enums.SignalType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 
+import java.time.Instant;
 import java.util.Optional;
 
 public interface SignalRepository extends JpaRepository<SignalEntity, Long> {
@@ -32,4 +34,7 @@ public interface SignalRepository extends JpaRepository<SignalEntity, Long> {
     );
 
     boolean existsByAlgotradingId(long algotradingId);
+
+    boolean existsByAlgotradingIdAndTimeframeCodeAndCandleOpenTimeAndSignalType(
+            long algotradingId, TimeframeCode timeframeCode, Instant candleOpenTime, SignalType signalType);
 }

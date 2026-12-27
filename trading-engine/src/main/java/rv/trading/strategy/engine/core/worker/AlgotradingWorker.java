@@ -2,6 +2,7 @@ package rv.trading.strategy.engine.core.worker;
 
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
@@ -252,7 +253,21 @@ public class AlgotradingWorker {
             signal.setSignalType(evaluation.actions().get(0));
             signal.setTriggerPrice(tick.lastPrice());
             signal.setIndicatorSnapshot(new HashMap<>(evaluation.indicatorSnapshot()));
-            signal = persistenceService.saveDetectedSignal(signal);
+            if (persistenceService.signalExists(signal)) {
+                log.debug("Skipping duplicate signal: algotradingId={}, timeframe={}, candleOpenTime={}, type={}",
+                        signal.getAlgotradingId(), signal.getTimeframeCode(), signal.getCandleOpenTime(), signal.getSignalType());
+                return;
+            }
+            try {
+                signal = persistenceService.saveDetectedSignal(signal);
+            } catch (DataIntegrityViolationException exception) {
+                if (!persistenceService.signalExists(signal)) {
+                    throw exception;
+                }
+                log.debug("Skipping concurrently persisted duplicate signal: algotradingId={}, type={}",
+                        signal.getAlgotradingId(), signal.getSignalType());
+                return;
+            }
 
             try {
                 for (SignalType action : evaluation.actions()) {

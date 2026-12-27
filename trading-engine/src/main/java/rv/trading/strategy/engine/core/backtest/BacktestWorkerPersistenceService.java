@@ -11,6 +11,7 @@ import rv.trading.strategy.engine.persistence.entity.SignalEntity;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Objects;
 
 public class BacktestWorkerPersistenceService extends WorkerPersistenceService {
 
@@ -50,6 +51,15 @@ public class BacktestWorkerPersistenceService extends WorkerPersistenceService {
                 .max(Comparator.comparing(SignalEntity::getId))
                 .map(SignalEntity::getSignalType)
                 .flatMap(WorkerPersistenceService::directionFor);
+    }
+
+    @Override
+    public boolean signalExists(SignalEntity candidate) {
+        return ledger.getSignals().stream().anyMatch(signal ->
+                Objects.equals(signal.getAlgotradingId(), candidate.getAlgotradingId())
+                        && signal.getTimeframeCode() == candidate.getTimeframeCode()
+                        && Objects.equals(signal.getCandleOpenTime(), candidate.getCandleOpenTime())
+                        && signal.getSignalType() == candidate.getSignalType());
     }
 
     @Override

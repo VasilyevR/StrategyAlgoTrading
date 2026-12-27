@@ -4,8 +4,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
+import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.OrderStatus;
-import rv.trading.strategy.contracts.enums.OrderSide;
 import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.PositionStatus;
@@ -17,7 +17,10 @@ import rv.trading.strategy.engine.persistence.entity.PositionEntity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Slf4j
 @Component
@@ -40,30 +43,67 @@ public class ExchangeOrderSyncScheduler {
 
     @Scheduled(fixedDelayString = "${trading-engine.order-sync-interval-millis:5000}")
     public void syncActiveOrders() {
+        List<AlgotradingRuntimeConfig> activeConfigs;
+        try {
+            activeConfigs = runtimeConfigPort.loadActiveConfigs();
+        } catch (RuntimeException exception) {
+            log.warn("Order sync could not load active configurations", exception);
+            return;
+        }
+        Set<Long> protectionRequested = new HashSet<>();
         for (OrderEntity order : persistenceService.loadActiveOrders()) {
             if (order.getExternalOrderId() == null || order.getExternalOrderId().isBlank()) {
                 continue;
             }
-            String symbol = resolveSymbol(order);
-            if (symbol == null) {
-                continue;
-            }
             try {
+                String symbol = resolveSymbol(order, activeConfigs);
+                if (symbol == null) {
+                    continue;
+                }
                 Optional<OrderExecutionReceipt> receiptOpt = brokerExecutionPort.fetchOrderReceipt(
                         order.getBrokerClientId(), order.getInstrumentPairId(),
                         symbol, order.getExternalOrderId());
                 if (receiptOpt.isEmpty()) {
                     continue;
                 }
-                applyReceipt(order, receiptOpt.get(), symbol);
+                applyReceipt(order, receiptOpt.get(), symbol, protectionRequested);
             } catch (RuntimeException exception) {
-                log.debug("Order sync skipped for orderId={}: {}",
-                        order.getExternalOrderId(), exception.getMessage());
+                log.warn("Order sync failed for orderId={}", order.getExternalOrderId(), exception);
+            }
+        }
+        ensureMissingProtectiveStops(activeConfigs, protectionRequested);
+    }
+
+    private void ensureMissingProtectiveStops(List<AlgotradingRuntimeConfig> activeConfigs,
+                                              Set<Long> protectionRequested) {
+        for (AlgotradingRuntimeConfig config : activeConfigs) {
+            if (config.exitMode() != ExitMode.TRAILING_STOP && config.exitMode() != ExitMode.HYBRID) {
+                continue;
+            }
+            try {
+                for (PositionEntity position : persistenceService.loadOpenPositions(config.algotradingId())) {
+                    ensureProtectiveStop(config.algotradingId(), position, protectionRequested);
+                }
+            } catch (RuntimeException exception) {
+                log.warn("Protective stop check failed for algotradingId={}", config.algotradingId(), exception);
             }
         }
     }
 
-    private void applyReceipt(OrderEntity order, OrderExecutionReceipt receipt, String symbol) {
+    private void ensureProtectiveStop(long algotradingId, PositionEntity position, Set<Long> protectionRequested) {
+        try {
+            if (!protectionRequested.contains(position.getId())
+                    && persistenceService.loadStopOrder(position.getId()).isEmpty()) {
+                workerManager.ensureStopLossForOpenPosition(algotradingId, position.getId());
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Protective stop check failed for algotradingId={}, positionId={}",
+                    algotradingId, position.getId(), exception);
+        }
+    }
+
+    private void applyReceipt(OrderEntity order, OrderExecutionReceipt receipt, String symbol,
+                              Set<Long> protectionRequested) {
         if (receipt.status() == OrderStatus.OPEN
                 || (receipt.status() == order.getStatus() && receipt.status() != OrderStatus.FILLED)) {
             return;
@@ -84,7 +124,14 @@ public class ExchangeOrderSyncScheduler {
         if (receipt.rejectReason() != null) {
             order.setRejectReason(receipt.rejectReason());
         }
-        persistenceService.saveOrder(order);
+        if (receipt.status() == OrderStatus.FILLED && order.getOrderType() == OrderType.MARKET
+                && order.getPositionId() == null) {
+            order = persistenceService.completeDeferredOpen(order, symbol);
+            workerManager.ensureStopLossForOpenPosition(order.getAlgotradingId(), order.getPositionId());
+            protectionRequested.add(order.getPositionId());
+            return;
+        }
+        order = persistenceService.saveOrder(order);
 
         if (receipt.status() != OrderStatus.FILLED) {
             return;
@@ -99,10 +146,7 @@ public class ExchangeOrderSyncScheduler {
         if (order.getPositionId() != null) {
             closePosition(order, order.getAvgFillPrice(), null, order.getCommission());
             persistenceService.markSignalExecuted(order.getSignalId());
-            return;
         }
-        openPositionForDeferredOrder(order, symbol);
-        persistenceService.markSignalExecuted(order.getSignalId());
     }
 
     private void closePosition(OrderEntity order, BigDecimal fillPrice, BigDecimal fallbackPrice,
@@ -134,39 +178,12 @@ public class ExchangeOrderSyncScheduler {
                 position.getId(), position.getSide(), exitPrice, netRealizedPnl);
     }
 
-    private void openPositionForDeferredOrder(OrderEntity order, String symbol) {
-        PositionEntity position = persistenceService.loadOpenPosition(
-                        order.getBrokerClientId(), order.getInstrumentPairId())
-                .orElseGet(() -> createPositionForDeferredOrder(order, symbol));
-        order.setPositionId(position.getId());
-        persistenceService.saveOrder(order);
-        workerManager.ensureStopLossForOpenPosition(order.getAlgotradingId(), position.getId());
-    }
-
-    private PositionEntity createPositionForDeferredOrder(OrderEntity order, String symbol) {
-        PositionEntity position = new PositionEntity();
-        position.setBrokerClientId(order.getBrokerClientId());
-        position.setInstrumentPairId(order.getInstrumentPairId());
-        position.setAlgotradingId(order.getAlgotradingId());
-        position.setSide(order.getSide() == OrderSide.BUY ? PositionSide.LONG : PositionSide.SHORT);
-        position.setStatus(PositionStatus.OPEN);
-        BigDecimal filledQuantity = order.getFilledQuantity();
-        position.setQuantity(filledQuantity != null && filledQuantity.signum() > 0
-                ? filledQuantity
-                : order.getQuantity());
-        position.setAvgEntryPrice(order.getAvgFillPrice());
-        position.setRealizedPnl(BigDecimal.ZERO);
-        position.setTotalCommission(nonNullOrZero(order.getCommission()));
-        position.setCurrency(symbol);
-        return persistenceService.savePosition(position);
-    }
-
     private static BigDecimal nonNullOrZero(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value;
     }
 
-    private String resolveSymbol(OrderEntity order) {
-        return runtimeConfigPort.loadActiveConfigs().stream()
+    private String resolveSymbol(OrderEntity order, List<AlgotradingRuntimeConfig> activeConfigs) {
+        return activeConfigs.stream()
                 .filter(cfg -> cfg.instrumentPairId() == order.getInstrumentPairId())
                 .map(AlgotradingRuntimeConfig::symbol)
                 .findFirst()

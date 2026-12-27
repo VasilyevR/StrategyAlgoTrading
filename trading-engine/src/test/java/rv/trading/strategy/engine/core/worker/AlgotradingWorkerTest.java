@@ -10,6 +10,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -197,6 +198,51 @@ class AlgotradingWorkerTest {
         ArgumentCaptor<SignalEvaluationContext> context = ArgumentCaptor.forClass(SignalEvaluationContext.class);
         verify(signalEvaluator).evaluate(any(BarSeries.class), eq(config), context.capture());
         assertThat(context.getValue().lastSignalDirection()).contains(OrderSide.SELL);
+    }
+
+    @Test
+    void skipsExistingSignalWithoutStoppingWorker() {
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), DirectionBitMask.of(true, false)));
+        when(persistence.signalExists(any())).thenReturn(true);
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        assertThat(worker.isStopped()).isFalse();
+        verify(persistence, never()).saveDetectedSignal(any());
+        verify(broker, never()).placeOrder(any());
+    }
+
+    @Test
+    void skipsConcurrentDuplicateSignalWithoutStoppingWorker() {
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), DirectionBitMask.of(true, false)));
+        when(persistence.signalExists(any())).thenReturn(false, true);
+        when(persistence.saveDetectedSignal(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        assertThat(worker.isStopped()).isFalse();
+        verify(broker, never()).placeOrder(any());
+    }
+
+    @Test
+    void doesNotHideUnrelatedSignalPersistenceFailure() {
+        when(persistence.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(config), any(SignalEvaluationContext.class)))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), DirectionBitMask.of(true, false)));
+        when(persistence.saveDetectedSignal(any())).thenThrow(new DataIntegrityViolationException("invalid signal"));
+
+        worker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        assertThat(worker.isStopped()).isTrue();
+        verify(runtimeConfigPort).reportWorkerStatus(config.algotradingId(), AlgotradingStatus.ERROR, "invalid signal");
+        verify(broker, never()).placeOrder(any());
     }
 
     @Test

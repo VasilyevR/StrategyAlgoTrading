@@ -76,7 +76,7 @@ class WorkerStopLossManager {
         String clientOrderId = DeterministicClientOrderIds.stopClientOrderId(
                 config.algotradingId(), position.getId());
         if (persistenceService.findOrderByClientOrderId(clientOrderId).isPresent()) {
-            log.info("Skipping duplicate stop order for existing clientOrderId={}, algotradingId={}, positionId={}",
+            log.warn("Cannot place missing protective stop: clientOrderId={} already exists, algotradingId={}, positionId={}",
                     clientOrderId, config.algotradingId(), position.getId());
             return;
         }

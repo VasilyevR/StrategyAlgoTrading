@@ -52,6 +52,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -310,6 +311,15 @@ class TradingViewSmaParityFunctionalTest {
                 }
             }
             return Optional.empty();
+        }
+
+        @Override
+        public boolean signalExists(SignalEntity candidate) {
+            return signals.stream().anyMatch(signal ->
+                    Objects.equals(signal.getAlgotradingId(), candidate.getAlgotradingId())
+                            && signal.getTimeframeCode() == candidate.getTimeframeCode()
+                            && Objects.equals(signal.getCandleOpenTime(), candidate.getCandleOpenTime())
+                            && signal.getSignalType() == candidate.getSignalType());
         }
 
         @Override

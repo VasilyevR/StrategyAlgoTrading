@@ -4,8 +4,9 @@ import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -32,6 +33,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,14 +64,14 @@ class ExchangeOrderSyncSchedulerTest {
     void setUp() {
         scheduler = new ExchangeOrderSyncScheduler(
                 persistenceService, brokerExecutionPort, runtimeConfigPort, workerManager);
-        doAnswer(invocation -> {
+        lenient().doAnswer(invocation -> {
             PositionEntity position = invocation.getArgument(0, PositionEntity.class);
             if (position.getId() == null) {
                 position.setId(41L);
             }
             return position;
         }).when(persistenceService).savePosition(any(PositionEntity.class));
-        doAnswer(invocation -> invocation.getArgument(0, OrderEntity.class))
+        lenient().doAnswer(invocation -> invocation.getArgument(0, OrderEntity.class))
                 .when(persistenceService).saveOrder(any(OrderEntity.class));
         when(runtimeConfigPort.loadActiveConfigs()).thenReturn(List.of(runtimeConfig()));
     }
@@ -77,6 +79,11 @@ class ExchangeOrderSyncSchedulerTest {
     @Test
     void filledDeferredOpeningOrderCreatesAndLinksPositionAndRequestsProtectiveStop() {
         OrderEntity order = order(OrderType.MARKET, OrderStatus.OPEN, null);
+        doAnswer(invocation -> {
+            OrderEntity saved = invocation.getArgument(0, OrderEntity.class);
+            saved.setPositionId(41L);
+            return saved;
+        }).when(persistenceService).completeDeferredOpen(order, SYMBOL);
         when(persistenceService.loadActiveOrders()).thenReturn(List.of(order));
         when(brokerExecutionPort.fetchOrderReceipt(BROKER_CLIENT_ID, INSTRUMENT_PAIR_ID, SYMBOL,
                 order.getExternalOrderId())).thenReturn(Optional.of(receipt(
@@ -84,20 +91,47 @@ class ExchangeOrderSyncSchedulerTest {
 
         scheduler.syncActiveOrders();
 
-        ArgumentCaptor<PositionEntity> positionCaptor = ArgumentCaptor.forClass(PositionEntity.class);
-        verify(persistenceService).savePosition(positionCaptor.capture());
-        PositionEntity createdPosition = positionCaptor.getValue();
-        assertThat(createdPosition.getAlgotradingId()).isEqualTo(ALGOTRADING_ID);
-        assertThat(createdPosition.getSide()).isEqualTo(PositionSide.LONG);
-        assertThat(createdPosition.getStatus()).isEqualTo(PositionStatus.OPEN);
-        assertThat(createdPosition.getQuantity()).isEqualByComparingTo("2.5");
-        assertThat(createdPosition.getAvgEntryPrice()).isEqualByComparingTo("100");
-        assertThat(createdPosition.getTotalCommission()).isEqualByComparingTo("0.2");
-        assertThat(createdPosition.getCurrency()).isEqualTo(SYMBOL);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.FILLED);
+        assertThat(order.getFilledQuantity()).isEqualByComparingTo("2.5");
+        assertThat(order.getAvgFillPrice()).isEqualByComparingTo("100");
         assertThat(order.getPositionId()).isEqualTo(41L);
-        verify(persistenceService, org.mockito.Mockito.times(2)).saveOrder(order);
-        verify(persistenceService).markSignalExecuted(order.getSignalId());
+        verify(persistenceService).completeDeferredOpen(order, SYMBOL);
+        verify(persistenceService, never()).saveOrder(order);
         verify(workerManager).ensureStopLossForOpenPosition(ALGOTRADING_ID, 41L);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ExitMode.class, names = {"HYBRID", "TRAILING_STOP"})
+    void openPositionWithoutActiveStopRequestsProtection(ExitMode exitMode) {
+        when(runtimeConfigPort.loadActiveConfigs()).thenReturn(List.of(runtimeConfig(exitMode)));
+        PositionEntity position = position();
+        when(persistenceService.loadOpenPositions(ALGOTRADING_ID)).thenReturn(List.of(position));
+
+        scheduler.syncActiveOrders();
+
+        verify(workerManager).ensureStopLossForOpenPosition(ALGOTRADING_ID, position.getId());
+    }
+
+    @Test
+    void signalMarketModeDoesNotRequestProtection() {
+        when(runtimeConfigPort.loadActiveConfigs()).thenReturn(List.of(runtimeConfig(ExitMode.SIGNAL_MARKET)));
+
+        scheduler.syncActiveOrders();
+
+        verify(persistenceService, never()).loadOpenPositions(ALGOTRADING_ID);
+        verify(workerManager, never()).ensureStopLossForOpenPosition(any(), any());
+    }
+
+    @Test
+    void openPositionWithActiveStopDoesNotRequestProtection() {
+        PositionEntity position = position();
+        when(persistenceService.loadOpenPositions(ALGOTRADING_ID)).thenReturn(List.of(position));
+        when(persistenceService.loadStopOrder(position.getId())).thenReturn(Optional.of(order(
+                OrderType.STOP, OrderStatus.OPEN, position.getId())));
+
+        scheduler.syncActiveOrders();
+
+        verify(workerManager, never()).ensureStopLossForOpenPosition(any(), any());
     }
 
     @Test
@@ -140,6 +174,10 @@ class ExchangeOrderSyncSchedulerTest {
     }
 
     private static AlgotradingRuntimeConfig runtimeConfig() {
+        return runtimeConfig(ExitMode.HYBRID);
+    }
+
+    private static AlgotradingRuntimeConfig runtimeConfig(ExitMode exitMode) {
         return Instancio.of(AlgotradingRuntimeConfig.class)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "algotradingId"), ALGOTRADING_ID)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "brokerClientId"), BROKER_CLIENT_ID)
@@ -147,7 +185,7 @@ class ExchangeOrderSyncSchedulerTest {
                 .set(Select.field(AlgotradingRuntimeConfig.class, "symbol"), SYMBOL)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "timeframeCode"), TimeframeCode.M1)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "directionMode"), DirectionMode.BOTH)
-                .set(Select.field(AlgotradingRuntimeConfig.class, "exitMode"), ExitMode.HYBRID)
+                .set(Select.field(AlgotradingRuntimeConfig.class, "exitMode"), exitMode)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "sizingMode"), SizingMode.FIXED_VOLUME)
                 .set(Select.field(AlgotradingRuntimeConfig.class, "orderVolume"), new BigDecimal("2.5"))
                 .set(Select.field(AlgotradingRuntimeConfig.class, "indicators"), List.of())
