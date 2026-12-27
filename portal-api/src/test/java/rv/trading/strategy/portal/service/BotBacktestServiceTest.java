@@ -312,7 +312,7 @@ class BotBacktestServiceTest {
     }
 
     @Test
-    void runBacktestAccepts180DaysAndRejects365Days() {
+    void runBacktestAccepts365DaysAndRejects366Days() {
         long userId = 11L;
         long botId = 99L;
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
