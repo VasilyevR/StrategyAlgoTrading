@@ -8,6 +8,8 @@ import java.util.List;
 
 public record BotOrchestratorTemplateRequest(
         @NotBlank @Size(max = 100) String name,
+        @Size(max = 1000) String description,
+        Boolean publicTemplate,
         List<@Valid BotOrchestratorConditionRequest> conditions
 ) {
 }

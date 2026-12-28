@@ -18,6 +18,7 @@ import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
+import rv.trading.strategy.portal.security.PortalSecurityAuthorities;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.BotOrchestratorService;
 import rv.trading.strategy.portal.service.BotOrchestratorTemplateService;
@@ -60,7 +61,7 @@ public class OrchestratorController {
 
     @GetMapping("/orchestrator")
     public String orchestrator(@AuthenticationPrincipal PortalUserPrincipal principal, Model model) {
-        populate(principal.id(), model);
+        populate(principal, model);
         return "orchestrator";
     }
 
@@ -119,9 +120,11 @@ public class OrchestratorController {
     public String createTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
                                  @Valid @ModelAttribute BotOrchestratorTemplateRequest request,
                                  Model model) {
-        templateService.create(principal.id(), request);
+        boolean isAdmin = principal.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
+        templateService.create(principal.id(), isAdmin, request);
         populateRuleBuilderModel(model);
-        model.addAttribute("templates", templateService.listTemplates(principal.id()));
+        model.addAttribute("templates", templateService.listTemplates(principal.id(), isAdmin));
         return "orchestrator :: templateSectionWithOob";
     }
 
@@ -130,9 +133,11 @@ public class OrchestratorController {
                                  @PathVariable long id,
                                  @Valid @ModelAttribute BotOrchestratorTemplateRequest request,
                                  Model model) {
-        templateService.update(principal.id(), id, request);
+        boolean isAdmin = principal.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
+        templateService.update(principal.id(), isAdmin, id, request);
         populateRuleBuilderModel(model);
-        model.addAttribute("templates", templateService.listTemplates(principal.id()));
+        model.addAttribute("templates", templateService.listTemplates(principal.id(), isAdmin));
         return "orchestrator :: templateSectionWithOob";
     }
 
@@ -140,18 +145,23 @@ public class OrchestratorController {
     public String deleteTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
                                  @PathVariable long id,
                                  Model model) {
-        templateService.delete(principal.id(), id);
+        boolean isAdmin = principal.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
+        templateService.delete(principal.id(), isAdmin, id);
         populateRuleBuilderModel(model);
-        model.addAttribute("templates", templateService.listTemplates(principal.id()));
+        model.addAttribute("templates", templateService.listTemplates(principal.id(), isAdmin));
         return "orchestrator :: templateSectionWithOob";
     }
 
-    private void populate(long userId, Model model) {
+    private void populate(PortalUserPrincipal principal, Model model) {
+        long userId = principal.id();
+        boolean isAdmin = principal.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
         List<AlgotradingView> bots = algotradingService.list(userId, false);
         model.addAttribute("bots", bots);
         populateRuleBuilderModel(model);
         model.addAttribute("rules", orchestratorService.listRules(userId));
-        model.addAttribute("templates", templateService.listTemplates(userId));
+        model.addAttribute("templates", templateService.listTemplates(userId, isAdmin));
     }
 
     private void populateRuleBuilderModel(Model model) {

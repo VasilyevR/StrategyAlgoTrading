@@ -14,7 +14,11 @@ public interface BotOrchestratorRuleTemplateRepository extends PortalRepository<
 
     List<BotOrchestratorRuleTemplateEntity> findByUserIdOrderByNameAscIdAsc(Long userId);
 
+    List<BotOrchestratorRuleTemplateEntity> findByUserIdOrUserIdIsNullOrderByNameAscIdAsc(Long userId);
+
     Optional<BotOrchestratorRuleTemplateEntity> findByIdAndUserId(Long id, Long userId);
+
+    Optional<BotOrchestratorRuleTemplateEntity> findByIdAndUserIdIsNull(Long id);
 
     boolean existsByUserIdAndName(Long userId, String name);
 

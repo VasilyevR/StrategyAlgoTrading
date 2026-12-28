@@ -288,6 +288,7 @@ public class BotOrchestratorService {
     public BotOrchestratorRuleView createFromTemplate(long userId, BotOrchestratorAttachTemplateRequest request) {
         BotOrchestratorRuleTemplateEntity template = templateRepository
                 .findByIdAndUserId(request.templateId(), userId)
+                .or(() -> templateRepository.findByIdAndUserIdIsNull(request.templateId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Orchestrator rule template not found"));
         List<BotOrchestratorTemplateConditionEntity> templateConditions = templateConditionRepository
                 .findByTemplateIdOrderByConditionGroupAscSortOrderAscIdAsc(template.getId());

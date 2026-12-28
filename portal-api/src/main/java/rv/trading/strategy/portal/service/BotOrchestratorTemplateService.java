@@ -64,8 +64,13 @@ public class BotOrchestratorTemplateService {
 
     @Transactional(readOnly = true)
     public List<BotOrchestratorTemplateView> listTemplates(long userId) {
+        return listTemplates(userId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<BotOrchestratorTemplateView> listTemplates(long userId, boolean isAdmin) {
         List<BotOrchestratorRuleTemplateEntity> templates =
-                templateRepository.findByUserIdOrderByNameAscIdAsc(userId);
+                templateRepository.findByUserIdOrUserIdIsNullOrderByNameAscIdAsc(userId);
         if (templates.isEmpty()) {
             return List.of();
         }
@@ -86,17 +91,29 @@ public class BotOrchestratorTemplateService {
                     .stream()
                     .map(cond -> toConditionView(cond, indicatorsById))
                     .toList();
-            views.add(mapper.toTemplateView(template, conditionViews));
+            boolean editable = template.getUserId() != null
+                    ? template.getUserId() == userId
+                    : isAdmin;
+            views.add(mapper.toTemplateView(template, editable, conditionViews));
         }
         return views;
     }
 
     public BotOrchestratorTemplateView create(long userId, BotOrchestratorTemplateRequest request) {
+        return create(userId, false, request);
+    }
+
+    public BotOrchestratorTemplateView create(long userId, boolean isAdmin,
+                                              BotOrchestratorTemplateRequest request) {
         String normalizedName = request.name().trim();
+        boolean publicTemplate = isAdmin && Boolean.TRUE.equals(request.publicTemplate());
         BotOrchestratorTemplateRequest normalizedRequest =
-                new BotOrchestratorTemplateRequest(normalizedName, request.conditions());
+                new BotOrchestratorTemplateRequest(normalizedName, request.description(),
+                        publicTemplate, request.conditions());
         Map<Long, IndicatorEntity> indicatorsById = conditionSupport.resolveIndicators(normalizedRequest.conditions());
-        boolean exists = templateRepository.existsByUserIdAndName(userId, normalizedName);
+        boolean exists = publicTemplate
+                ? templateRepository.existsByUserIdAndName(null, normalizedName)
+                : templateRepository.existsByUserIdAndName(userId, normalizedName);
 
         OrchestratorTemplateContext context = new OrchestratorTemplateContext(
                 normalizedRequest, exists, indicatorsById);
@@ -106,7 +123,11 @@ public class BotOrchestratorTemplateService {
                 conditionSupport.loadParametersByIndicator(indicatorsById.keySet());
 
         Instant now = Instant.now();
-        BotOrchestratorRuleTemplateEntity template = mapper.toTemplateEntity(userId, normalizedName, now);
+        BotOrchestratorRuleTemplateEntity template = mapper.toTemplateEntity(
+                publicTemplate ? null : userId,
+                normalizedName,
+                normalizedDescription(request.description()),
+                now);
         BotOrchestratorRuleTemplateEntity savedTemplate = templateRepository.save(template);
         List<BotOrchestratorTemplateConditionEntity> savedConditions = conditionRepository.saveAll(
                 buildConditions(savedTemplate.getId(), normalizedRequest.conditions(), paramsByIndicator));
@@ -117,12 +138,20 @@ public class BotOrchestratorTemplateService {
     }
 
     public BotOrchestratorTemplateView update(long userId, long templateId, BotOrchestratorTemplateRequest request) {
-        BotOrchestratorRuleTemplateEntity template = findOwnedTemplate(userId, templateId);
+        return update(userId, false, templateId, request);
+    }
+
+    public BotOrchestratorTemplateView update(long userId, boolean isAdmin, long templateId,
+                                              BotOrchestratorTemplateRequest request) {
+        BotOrchestratorRuleTemplateEntity template = findEditableTemplate(userId, isAdmin, templateId);
         String normalizedName = request.name().trim();
         BotOrchestratorTemplateRequest normalizedRequest =
-                new BotOrchestratorTemplateRequest(normalizedName, request.conditions());
+                new BotOrchestratorTemplateRequest(normalizedName, request.description(),
+                        template.getUserId() == null, request.conditions());
         Map<Long, IndicatorEntity> indicatorsById = conditionSupport.resolveIndicators(normalizedRequest.conditions());
-        boolean exists = templateRepository.existsByUserIdAndNameAndIdNot(userId, normalizedName, templateId);
+        boolean exists = template.getUserId() == null
+                ? templateRepository.existsByUserIdAndNameAndIdNot(null, normalizedName, templateId)
+                : templateRepository.existsByUserIdAndNameAndIdNot(userId, normalizedName, templateId);
 
         OrchestratorTemplateContext context = new OrchestratorTemplateContext(
                 normalizedRequest, exists, indicatorsById);
@@ -139,6 +168,7 @@ public class BotOrchestratorTemplateService {
                 conditionRepository.saveAll(preparedConditions);
 
         template.setName(normalizedName);
+        template.setDescription(normalizedDescription(request.description()));
         template.setUpdatedAt(Instant.now());
         BotOrchestratorRuleTemplateEntity savedTemplate = templateRepository.save(template);
 
@@ -148,7 +178,11 @@ public class BotOrchestratorTemplateService {
     }
 
     public void delete(long userId, long templateId) {
-        BotOrchestratorRuleTemplateEntity template = findOwnedTemplate(userId, templateId);
+        delete(userId, false, templateId);
+    }
+
+    public void delete(long userId, boolean isAdmin, long templateId) {
+        BotOrchestratorRuleTemplateEntity template = findEditableTemplate(userId, isAdmin, templateId);
         templateRepository.delete(template);
         log.info("Deleted orchestrator template id={} userId={}", templateId, userId);
     }
@@ -156,6 +190,22 @@ public class BotOrchestratorTemplateService {
     private BotOrchestratorRuleTemplateEntity findOwnedTemplate(long userId, long templateId) {
         return templateRepository.findByIdAndUserId(templateId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Orchestrator rule template not found"));
+    }
+
+    private BotOrchestratorRuleTemplateEntity findEditableTemplate(long userId, boolean isAdmin,
+                                                                    long templateId) {
+        if (isAdmin) {
+            return templateRepository.findById(templateId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Orchestrator rule template not found"));
+        }
+        return findOwnedTemplate(userId, templateId);
+    }
+
+    private String normalizedDescription(String description) {
+        if (description == null || description.isBlank()) {
+            return null;
+        }
+        return description.trim();
     }
 
     private List<BotOrchestratorTemplateConditionEntity> buildConditions(
@@ -188,7 +238,10 @@ public class BotOrchestratorTemplateService {
         List<BotOrchestratorConditionView> conditionViews = conditions.stream()
                 .map(cond -> toConditionView(cond, indicatorsById))
                 .toList();
-        return mapper.toTemplateView(template, conditionViews);
+        boolean editable = template.getUserId() == null
+                ? false
+                : template.getUserId() != null;
+        return mapper.toTemplateView(template, editable, conditionViews);
     }
 
     private BotOrchestratorConditionView toConditionView(BotOrchestratorTemplateConditionEntity cond,

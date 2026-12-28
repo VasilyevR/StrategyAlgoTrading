@@ -16,11 +16,14 @@ import java.time.Instant;
 @NoArgsConstructor
 public class BotOrchestratorRuleTemplateEntity extends BaseEntity {
 
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id")
     private Long userId;
 
     @Column(name = "name", nullable = false, length = 100)
     private String name;
+
+    @Column(name = "description", columnDefinition = "text")
+    private String description;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

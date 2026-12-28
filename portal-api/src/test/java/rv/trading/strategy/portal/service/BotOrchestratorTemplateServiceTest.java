@@ -103,7 +103,7 @@ class BotOrchestratorTemplateServiceTest {
                 IND_MACD_ID, Map.of("fastPeriod", "14"), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
                 BigDecimal.ZERO, null, Map.of(), null, 2);
-        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(name, List.of(cond));
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(name, null, false, List.of(cond));
 
         BotOrchestratorTemplateView view = service.create(USER_ID, request);
 
@@ -123,12 +123,34 @@ class BotOrchestratorTemplateServiceTest {
     }
 
     @Test
+    void adminCanCreatePublicTemplateWithDescription() {
+        when(templateRepository.existsByUserIdAndName(null, "Public MACD")).thenReturn(false);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Public MACD", "MACD trend activation template", true,
+                List.of(validCondition()));
+
+        BotOrchestratorTemplateView view = service.create(USER_ID, true, request);
+
+        assertThat(view.ownerId()).isNull();
+        assertThat(view.publicTemplate()).isTrue();
+        assertThat(view.description()).isEqualTo("MACD trend activation template");
+
+        ArgumentCaptor<BotOrchestratorRuleTemplateEntity> templateCaptor =
+                ArgumentCaptor.forClass(BotOrchestratorRuleTemplateEntity.class);
+        verify(templateRepository).save(templateCaptor.capture());
+        assertThat(templateCaptor.getValue().getUserId()).isNull();
+        assertThat(templateCaptor.getValue().getDescription()).isEqualTo("MACD trend activation template");
+    }
+
+    @Test
     void createRejectsDuplicateNameForUser() {
         when(templateRepository.existsByUserIdAndName(USER_ID, "Trend")).thenReturn(true);
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
 
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Trend", List.of(validCondition()));
+                "Trend", null, false, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -147,7 +169,7 @@ class BotOrchestratorTemplateServiceTest {
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
                 BigDecimal.ZERO, null, Map.of(), null, 1);
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Bad Metric", List.of(badCond));
+                "Bad Metric", null, false, List.of(badCond));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -166,7 +188,7 @@ class BotOrchestratorTemplateServiceTest {
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
                 BigDecimal.ZERO, null, Map.of(), null, 1);
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Bad Param", List.of(badCond));
+                "Bad Param", null, false, List.of(badCond));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -186,7 +208,7 @@ class BotOrchestratorTemplateServiceTest {
                 IND_MACD_ID, Map.of("fastPeriod", "9"), "macd",
                 ComparisonOperator.GT, OrchestratorRightOperandType.THRESHOLD,
                 BigDecimal.ONE, null, Map.of(), null, 1);
-        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest("Renamed", List.of(cond));
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest("Renamed", null, false, List.of(cond));
 
         BotOrchestratorTemplateView view = service.update(USER_ID, TEMPLATE_ID, request);
 
@@ -201,7 +223,7 @@ class BotOrchestratorTemplateServiceTest {
     void updateAndDeleteRejectForeignTemplate() {
         when(templateRepository.findByIdAndUserId(TEMPLATE_ID, USER_ID)).thenReturn(Optional.empty());
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Any", List.of(validCondition()));
+                "Any", null, false, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.update(USER_ID, TEMPLATE_ID, request))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -230,7 +252,7 @@ class BotOrchestratorTemplateServiceTest {
                 .set(Select.field(BotOrchestratorTemplateConditionEntity.class, "rightOperandType"),
                         OrchestratorRightOperandType.THRESHOLD)
                 .create();
-        when(templateRepository.findByUserIdOrderByNameAscIdAsc(USER_ID)).thenReturn(List.of(existing));
+        when(templateRepository.findByUserIdOrUserIdIsNullOrderByNameAscIdAsc(USER_ID)).thenReturn(List.of(existing));
         when(conditionRepository.findByTemplateIdInOrderByConditionGroupAscSortOrderAscIdAsc(List.of(TEMPLATE_ID)))
                 .thenReturn(List.of(cond));
         when(indicatorRepository.findAll()).thenReturn(List.of(macdIndicator()));

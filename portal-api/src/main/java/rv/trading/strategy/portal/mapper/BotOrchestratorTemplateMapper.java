@@ -24,9 +24,10 @@ public interface BotOrchestratorTemplateMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "userId", source = "userId")
     @Mapping(target = "name", source = "name")
+    @Mapping(target = "description", source = "description")
     @Mapping(target = "createdAt", source = "now")
     @Mapping(target = "updatedAt", source = "now")
-    BotOrchestratorRuleTemplateEntity toTemplateEntity(long userId, String name, Instant now);
+    BotOrchestratorRuleTemplateEntity toTemplateEntity(Long userId, String name, String description, Instant now);
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "templateId", source = "templateId")
@@ -66,9 +67,14 @@ public interface BotOrchestratorTemplateMapper {
                                                  IndicatorCode rightIndicatorCode);
 
     @Mapping(target = "id", source = "entity.id")
+    @Mapping(target = "ownerId", source = "entity.userId")
     @Mapping(target = "name", source = "entity.name")
+    @Mapping(target = "description", source = "entity.description")
+    @Mapping(target = "publicTemplate", expression = "java(entity.getUserId() == null)")
+    @Mapping(target = "editable", source = "editable")
     @Mapping(target = "conditions", source = "conditions")
     BotOrchestratorTemplateView toTemplateView(BotOrchestratorRuleTemplateEntity entity,
+                                               boolean editable,
                                                List<BotOrchestratorConditionView> conditions);
 
     @Named("resolveTemplateRightThreshold")

@@ -96,7 +96,7 @@ class OrchestratorControllerWebTest {
                         List.of("TREND", "CONTRARIAN_EXTREME"), null)
         ));
         when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(sampleRuleView()));
-        when(templateService.listTemplates(USER_ID)).thenReturn(List.of(sampleTemplateView()));
+        when(templateService.listTemplates(USER_ID, false)).thenReturn(List.of(sampleTemplateView()));
 
         String html = mockMvc.perform(get("/orchestrator").with(user(principal())))
                 .andExpect(status().isOk())
@@ -184,7 +184,7 @@ class OrchestratorControllerWebTest {
                 new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
         ));
         when(indicatorParameterService.listForIndicator(10L)).thenReturn(List.of());
-        when(templateService.listTemplates(USER_ID)).thenReturn(List.of(sampleTemplateView()));
+        when(templateService.listTemplates(USER_ID, false)).thenReturn(List.of(sampleTemplateView()));
 
         mockMvc.perform(post("/orchestrator/templates")
                         .with(user(principal()))
@@ -200,7 +200,7 @@ class OrchestratorControllerWebTest {
                 .andExpect(view().name("orchestrator :: templateSectionWithOob"))
                 .andExpect(content().string(containsString("hx-swap-oob=\"outerHTML\"")))
                 .andExpect(content().string(containsString("MACD Filter")));
-        verify(templateService).create(eq(USER_ID), any());
+        verify(templateService).create(eq(USER_ID), eq(false), any());
 
         mockMvc.perform(post("/orchestrator/templates/700")
                         .with(user(principal()))
@@ -214,14 +214,14 @@ class OrchestratorControllerWebTest {
                         .param("conditions[0].rightThreshold", "0"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("orchestrator :: templateSectionWithOob"));
-        verify(templateService).update(eq(USER_ID), eq(700L), any());
+        verify(templateService).update(eq(USER_ID), eq(false), eq(700L), any());
 
         mockMvc.perform(post("/orchestrator/templates/700/delete")
                         .with(user(principal()))
                         .with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(view().name("orchestrator :: templateSectionWithOob"));
-        verify(templateService).delete(USER_ID, 700L);
+        verify(templateService).delete(USER_ID, false, 700L);
     }
 
     @Test
@@ -315,7 +315,8 @@ class OrchestratorControllerWebTest {
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO,
                 null, null, Map.of(), null, 0, 1
         );
-        return new BotOrchestratorTemplateView(700L, "MACD Filter", List.of(cond));
+        return new BotOrchestratorTemplateView(700L, USER_ID, "MACD Filter", null,
+                false, true, List.of(cond));
     }
 
     private static PortalUserPrincipal principal() {
