@@ -179,7 +179,7 @@ class BotOrchestratorTemplateServiceTest {
                 .thenReturn(true);
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "public macd", null, false, List.of(validCondition()));
+                "public macd", null, true, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.update(USER_ID, true, TEMPLATE_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -263,6 +263,54 @@ class BotOrchestratorTemplateServiceTest {
         assertThat(view.conditions().getFirst().leftParams()).containsEntry("fastPeriod", 9);
         verify(conditionRepository).deleteByTemplateId(TEMPLATE_ID);
         verify(conditionRepository).flush();
+    }
+
+    @Test
+    void adminCanChangePrivateTemplateToPublic() {
+        BotOrchestratorRuleTemplateEntity existing = existingTemplate();
+        when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.of(existing));
+        when(templateRepository.existsOtherPublicTemplateByNameIgnoreCase("Initial", TEMPLATE_ID))
+                .thenReturn(false);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Initial", null, true, List.of(validCondition()));
+
+        BotOrchestratorTemplateView view = service.update(USER_ID, true, TEMPLATE_ID, request);
+
+        assertThat(view.publicTemplate()).isTrue();
+        assertThat(view.ownerId()).isNull();
+        assertThat(view.editable()).isTrue();
+        verify(templateRepository).existsOtherPublicTemplateByNameIgnoreCase("Initial", TEMPLATE_ID);
+        verify(templateRepository, never()).existsByUserIdAndNameAndIdNot(USER_ID, "Initial", TEMPLATE_ID);
+        ArgumentCaptor<BotOrchestratorRuleTemplateEntity> templateCaptor =
+                ArgumentCaptor.forClass(BotOrchestratorRuleTemplateEntity.class);
+        verify(templateRepository).save(templateCaptor.capture());
+        assertThat(templateCaptor.getValue().getUserId()).isNull();
+    }
+
+    @Test
+    void adminCanChangePublicTemplateToPrivate() {
+        BotOrchestratorRuleTemplateEntity existing = template(TEMPLATE_ID, null, "Public");
+        when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.of(existing));
+        when(templateRepository.existsByUserIdAndNameAndIdNot(USER_ID, "Public", TEMPLATE_ID))
+                .thenReturn(false);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Public", null, false, List.of(validCondition()));
+
+        BotOrchestratorTemplateView view = service.update(USER_ID, true, TEMPLATE_ID, request);
+
+        assertThat(view.publicTemplate()).isFalse();
+        assertThat(view.ownerId()).isEqualTo(USER_ID);
+        assertThat(view.editable()).isTrue();
+        verify(templateRepository).existsByUserIdAndNameAndIdNot(USER_ID, "Public", TEMPLATE_ID);
+        verify(templateRepository, never()).existsOtherPublicTemplateByNameIgnoreCase("Public", TEMPLATE_ID);
+        ArgumentCaptor<BotOrchestratorRuleTemplateEntity> templateCaptor =
+                ArgumentCaptor.forClass(BotOrchestratorRuleTemplateEntity.class);
+        verify(templateRepository).save(templateCaptor.capture());
+        assertThat(templateCaptor.getValue().getUserId()).isEqualTo(USER_ID);
     }
 
     @Test

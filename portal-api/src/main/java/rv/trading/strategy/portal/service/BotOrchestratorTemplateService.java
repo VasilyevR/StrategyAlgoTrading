@@ -150,11 +150,14 @@ public class BotOrchestratorTemplateService {
                                               BotOrchestratorTemplateRequest request) {
         BotOrchestratorRuleTemplateEntity template = findEditableTemplate(userId, isAdmin, templateId);
         String normalizedName = request.name().trim();
+        boolean publicTemplate = isAdmin && request.publicTemplate() != null
+                ? request.publicTemplate()
+                : template.getUserId() == null;
         BotOrchestratorTemplateRequest normalizedRequest =
                 new BotOrchestratorTemplateRequest(normalizedName, request.description(),
-                        template.getUserId() == null, request.conditions());
+                        publicTemplate, request.conditions());
         Map<Long, IndicatorEntity> indicatorsById = conditionSupport.resolveIndicators(normalizedRequest.conditions());
-        boolean exists = template.getUserId() == null
+        boolean exists = publicTemplate
                 ? templateRepository.existsOtherPublicTemplateByNameIgnoreCase(normalizedName, templateId)
                 : templateRepository.existsByUserIdAndNameAndIdNot(userId, normalizedName, templateId);
 
@@ -174,6 +177,7 @@ public class BotOrchestratorTemplateService {
 
         template.setName(normalizedName);
         template.setDescription(normalizedDescription(request.description()));
+        template.setUserId(publicTemplate ? null : userId);
         template.setUpdatedAt(Instant.now());
         BotOrchestratorRuleTemplateEntity savedTemplate = templateRepository.save(template);
 

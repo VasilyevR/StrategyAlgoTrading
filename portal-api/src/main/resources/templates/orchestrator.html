@@ -309,6 +309,13 @@
                                 <textarea class="form-control form-control-sm" name="description"
                                           maxlength="1000" rows="2" th:text="${tpl.description}"></textarea>
                             </div>
+                            <div class="col-md-12" sec:authorize="hasAuthority('ROLE_ADMIN')">
+                                <label class="form-label small fw-semibold">Visibility</label>
+                                <select class="form-select form-select-sm" name="publicTemplate">
+                                    <option value="false" th:selected="${!tpl.publicTemplate}">Private</option>
+                                    <option value="true" th:selected="${tpl.publicTemplate}">Public</option>
+                                </select>
+                            </div>
                         </div>
                         <div class="border-top pt-3">
                             <div class="d-flex align-items-center justify-content-between mb-2">
@@ -342,6 +349,7 @@
             <option th:each="tpl : ${templates}" th:value="${tpl.id}"
                     th:text="${tpl.name}"></option>
         </select>
+        <div id="global-error" class="d-none" hx-swap-oob="outerHTML"></div>
     </th:block>
 
     <div th:fragment="conditionRowsEditor(conditions)" class="condition-rows vstack gap-2" data-condition-rows>

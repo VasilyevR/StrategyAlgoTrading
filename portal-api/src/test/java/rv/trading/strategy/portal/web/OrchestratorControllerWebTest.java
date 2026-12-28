@@ -109,6 +109,7 @@ class OrchestratorControllerWebTest {
                 .andExpect(content().string(containsString("id=\"orchestratorTemplates\"")))
                 .andExpect(content().string(containsString("id=\"attachTemplateSelect\"")))
                 .andExpect(content().string(containsString("id=\"editTemplate-700\"")))
+                .andExpect(content().string(not(containsString("name=\"publicTemplate\""))))
                 .andExpect(content().string(containsString("conditions[0].leftParams[fastPeriod]")))
                 .andExpect(content().string(not(containsString("0E-8"))))
                 .andExpect(content().string(not(containsString("hx-swap-oob"))))
@@ -123,6 +124,21 @@ class OrchestratorControllerWebTest {
         int firstIndex = html.indexOf("id=\"orchestratorTemplateForm\"");
         assertThat(firstIndex).isNotNegative();
         assertThat(html.indexOf("id=\"orchestratorTemplateForm\"", firstIndex + 1)).isEqualTo(-1);
+    }
+
+    @Test
+    void rendersTemplateVisibilitySelectorForAdmin() throws Exception {
+        when(algotradingService.list(USER_ID, false)).thenReturn(List.of());
+        when(timeframeService.list()).thenReturn(List.of());
+        when(indicatorService.list()).thenReturn(List.of());
+        when(orchestratorService.listRules(USER_ID)).thenReturn(List.of());
+        when(templateService.listTemplates(USER_ID, true)).thenReturn(List.of(sampleTemplateView()));
+
+        mockMvc.perform(get("/orchestrator").with(user(adminPrincipal())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("name=\"publicTemplate\"")))
+                .andExpect(content().string(containsString("<option value=\"false\" selected=\"selected\">Private</option>")))
+                .andExpect(content().string(containsString("<option value=\"true\">Public</option>")));
     }
 
     @Test
@@ -199,6 +215,7 @@ class OrchestratorControllerWebTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("orchestrator :: templateSectionWithOob"))
                 .andExpect(content().string(containsString("hx-swap-oob=\"outerHTML\"")))
+                .andExpect(content().string(containsString("id=\"global-error\" class=\"d-none\" hx-swap-oob=\"outerHTML\"")))
                 .andExpect(content().string(containsString("MACD Filter")));
         verify(templateService).create(eq(USER_ID), eq(false), any());
 
@@ -322,5 +339,10 @@ class OrchestratorControllerWebTest {
     private static PortalUserPrincipal principal() {
         return new PortalUserPrincipal(USER_ID, Instancio.create(String.class), Instancio.create(String.class),
                 List.of(new SimpleGrantedAuthority(PortalRole.ROLE_USER.name())), true);
+    }
+
+    private static PortalUserPrincipal adminPrincipal() {
+        return new PortalUserPrincipal(USER_ID, Instancio.create(String.class), Instancio.create(String.class),
+                List.of(new SimpleGrantedAuthority(PortalRole.ROLE_ADMIN.name())), true);
     }
 }
