@@ -124,7 +124,7 @@ class BotOrchestratorTemplateServiceTest {
 
     @Test
     void adminCanCreatePublicTemplateWithDescription() {
-        when(templateRepository.existsByUserIdAndName(null, "Public MACD")).thenReturn(false);
+        when(templateRepository.existsPublicTemplateByNameIgnoreCase("Public MACD")).thenReturn(false);
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
 
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
@@ -135,6 +135,7 @@ class BotOrchestratorTemplateServiceTest {
 
         assertThat(view.ownerId()).isNull();
         assertThat(view.publicTemplate()).isTrue();
+        assertThat(view.editable()).isTrue();
         assertThat(view.description()).isEqualTo("MACD trend activation template");
 
         ArgumentCaptor<BotOrchestratorRuleTemplateEntity> templateCaptor =
@@ -142,6 +143,49 @@ class BotOrchestratorTemplateServiceTest {
         verify(templateRepository).save(templateCaptor.capture());
         assertThat(templateCaptor.getValue().getUserId()).isNull();
         assertThat(templateCaptor.getValue().getDescription()).isEqualTo("MACD trend activation template");
+    }
+
+    @Test
+    void nonAdminCannotCreatePublicTemplate() {
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Public MACD", null, true, List.of(validCondition()));
+
+        assertThatThrownBy(() -> service.create(USER_ID, false, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.ORCHESTRATOR_PUBLIC_TEMPLATE_ADMIN_REQUIRED.code());
+        verify(templateRepository, never()).save(any());
+    }
+
+    @Test
+    void publicTemplateNameCollisionIsCaseInsensitive() {
+        when(templateRepository.existsPublicTemplateByNameIgnoreCase("public macd")).thenReturn(true);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "public macd", null, true, List.of(validCondition()));
+
+        assertThatThrownBy(() -> service.create(USER_ID, true, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.ORCHESTRATOR_TEMPLATE_NAME_EXISTS.code());
+        verify(templateRepository, never()).save(any());
+    }
+
+    @Test
+    void updateRejectsPublicTemplateNameCollisionIgnoringCase() {
+        BotOrchestratorRuleTemplateEntity publicTemplate = template(TEMPLATE_ID, null, "First");
+        when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.of(publicTemplate));
+        when(templateRepository.existsOtherPublicTemplateByNameIgnoreCase("public macd", TEMPLATE_ID))
+                .thenReturn(true);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "public macd", null, false, List.of(validCondition()));
+
+        assertThatThrownBy(() -> service.update(USER_ID, true, TEMPLATE_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.ORCHESTRATOR_TEMPLATE_NAME_EXISTS.code());
+        verify(templateRepository, never()).save(any());
     }
 
     @Test
@@ -199,7 +243,7 @@ class BotOrchestratorTemplateServiceTest {
     @Test
     void updateReplacesConditionsAndValidatesOwnership() {
         BotOrchestratorRuleTemplateEntity existing = existingTemplate();
-        when(templateRepository.findByIdAndUserId(TEMPLATE_ID, USER_ID)).thenReturn(Optional.of(existing));
+        when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.of(existing));
         when(templateRepository.existsByUserIdAndNameAndIdNot(USER_ID, "Renamed", TEMPLATE_ID)).thenReturn(false);
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
         when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of(fastPeriodParam()));
@@ -208,11 +252,13 @@ class BotOrchestratorTemplateServiceTest {
                 IND_MACD_ID, Map.of("fastPeriod", "9"), "macd",
                 ComparisonOperator.GT, OrchestratorRightOperandType.THRESHOLD,
                 BigDecimal.ONE, null, Map.of(), null, 1);
-        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest("Renamed", null, false, List.of(cond));
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest("Renamed", null, true, List.of(cond));
 
         BotOrchestratorTemplateView view = service.update(USER_ID, TEMPLATE_ID, request);
 
         assertThat(view.name()).isEqualTo("Renamed");
+        assertThat(view.publicTemplate()).isFalse();
+        assertThat(view.editable()).isTrue();
         assertThat(view.conditions()).hasSize(1);
         assertThat(view.conditions().getFirst().leftParams()).containsEntry("fastPeriod", 9);
         verify(conditionRepository).deleteByTemplateId(TEMPLATE_ID);
@@ -221,7 +267,7 @@ class BotOrchestratorTemplateServiceTest {
 
     @Test
     void updateAndDeleteRejectForeignTemplate() {
-        when(templateRepository.findByIdAndUserId(TEMPLATE_ID, USER_ID)).thenReturn(Optional.empty());
+        when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.empty());
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
                 "Any", null, false, List.of(validCondition()));
 
@@ -235,11 +281,48 @@ class BotOrchestratorTemplateServiceTest {
     @Test
     void deleteRemovesOwnedTemplate() {
         BotOrchestratorRuleTemplateEntity existing = existingTemplate();
-        when(templateRepository.findByIdAndUserId(TEMPLATE_ID, USER_ID)).thenReturn(Optional.of(existing));
+        when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.of(existing));
 
         service.delete(USER_ID, TEMPLATE_ID);
 
         verify(templateRepository).delete(existing);
+    }
+
+    @Test
+    void adminCannotEditOrDeleteAnotherUsersPrivateTemplate() {
+        BotOrchestratorRuleTemplateEntity foreignTemplate = template(TEMPLATE_ID, USER_ID + 1, "Private");
+        when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.of(foreignTemplate));
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Changed", null, false, List.of(validCondition()));
+
+        assertThatThrownBy(() -> service.update(USER_ID, true, TEMPLATE_ID, request))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> service.delete(USER_ID, true, TEMPLATE_ID))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(templateRepository, never()).save(any());
+        verify(templateRepository, never()).delete(any());
+        verify(conditionRepository, never()).deleteByTemplateId(TEMPLATE_ID);
+    }
+
+    @Test
+    void listTemplatesMarksOnlyOwnedOrAdminPublicTemplatesEditable() {
+        BotOrchestratorRuleTemplateEntity ownedTemplate = template(TEMPLATE_ID, USER_ID, "Owned");
+        BotOrchestratorRuleTemplateEntity foreignTemplate = template(TEMPLATE_ID + 1, USER_ID + 1, "Foreign");
+        BotOrchestratorRuleTemplateEntity publicTemplate = template(TEMPLATE_ID + 2, null, "Public");
+        List<BotOrchestratorRuleTemplateEntity> templates =
+                List.of(ownedTemplate, foreignTemplate, publicTemplate);
+        when(templateRepository.findByUserIdOrUserIdIsNullOrderByNameAscIdAsc(USER_ID)).thenReturn(templates);
+        when(conditionRepository.findByTemplateIdInOrderByConditionGroupAscSortOrderAscIdAsc(
+                List.of(TEMPLATE_ID, TEMPLATE_ID + 1, TEMPLATE_ID + 2))).thenReturn(List.of());
+        when(indicatorRepository.findAll()).thenReturn(List.of());
+
+        List<BotOrchestratorTemplateView> userViews = service.listTemplates(USER_ID, false);
+        List<BotOrchestratorTemplateView> adminViews = service.listTemplates(USER_ID, true);
+
+        assertThat(userViews).extracting(BotOrchestratorTemplateView::editable)
+                .containsExactly(true, false, false);
+        assertThat(adminViews).extracting(BotOrchestratorTemplateView::editable)
+                .containsExactly(true, false, true);
     }
 
     @Test
@@ -267,10 +350,14 @@ class BotOrchestratorTemplateServiceTest {
     }
 
     private static BotOrchestratorRuleTemplateEntity existingTemplate() {
+        return template(TEMPLATE_ID, USER_ID, "Initial");
+    }
+
+    private static BotOrchestratorRuleTemplateEntity template(long id, Long ownerId, String name) {
         BotOrchestratorRuleTemplateEntity entity = new BotOrchestratorRuleTemplateEntity();
-        entity.setId(TEMPLATE_ID);
-        entity.setUserId(USER_ID);
-        entity.setName("Initial");
+        entity.setId(id);
+        entity.setUserId(ownerId);
+        entity.setName(name);
         return entity;
     }
 

@@ -44,6 +44,8 @@ public enum PortalBusinessError implements BusinessErrorCode {
             "Bot already has an orchestrator rule"),
     ORCHESTRATOR_TEMPLATE_NAME_EXISTS("ORCHESTRATOR_TEMPLATE_NAME_EXISTS",
             "Orchestrator rule template '%s' already exists"),
+    ORCHESTRATOR_PUBLIC_TEMPLATE_ADMIN_REQUIRED("ORCHESTRATOR_PUBLIC_TEMPLATE_ADMIN_REQUIRED",
+            "Only administrators can create public orchestrator templates"),
     LEVERAGE_CHANGE_REQUIRES_FLAT("LEVERAGE_CHANGE_REQUIRES_FLAT",
             "Cannot change leverage while the bot has an open position or active orders"),
     ORCHESTRATOR_TIMEFRAME_CHANGE_REQUIRES_FLAT("ORCHESTRATOR_TIMEFRAME_CHANGE_REQUIRES_FLAT",

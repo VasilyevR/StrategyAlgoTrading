@@ -17,8 +17,8 @@ import rv.trading.strategy.portal.dto.request.BotOrchestratorTemplateRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
-import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.PortalSecurityAuthorities;
+import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.BotOrchestratorService;
 import rv.trading.strategy.portal.service.BotOrchestratorTemplateService;
@@ -120,8 +120,7 @@ public class OrchestratorController {
     public String createTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
                                  @Valid @ModelAttribute BotOrchestratorTemplateRequest request,
                                  Model model) {
-        boolean isAdmin = principal.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
+        boolean isAdmin = isAdmin(principal);
         templateService.create(principal.id(), isAdmin, request);
         populateRuleBuilderModel(model);
         model.addAttribute("templates", templateService.listTemplates(principal.id(), isAdmin));
@@ -133,8 +132,7 @@ public class OrchestratorController {
                                  @PathVariable long id,
                                  @Valid @ModelAttribute BotOrchestratorTemplateRequest request,
                                  Model model) {
-        boolean isAdmin = principal.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
+        boolean isAdmin = isAdmin(principal);
         templateService.update(principal.id(), isAdmin, id, request);
         populateRuleBuilderModel(model);
         model.addAttribute("templates", templateService.listTemplates(principal.id(), isAdmin));
@@ -145,8 +143,7 @@ public class OrchestratorController {
     public String deleteTemplate(@AuthenticationPrincipal PortalUserPrincipal principal,
                                  @PathVariable long id,
                                  Model model) {
-        boolean isAdmin = principal.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
+        boolean isAdmin = isAdmin(principal);
         templateService.delete(principal.id(), isAdmin, id);
         populateRuleBuilderModel(model);
         model.addAttribute("templates", templateService.listTemplates(principal.id(), isAdmin));
@@ -155,8 +152,7 @@ public class OrchestratorController {
 
     private void populate(PortalUserPrincipal principal, Model model) {
         long userId = principal.id();
-        boolean isAdmin = principal.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
+        boolean isAdmin = isAdmin(principal);
         List<AlgotradingView> bots = algotradingService.list(userId, false);
         model.addAttribute("bots", bots);
         populateRuleBuilderModel(model);
@@ -179,5 +175,10 @@ public class OrchestratorController {
         model.addAttribute("paramsByIndicatorId", paramsByIndicatorId);
         model.addAttribute("operators", ComparisonOperator.values());
         model.addAttribute("operandTypes", OrchestratorRightOperandType.values());
+    }
+
+    private boolean isAdmin(PortalUserPrincipal principal) {
+        return principal.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
     }
 }
