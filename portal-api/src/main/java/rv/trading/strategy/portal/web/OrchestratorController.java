@@ -178,7 +178,7 @@ public class OrchestratorController {
     }
 
     private boolean isAdmin(PortalUserPrincipal principal) {
-        return principal.getAuthorities().stream()
+        return principal != null && principal.getAuthorities().stream()
                 .anyMatch(authority -> authority.getAuthority().equals(PortalSecurityAuthorities.ROLE_ADMIN));
     }
 }
