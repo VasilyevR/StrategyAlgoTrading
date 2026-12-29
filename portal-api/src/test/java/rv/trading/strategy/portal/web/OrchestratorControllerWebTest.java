@@ -26,6 +26,9 @@ import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
+import rv.trading.strategy.portal.mapper.BotOrchestratorMapper;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
+import rv.trading.strategy.portal.mapper.TimeframeMapper;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -89,6 +92,15 @@ class OrchestratorControllerWebTest {
     @MockitoBean
     private IndicatorParameterService indicatorParameterService;
 
+    @MockitoBean
+    private BotOrchestratorMapper botOrchestratorMapper;
+
+    @MockitoBean
+    private InstrumentPairMapper instrumentPairMapper;
+
+    @MockitoBean
+    private TimeframeMapper timeframeMapper;
+
     @Test
     void rendersOrchestratorPageWithConditionBuilderAndRulesContainer() throws Exception {
         AlgotradingView bot = new AlgotradingView(
@@ -100,6 +112,14 @@ class OrchestratorControllerWebTest {
                 new TimeframeView(1L, TimeframeCode.M1, 60),
                 new TimeframeView(2L, TimeframeCode.M15, 900)
         ));
+        when(instrumentPairMapper.toLabelsById(List.of(pair(900L, "BTCUSDT"))))
+                .thenReturn(Map.of(900L, "BTCUSDT"));
+        when(timeframeMapper.toLabelsById(List.of(
+                new TimeframeView(1L, TimeframeCode.M1, 60),
+                new TimeframeView(2L, TimeframeCode.M15, 900))))
+                .thenReturn(Map.of(1L, "M1", 2L, "M15"));
+        when(botOrchestratorMapper.toBotLabels(any(), any(), any()))
+                .thenReturn(Map.of(42L, "Bot #42 (BTCUSDT, M15)"));
         when(indicatorService.list()).thenReturn(List.of(
                 new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
         ));

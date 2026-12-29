@@ -23,6 +23,7 @@ public record DashboardData(
         List<Long> clientIds,
         Long selectedBotId,
         List<CurrencyPnlSummary> pnlSummaries,
-        Map<Long, ClientDisplay> accountLabels
+        Map<Long, ClientDisplay> accountLabels,
+        Map<Long, String> instrumentPairLabels
 ) {
 }

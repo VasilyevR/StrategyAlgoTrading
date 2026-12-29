@@ -28,7 +28,7 @@
                         <select id="orchestratorBot" class="form-select" name="algotradingId" required>
                             <option th:each="bot : ${bots}" th:value="${bot.id}"
                                     th:attr="data-timeframe-id=${bot.timeframeId}"
-                                    th:text="${botLabels[bot.id]}"></option>
+                                    th:text="${botLabels != null and botLabels[bot.id] != null ? botLabels[bot.id] : ('Bot #' + bot.id)}"></option>
                         </select>
                     </div>
                     <div class="col-md-2">

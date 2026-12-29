@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
@@ -59,6 +60,7 @@ class BrokerClientServiceTest {
         BrokerEntity broker = new BrokerEntity();
         broker.setId(BROKER_ID);
         broker.setCode(BrokerCode.BYBIT);
+        broker.setName("Bybit");
         lenient().when(brokerRepository.findByCode(BrokerCode.BYBIT)).thenReturn(Optional.of(broker));
         lenient().when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker);
         lenient().when(brokerClientRepository.save(any(BrokerClientEntity.class))).thenAnswer(invocation -> {
@@ -97,6 +99,7 @@ class BrokerClientServiceTest {
         BrokerEntity broker = new BrokerEntity();
         broker.setId(BROKER_ID);
         broker.setCode(BrokerCode.BYBIT);
+        broker.setName("Bybit");
         when(brokerClientRepository.findByUserId(USER_ID)).thenReturn(List.of(client));
         when(brokerRepository.findAllById(Set.of(BROKER_ID))).thenReturn(List.of(broker));
 
@@ -104,8 +107,18 @@ class BrokerClientServiceTest {
 
         assertThat(clients).hasSize(1);
         assertThat(clients.getFirst().brokerCode()).isEqualTo(BrokerCode.BYBIT);
+        assertThat(clients.getFirst().brokerName()).isEqualTo("Bybit");
         assertThat(clients.getFirst().label()).isEqualTo("Primary");
         verify(brokerRepository).findAllById(Set.of(BROKER_ID));
+    }
+
+    @Test
+    void returnsNoClientsWithoutLoadingBrokersWhenClientListIsEmpty() {
+        when(brokerClientRepository.findByUserId(USER_ID)).thenReturn(List.of());
+
+        assertThat(service.list(USER_ID)).isEmpty();
+
+        verifyNoInteractions(brokerRepository);
     }
 
     @Test

@@ -5,9 +5,14 @@ public record ClientDisplay(
         String brokerName
 ) {
     public String displayName() {
-        if (brokerName == null || brokerName.isBlank()) {
-            return label;
+        boolean hasBrokerName = brokerName != null && !brokerName.isBlank();
+        boolean hasLabel = label != null && !label.isBlank();
+        if (hasBrokerName && hasLabel) {
+            return brokerName.trim() + " · " + label.trim();
         }
-        return brokerName + " · " + label;
+        if (hasBrokerName) {
+            return brokerName.trim();
+        }
+        return hasLabel ? label.trim() : "";
     }
 }

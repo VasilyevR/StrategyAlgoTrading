@@ -4,19 +4,44 @@ import org.instancio.Instancio;
 import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
+import rv.trading.strategy.contracts.enums.SizingMode;
+import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTimeframeEntity;
 
 import java.time.Instant;
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class BotOrchestratorMapperTest {
     private final BotOrchestratorMapper mapper = Mappers.getMapper(BotOrchestratorMapper.class);
+
+    @Test
+    void formatsBotLabelsAndFallsBackWhenReferencesAreMissing() {
+        AlgotradingView bot = Instancio.of(AlgotradingView.class)
+                .set(Select.field(AlgotradingView.class, "id"), 21L)
+                .set(Select.field(AlgotradingView.class, "instrumentPairId"), 31L)
+                .set(Select.field(AlgotradingView.class, "timeframeId"), 41L)
+                .set(Select.field(AlgotradingView.class, "status"), AlgotradingStatus.STOPPED)
+                .set(Select.field(AlgotradingView.class, "directionMode"), DirectionMode.BOTH)
+                .set(Select.field(AlgotradingView.class, "sizingMode"), SizingMode.FIXED_VOLUME)
+                .set(Select.field(AlgotradingView.class, "orderVolume"), BigDecimal.ONE)
+                .create();
+
+        Map<Long, String> labels = mapper.toBotLabels(
+                List.of(bot), Map.of(31L, "BTCUSDT"), Map.of());
+
+        assertThat(labels).containsEntry(21L, "Bot #21 (BTCUSDT, #41)");
+        assertThat(mapper.toBotLabels(List.of(), null, null)).isEmpty();
+    }
 
     @Test
     void toRuleEntityMapsFieldsAndTimestamps() {

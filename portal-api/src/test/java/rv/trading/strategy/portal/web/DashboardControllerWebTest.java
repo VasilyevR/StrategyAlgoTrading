@@ -26,6 +26,7 @@ import rv.trading.strategy.portal.dto.dashboard.ClientDisplay;
 import rv.trading.strategy.portal.dto.dashboard.CurrencyPnlSummary;
 import rv.trading.strategy.portal.dto.dashboard.DashboardData;
 import rv.trading.strategy.portal.dto.dashboard.DashboardOrdersData;
+import rv.trading.strategy.portal.dto.dashboard.DashboardPositionsData;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -105,10 +106,10 @@ class DashboardControllerWebTest {
                         new CurrencyPnlSummary("USD", 1L, new BigDecimal("10.50000000"), new BigDecimal("0.25000000")),
                         new CurrencyPnlSummary("USDT", 1L, new BigDecimal("23.13080000"), new BigDecimal("0.50000000"))
                 ),
-                Map.of(2L, new ClientDisplay("Main", "Bybit")));
+                Map.of(2L, new ClientDisplay("Main", "Bybit")),
+                Map.of(3L, "BTCUSDT"));
 
         when(dashboardService.dashboard(USER_ID, null, 0, 20, null, null)).thenReturn(data);
-        when(dashboardService.instrumentPairLabels(List.of(3L))).thenReturn(Map.of(3L, "BTCUSDT"));
         when(algotradingService.list(USER_ID, true)).thenReturn(List.of());
 
         mockMvc.perform(get("/dashboard").with(user(principal())))
@@ -138,7 +139,8 @@ class DashboardControllerWebTest {
                 orders,
                 AccountMode.DEMO,
                 BrokerCode.BITFINEX,
-                Map.of(5L, new ClientDisplay("Paper", "Bitfinex")));
+                Map.of(5L, new ClientDisplay("Paper", "Bitfinex")),
+                Map.of());
 
         when(dashboardService.orders(USER_ID, 1, 20, AccountMode.DEMO, BrokerCode.BITFINEX))
                 .thenReturn(ordersData);
@@ -170,15 +172,35 @@ class DashboardControllerWebTest {
                 new PageResponse<>(List.of(order), 0, 20, 1, 1),
                 AccountMode.REAL,
                 BrokerCode.BYBIT,
-                Map.of(5L, new ClientDisplay("Main", "Bybit")));
+                Map.of(5L, new ClientDisplay("Main", "Bybit")),
+                Map.of(3L, "BTCUSDT"));
         when(dashboardService.orders(USER_ID, 0, 20, null, null)).thenReturn(ordersData);
-        when(dashboardService.instrumentPairLabels(List.of(3L))).thenReturn(Map.of(3L, "BTCUSDT"));
 
         mockMvc.perform(get("/dashboard/orders").with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(view().name("dashboard :: ordersTable"))
                 .andExpect(content().string(containsString("<td>BTCUSDT</td>")))
                 .andExpect(content().string(not(containsString("<td class=\"num-col\">3</td>"))));
+    }
+
+    @Test
+    void rendersResolvedPairAndFallbackInHtmxClosedPositionsFragment() throws Exception {
+        PositionView resolved = position(3L, 11L);
+        PositionView missing = position(999L, 12L);
+        DashboardPositionsData positionsData = new DashboardPositionsData(
+                List.of(resolved, missing),
+                AccountMode.REAL,
+                BrokerCode.BYBIT,
+                Map.of(11L, new ClientDisplay("Primary", "Bybit"), 12L, new ClientDisplay("Missing", "Bybit")),
+                Map.of(3L, "ETHUSDT"));
+        when(dashboardService.positions(USER_ID, PositionStatus.CLOSED, null, null)).thenReturn(positionsData);
+
+        mockMvc.perform(get("/dashboard/positions").param("status", "CLOSED").with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(view().name("dashboard :: positionsTable"))
+                .andExpect(content().string(containsString("<td>ETHUSDT</td>")))
+                .andExpect(content().string(containsString("<td>#999</td>")))
+                .andExpect(content().string(not(containsString("<td class=\"num-col\">999</td>"))));
     }
 
     @Test
@@ -197,6 +219,7 @@ class DashboardControllerWebTest {
                 List.of(),
                 null,
                 List.of(),
+                Map.of(),
                 Map.of());
 
         when(dashboardService.dashboard(USER_ID, null, 0, 20, AccountMode.REAL, null)).thenReturn(data);
@@ -210,5 +233,14 @@ class DashboardControllerWebTest {
     private static PortalUserPrincipal principal() {
         return new PortalUserPrincipal(USER_ID, Instancio.create(String.class), Instancio.create(String.class),
                 List.of(new SimpleGrantedAuthority(PortalRole.ROLE_USER.name())), true);
+    }
+
+    private static PositionView position(long pairId, long clientId) {
+        return new PositionView(
+                pairId, clientId, pairId, null,
+                PositionSide.LONG, PositionStatus.CLOSED,
+                BigDecimal.ONE, BigDecimal.valueOf(100), null,
+                BigDecimal.ZERO, BigDecimal.ZERO, "USDT", 1L,
+                Instant.parse("2026-12-15T10:00:00Z"), Instant.parse("2026-12-15T11:00:00Z"));
     }
 }

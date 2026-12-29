@@ -19,8 +19,10 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 @Service
 @Transactional
@@ -51,13 +53,18 @@ public class BrokerClientService {
         }
         Set<Long> brokerIds = clients.stream()
                 .map(BrokerClientEntity::getBrokerId)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        Map<Long, BrokerCode> brokerCodesById = new LinkedHashMap<>();
-        for (BrokerEntity broker : brokerRepository.findAllById(brokerIds)) {
-            brokerCodesById.put(broker.getId(), broker.getCode());
+        if (brokerIds.isEmpty()) {
+            return clients.stream().map(client -> toView(client, null, null)).toList();
         }
+        List<BrokerEntity> brokers = StreamSupport.stream(brokerRepository.findAllById(brokerIds).spliterator(), false)
+                .toList();
+        Map<Long, BrokerCode> brokerCodesById = mapper.toBrokerCodesById(brokers);
+        Map<Long, String> brokerNamesById = mapper.toBrokerNamesById(brokers);
         return clients.stream()
-                .map(client -> toView(client, brokerCodesById.get(client.getBrokerId())))
+                .map(client -> toView(client, brokerCodesById.get(client.getBrokerId()),
+                        brokerNamesById.get(client.getBrokerId())))
                 .toList();
     }
 
@@ -108,12 +115,12 @@ public class BrokerClientService {
     }
 
     private BrokerClientView toView(BrokerClientEntity entity) {
-        BrokerCode brokerCode = brokerRepository.getRequiredById(entity.getBrokerId()).getCode();
-        return toView(entity, brokerCode);
+        BrokerEntity broker = brokerRepository.getRequiredById(entity.getBrokerId());
+        return toView(entity, broker.getCode(), broker.getName());
     }
 
-    private BrokerClientView toView(BrokerClientEntity entity, BrokerCode brokerCode) {
-        return mapper.toView(entity, brokerCode,
+    private BrokerClientView toView(BrokerClientEntity entity, BrokerCode brokerCode, String brokerName) {
+        return mapper.toView(entity, brokerCode, brokerName,
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiKey(), masterEncryptionKey)),
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiSecret(), masterEncryptionKey)));
     }

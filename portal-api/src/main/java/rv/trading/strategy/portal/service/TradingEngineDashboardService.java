@@ -23,6 +23,7 @@ import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentRepository;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
 
 import java.math.BigDecimal;
 import java.util.Comparator;
@@ -34,6 +35,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Slf4j
 @Service
@@ -51,6 +53,8 @@ public class TradingEngineDashboardService {
     private final AlgotradingRepository algotradingRepository;
 
     private final InstrumentPairRepository instrumentPairRepository;
+
+    private final InstrumentPairMapper instrumentPairMapper;
 
     private final InstrumentRepository instrumentRepository;
 
@@ -74,7 +78,7 @@ public class TradingEngineDashboardService {
         DashboardFilterContext context = resolveFilterContext(userId, requestedMode, requestedBroker);
         EngineFetchResult<List<PositionView>> positions = fetchPositions(context.clientIds(), status);
         return new DashboardPositionsData(positions.value(), context.activeMode(), context.selectedBroker(),
-                context.accountLabels());
+                context.accountLabels(), instrumentPairLabels(pairIds(positions.value(), List.of())));
     }
 
     public DashboardOrdersData orders(long userId,
@@ -85,23 +89,7 @@ public class TradingEngineDashboardService {
         DashboardFilterContext context = resolveFilterContext(userId, requestedMode, requestedBroker);
         EngineFetchResult<PageResponse<OrderView>> orders = fetchOrders(context.clientIds(), page, size);
         return new DashboardOrdersData(orders.value(), context.activeMode(), context.selectedBroker(),
-                context.accountLabels());
-    }
-
-    public Map<Long, String> instrumentPairLabels(List<Long> instrumentPairIds) {
-        Set<Long> distinctIds = instrumentPairIds.stream()
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        if (distinctIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, String> labels = new LinkedHashMap<>();
-        for (InstrumentPairEntity pair : instrumentPairRepository.findAllById(distinctIds)) {
-            if (pair.getSymbol() != null && !pair.getSymbol().isBlank()) {
-                labels.put(pair.getId(), pair.getSymbol());
-            }
-        }
-        return labels;
+                context.accountLabels(), instrumentPairLabels(pairIds(List.of(), orders.value().content())));
     }
 
     public PageResponse<SignalView> signals(long userId, long algotradingId, int page, int size) {
@@ -130,6 +118,8 @@ public class TradingEngineDashboardService {
         }
 
         List<CurrencyPnlSummary> pnlSummaries = summarizePnlByCurrency(closedPositions.value());
+        Map<Long, String> instrumentPairLabels = instrumentPairLabels(pairIds(
+                openPositions.value(), closedPositions.value(), orders.value().content()));
         boolean engineOffline = openPositions.offline() || closedPositions.offline()
                 || orders.offline() || signals.offline();
         return new DashboardData(
@@ -146,7 +136,8 @@ public class TradingEngineDashboardService {
                 clientIds,
                 selectedBotId,
                 pnlSummaries,
-                context.accountLabels()
+                context.accountLabels(),
+                instrumentPairLabels
         );
     }
 
@@ -290,6 +281,34 @@ public class TradingEngineDashboardService {
             }
         }
         return result;
+    }
+
+    private Map<Long, String> instrumentPairLabels(List<Long> instrumentPairIds) {
+        Set<Long> distinctIds = instrumentPairIds.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (distinctIds.isEmpty()) {
+            return Map.of();
+        }
+        return instrumentPairMapper.toLabelsById(instrumentPairRepository.findAllById(distinctIds));
+    }
+
+    private static List<Long> pairIds(List<PositionView> positions, List<OrderView> orders) {
+        return Stream.concat(
+                        positions.stream().map(PositionView::instrumentPairId),
+                        orders.stream().map(OrderView::instrumentPairId))
+                .toList();
+    }
+
+    private static List<Long> pairIds(List<PositionView> openPositions,
+                                      List<PositionView> closedPositions,
+                                      List<OrderView> orders) {
+        return Stream.concat(
+                        Stream.concat(
+                                openPositions.stream().map(PositionView::instrumentPairId),
+                                closedPositions.stream().map(PositionView::instrumentPairId)),
+                        orders.stream().map(OrderView::instrumentPairId))
+                .toList();
     }
 
     private static String resolveCurrency(PositionView position,

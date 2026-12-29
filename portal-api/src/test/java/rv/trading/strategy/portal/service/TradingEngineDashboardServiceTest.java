@@ -4,6 +4,7 @@ import org.instancio.Instancio;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.client.RestClientException;
@@ -28,6 +29,7 @@ import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentPairRepository;
 import rv.trading.strategy.portal.persistence.repository.InstrumentRepository;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -96,7 +98,8 @@ class TradingEngineDashboardServiceTest {
     @BeforeEach
     void setUp() {
         service = new TradingEngineDashboardService(tradingEngineClient, brokerClientRepository,
-                brokerRepository, algotradingRepository, instrumentPairRepository, instrumentRepository);
+                brokerRepository, algotradingRepository, instrumentPairRepository,
+                Mappers.getMapper(InstrumentPairMapper.class), instrumentRepository);
     }
 
     @Test
@@ -293,17 +296,30 @@ class TradingEngineDashboardServiceTest {
     }
 
     @Test
-    void resolvesPairLabelsForManyIdsWithOneBatchLookupAndSkipsMissingPairs() {
+    void resolvesDashboardPairLabelsWithOneBatchLookup() {
+        BrokerClientEntity client = client(REAL_BYBIT_CLIENT_ID, BYBIT_BROKER_ID, "Live Bybit", false);
+        BrokerEntity bybit = broker(BYBIT_BROKER_ID, BrokerCode.BYBIT, "Bybit");
+        PositionView position = new PositionView(
+                1L, REAL_BYBIT_CLIENT_ID, BTC_USDT_PAIR_ID, null,
+                PositionSide.LONG, PositionStatus.OPEN, BigDecimal.ONE, BigDecimal.TEN,
+                null, BigDecimal.ZERO, BigDecimal.ZERO, "USDT", 1L,
+                Instant.parse("2026-12-15T10:00:00Z"), null);
         InstrumentPairEntity pair = pair(BTC_USDT_PAIR_ID, USDT_INSTRUMENT_ID);
         pair.setSymbol("BTCUSDT");
-        when(instrumentPairRepository.findAllById(Set.of(BTC_USDT_PAIR_ID, 999L)))
-                .thenReturn(List.of(pair));
+        when(brokerClientRepository.findByUserId(USER_ID)).thenReturn(List.of(client));
+        when(brokerRepository.findAllById(Set.of(BYBIT_BROKER_ID))).thenReturn(List.of(bybit));
+        when(tradingEngineClient.positions(List.of(REAL_BYBIT_CLIENT_ID), PositionStatus.OPEN))
+                .thenReturn(List.of(position));
+        when(tradingEngineClient.positions(List.of(REAL_BYBIT_CLIENT_ID), PositionStatus.CLOSED))
+                .thenReturn(List.of());
+        when(tradingEngineClient.orders(List.of(REAL_BYBIT_CLIENT_ID), 0, SIZE))
+                .thenReturn(new PageResponse<>(List.of(), 0, SIZE, 0, 0));
+        when(instrumentPairRepository.findAllById(Set.of(BTC_USDT_PAIR_ID))).thenReturn(List.of(pair));
 
-        Map<Long, String> labels = service.instrumentPairLabels(List.of(BTC_USDT_PAIR_ID, BTC_USDT_PAIR_ID, 999L));
+        DashboardData result = service.dashboard(USER_ID, null, 0, SIZE, AccountMode.REAL, null);
 
-        assertThat(labels).containsEntry(BTC_USDT_PAIR_ID, "BTCUSDT");
-        assertThat(labels).doesNotContainKey(999L);
-        verify(instrumentPairRepository).findAllById(Set.of(BTC_USDT_PAIR_ID, 999L));
+        assertThat(result.instrumentPairLabels()).containsEntry(BTC_USDT_PAIR_ID, "BTCUSDT");
+        verify(instrumentPairRepository).findAllById(Set.of(BTC_USDT_PAIR_ID));
     }
 
     @Test

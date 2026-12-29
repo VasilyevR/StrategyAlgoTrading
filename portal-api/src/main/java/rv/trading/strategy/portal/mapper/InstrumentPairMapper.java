@@ -12,10 +12,41 @@ import rv.trading.strategy.portal.dto.request.InstrumentPairRequest;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.ERROR)
 public interface InstrumentPairMapper {
 
     InstrumentPairView toView(InstrumentPairEntity entity);
+
+    default Map<Long, String> toLabelsById(Iterable<InstrumentPairEntity> pairs) {
+        Map<Long, String> labels = new LinkedHashMap<>();
+        if (pairs == null) {
+            return labels;
+        }
+        for (InstrumentPairEntity pair : pairs) {
+            if (pair != null && pair.getId() != null && pair.getSymbol() != null
+                    && !pair.getSymbol().isBlank()) {
+                labels.putIfAbsent(pair.getId(), pair.getSymbol());
+            }
+        }
+        return labels;
+    }
+
+    default Map<Long, String> toLabelsById(Collection<InstrumentPairView> pairs) {
+        Map<Long, String> labels = new LinkedHashMap<>();
+        if (pairs == null) {
+            return labels;
+        }
+        for (InstrumentPairView pair : pairs) {
+            if (pair != null && pair.symbol() != null && !pair.symbol().isBlank()) {
+                labels.putIfAbsent(pair.id(), pair.symbol());
+            }
+        }
+        return labels;
+    }
 
     @Mapping(target = "id", ignore = true)
     InstrumentPairEntity toEntity(InstrumentPairRequest request);

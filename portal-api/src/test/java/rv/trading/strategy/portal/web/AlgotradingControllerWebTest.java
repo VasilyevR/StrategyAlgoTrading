@@ -22,6 +22,9 @@ import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
+import rv.trading.strategy.portal.mapper.BrokerClientMapper;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
+import rv.trading.strategy.portal.mapper.TimeframeMapper;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -35,6 +38,7 @@ import rv.trading.strategy.portal.web.format.PortalFormatHelper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -81,6 +85,15 @@ class AlgotradingControllerWebTest {
     @MockitoBean
     private BotOrchestratorService botOrchestratorService;
 
+    @MockitoBean
+    private BrokerClientMapper brokerClientMapper;
+
+    @MockitoBean
+    private InstrumentPairMapper instrumentPairMapper;
+
+    @MockitoBean
+    private TimeframeMapper timeframeMapper;
+
     @Test
     void rendersBotsPageWithEditControls() throws Exception {
         AlgotradingView bot = new AlgotradingView(
@@ -121,11 +134,13 @@ class AlgotradingControllerWebTest {
         BrokerClientView account = Instancio.of(BrokerClientView.class)
                 .set(Select.field(BrokerClientView.class, "id"), 1L)
                 .set(Select.field(BrokerClientView.class, "brokerCode"), BrokerCode.BYBIT)
+                .set(Select.field(BrokerClientView.class, "brokerName"), "Bybit")
                 .set(Select.field(BrokerClientView.class, "label"), "Main account")
                 .create();
         InstrumentPairView pair = Instancio.of(InstrumentPairView.class)
                 .set(Select.field(InstrumentPairView.class, "id"), 3L)
                 .set(Select.field(InstrumentPairView.class, "symbol"), "BTCUSDT")
+                .set(Select.field(InstrumentPairView.class, "active"), false)
                 .create();
         TimeframeView timeframe = Instancio.of(TimeframeView.class)
                 .set(Select.field(TimeframeView.class, "id"), 4L)
@@ -136,12 +151,19 @@ class AlgotradingControllerWebTest {
         when(brokerClientService.list(USER_ID)).thenReturn(List.of(account));
         when(instrumentPairService.list()).thenReturn(List.of(pair));
         when(timeframeService.list()).thenReturn(List.of(timeframe));
+        when(brokerClientMapper.toAccountLabels(List.of(account))).thenReturn(Map.of(1L, "Bybit · Main account"));
+        when(instrumentPairMapper.toLabelsById(List.of(pair))).thenReturn(Map.of(3L, "BTCUSDT"));
+        when(timeframeMapper.toLabelsById(List.of(timeframe))).thenReturn(Map.of(4L, "H1"));
 
         mockMvc.perform(get("/bots").with(user(principal())))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("BYBIT · Main account")))
+                .andExpect(content().string(containsString("Bybit · Main account")))
                 .andExpect(content().string(containsString("<td>BTCUSDT</td>")))
-                .andExpect(content().string(containsString("<span>H1</span>")));
+                .andExpect(content().string(containsString("<span>H1</span>")))
+                .andExpect(content().string(not(containsString("<td>#1</td>"))))
+                .andExpect(content().string(not(containsString("<td>#3</td>"))))
+                .andExpect(content().string(not(containsString("<span>#4</span>"))))
+                .andExpect(content().string(not(containsString("<option value=\"3\">BTCUSDT</option>"))));
     }
 
     @Test

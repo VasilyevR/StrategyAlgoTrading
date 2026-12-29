@@ -105,11 +105,14 @@
                     <th:block th:each="bot : ${bots}">
                         <tr>
                             <td class="num-col fw-semibold" th:text="${bot.id}"></td>
-                            <td th:text="${accountLabels[bot.brokerClientId] != null ? accountLabels[bot.brokerClientId] : ('#' + bot.brokerClientId)}"></td>
+                            <td th:with="accountLabel=${accountLabels != null ? accountLabels[bot.brokerClientId] : null}"
+                                th:text="${accountLabel != null ? accountLabel : ('#' + bot.brokerClientId)}"></td>
                             <td class="num-col" th:text="${bot.strategyId}"></td>
-                            <td th:text="${instrumentPairLabels[bot.instrumentPairId] != null ? instrumentPairLabels[bot.instrumentPairId] : ('#' + bot.instrumentPairId)}"></td>
-                            <td class="num-col">
-                                <span th:text="${timeframeLabels[bot.timeframeId] != null ? timeframeLabels[bot.timeframeId] : ('#' + bot.timeframeId)}"></span>
+                            <td th:with="pairLabel=${instrumentPairLabels != null ? instrumentPairLabels[bot.instrumentPairId] : null}"
+                                th:text="${pairLabel != null ? pairLabel : ('#' + bot.instrumentPairId)}"></td>
+                            <td>
+                                <span th:with="timeframeLabel=${timeframeLabels != null ? timeframeLabels[bot.timeframeId] : null}"
+                                      th:text="${timeframeLabel != null ? timeframeLabel : ('#' + bot.timeframeId)}"></span>
                                 <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1"
                                       th:if="${orchestratedBotIds != null and orchestratedBotIds.contains(bot.id)}">Orchestrated</span>
                             </td>

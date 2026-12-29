@@ -19,6 +19,9 @@ import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
+import rv.trading.strategy.portal.mapper.BotOrchestratorMapper;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
+import rv.trading.strategy.portal.mapper.TimeframeMapper;
 import rv.trading.strategy.portal.security.PortalSecurityAuthorities;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -50,13 +53,22 @@ public class OrchestratorController {
 
     private final IndicatorParameterService indicatorParameterService;
 
+    private final BotOrchestratorMapper botOrchestratorMapper;
+
+    private final InstrumentPairMapper instrumentPairMapper;
+
+    private final TimeframeMapper timeframeMapper;
+
     public OrchestratorController(BotOrchestratorService orchestratorService,
                                   BotOrchestratorTemplateService templateService,
                                   AlgotradingService algotradingService,
                                   TimeframeService timeframeService,
                                   InstrumentPairService instrumentPairService,
                                   IndicatorService indicatorService,
-                                  IndicatorParameterService indicatorParameterService) {
+                                  IndicatorParameterService indicatorParameterService,
+                                  BotOrchestratorMapper botOrchestratorMapper,
+                                  InstrumentPairMapper instrumentPairMapper,
+                                  TimeframeMapper timeframeMapper) {
         this.orchestratorService = orchestratorService;
         this.templateService = templateService;
         this.algotradingService = algotradingService;
@@ -64,6 +76,9 @@ public class OrchestratorController {
         this.instrumentPairService = instrumentPairService;
         this.indicatorService = indicatorService;
         this.indicatorParameterService = indicatorParameterService;
+        this.botOrchestratorMapper = botOrchestratorMapper;
+        this.instrumentPairMapper = instrumentPairMapper;
+        this.timeframeMapper = timeframeMapper;
     }
 
     @GetMapping("/orchestrator")
@@ -162,16 +177,23 @@ public class OrchestratorController {
         boolean isAdmin = isAdmin(principal);
         List<AlgotradingView> bots = algotradingService.list(userId, false);
         model.addAttribute("bots", bots);
-        List<TimeframeView> timeframes = populateRuleBuilderModel(model);
+        List<TimeframeView> timeframes = timeframeService.list();
+        populateRuleBuilderModel(model, timeframes);
         List<InstrumentPairView> instrumentPairs = instrumentPairService.list();
-        model.addAttribute("botLabels", botLabels(bots, instrumentPairs, timeframes));
+        model.addAttribute("botLabels", botOrchestratorMapper.toBotLabels(
+                bots,
+                instrumentPairMapper.toLabelsById(instrumentPairs),
+                timeframeMapper.toLabelsById(timeframes)));
         model.addAttribute("rules", orchestratorService.listRules(userId));
         model.addAttribute("templates", templateService.listTemplates(userId, isAdmin));
     }
 
-    private List<TimeframeView> populateRuleBuilderModel(Model model) {
+    private void populateRuleBuilderModel(Model model) {
+        populateRuleBuilderModel(model, timeframeService.list());
+    }
+
+    private void populateRuleBuilderModel(Model model, List<TimeframeView> timeframes) {
         List<IndicatorView> indicators = indicatorService.list();
-        List<TimeframeView> timeframes = timeframeService.list();
         Map<Long, List<String>> metricsByIndicatorId = new LinkedHashMap<>();
         Map<Long, List<IndicatorParameterView>> paramsByIndicatorId = new LinkedHashMap<>();
         for (IndicatorView indicator : indicators) {
@@ -185,31 +207,6 @@ public class OrchestratorController {
         model.addAttribute("paramsByIndicatorId", paramsByIndicatorId);
         model.addAttribute("operators", ComparisonOperator.values());
         model.addAttribute("operandTypes", OrchestratorRightOperandType.values());
-        return timeframes;
-    }
-
-    private static Map<Long, String> botLabels(List<AlgotradingView> bots,
-                                               List<InstrumentPairView> instrumentPairs,
-                                               List<TimeframeView> timeframes) {
-        Map<Long, String> pairSymbolsById = new LinkedHashMap<>();
-        for (InstrumentPairView pair : instrumentPairs) {
-            if (pair.symbol() != null && !pair.symbol().isBlank()) {
-                pairSymbolsById.put(pair.id(), pair.symbol());
-            }
-        }
-        Map<Long, String> timeframeCodesById = new LinkedHashMap<>();
-        for (TimeframeView timeframe : timeframes) {
-            if (timeframe.code() != null) {
-                timeframeCodesById.put(timeframe.id(), timeframe.code().name());
-            }
-        }
-        Map<Long, String> labels = new LinkedHashMap<>();
-        for (AlgotradingView bot : bots) {
-            String pair = pairSymbolsById.getOrDefault(bot.instrumentPairId(), "#" + bot.instrumentPairId());
-            String timeframe = timeframeCodesById.getOrDefault(bot.timeframeId(), "#" + bot.timeframeId());
-            labels.put(bot.id(), "Bot #" + bot.id() + " (" + pair + ", " + timeframe + ")");
-        }
-        return labels;
     }
 
     private boolean isAdmin(PortalUserPrincipal principal) {

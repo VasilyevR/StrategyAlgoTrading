@@ -22,6 +22,9 @@ import rv.trading.strategy.portal.dto.view.BrokerClientView;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
+import rv.trading.strategy.portal.mapper.BrokerClientMapper;
+import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
+import rv.trading.strategy.portal.mapper.TimeframeMapper;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.BotOrchestratorService;
@@ -31,8 +34,6 @@ import rv.trading.strategy.portal.service.StrategyService;
 import rv.trading.strategy.portal.service.TimeframeService;
 
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 @Controller
 public class AlgotradingController {
@@ -48,6 +49,12 @@ public class AlgotradingController {
 
     private final BotOrchestratorService botOrchestratorService;
 
+    private final BrokerClientMapper brokerClientMapper;
+
+    private final InstrumentPairMapper instrumentPairMapper;
+
+    private final TimeframeMapper timeframeMapper;
+
     private final List<Integer> leverageOptions;
 
     public AlgotradingController(AlgotradingService algotradingService,
@@ -56,6 +63,9 @@ public class AlgotradingController {
                                  InstrumentPairService instrumentPairService,
                                  TimeframeService timeframeService,
                                  BotOrchestratorService botOrchestratorService,
+                                 BrokerClientMapper brokerClientMapper,
+                                 InstrumentPairMapper instrumentPairMapper,
+                                 TimeframeMapper timeframeMapper,
                                  @Value("${portal.trading.leverage-options:1,2,3,5,10}") List<Integer> leverageOptions) {
         this.algotradingService = algotradingService;
         this.brokerClientService = brokerClientService;
@@ -63,6 +73,9 @@ public class AlgotradingController {
         this.instrumentPairService = instrumentPairService;
         this.timeframeService = timeframeService;
         this.botOrchestratorService = botOrchestratorService;
+        this.brokerClientMapper = brokerClientMapper;
+        this.instrumentPairMapper = instrumentPairMapper;
+        this.timeframeMapper = timeframeMapper;
         this.leverageOptions = leverageOptions;
     }
 
@@ -181,31 +194,12 @@ public class AlgotradingController {
         model.addAttribute("instrumentPairs", instrumentPairs.stream()
                 .filter(pair -> pair.active()).toList());
         model.addAttribute("timeframes", timeframes);
-        model.addAttribute("accountLabels", accountLabels(accounts));
-        model.addAttribute("instrumentPairLabels", instrumentPairLabels(instrumentPairs));
-        model.addAttribute("timeframeLabels", timeframeLabels(timeframes));
+        model.addAttribute("accountLabels", brokerClientMapper.toAccountLabels(accounts));
+        model.addAttribute("instrumentPairLabels", instrumentPairMapper.toLabelsById(instrumentPairs));
+        model.addAttribute("timeframeLabels", timeframeMapper.toLabelsById(timeframes));
         model.addAttribute("directionModes", DirectionMode.values());
         model.addAttribute("sizingModes", SizingMode.values());
         model.addAttribute("leverageOptions", leverageOptions);
     }
 
-    private static Map<Long, String> accountLabels(List<BrokerClientView> accounts) {
-        return accounts.stream().collect(Collectors.toMap(
-                BrokerClientView::id,
-                account -> account.brokerCode() == null
-                        ? account.label()
-                        : account.brokerCode().name() + " · " + account.label()));
-    }
-
-    private static Map<Long, String> instrumentPairLabels(List<InstrumentPairView> instrumentPairs) {
-        return instrumentPairs.stream()
-                .filter(pair -> pair.symbol() != null && !pair.symbol().isBlank())
-                .collect(Collectors.toMap(InstrumentPairView::id, InstrumentPairView::symbol));
-    }
-
-    private static Map<Long, String> timeframeLabels(List<TimeframeView> timeframes) {
-        return timeframes.stream()
-                .filter(timeframe -> timeframe.code() != null)
-                .collect(Collectors.toMap(timeframe -> timeframe.id(), timeframe -> timeframe.code().name()));
-    }
 }

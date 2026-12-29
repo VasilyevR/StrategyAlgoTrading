@@ -190,7 +190,7 @@
         <tr th:each="position : ${positions}">
             <td class="small text-body-secondary"
                 th:with="account=${accountLabels != null ? accountLabels[position.brokerClientId] : null}"
-                th:text="${account != null ? account.displayName() : ('#' + position.brokerClientId)}"></td>
+                th:text="${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + position.brokerClientId)}"></td>
             <td th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[position.instrumentPairId] : null}"
                 th:text="${pair != null ? pair : ('#' + position.instrumentPairId)}"></td>
             <td><span th:replace="~{fragments/ui :: statusBadge(${position.side})}"></span></td>
@@ -226,7 +226,7 @@
                 <td class="text-body-secondary small" th:text="${@fmt.timestamp(order.createdAt)}"></td>
                 <td class="small text-body-secondary"
                     th:with="account=${accountLabels != null ? accountLabels[order.brokerClientId] : null}"
-                    th:text="${account != null ? account.displayName() : ('#' + order.brokerClientId)}"></td>
+                    th:text="${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + order.brokerClientId)}"></td>
                 <td th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[order.instrumentPairId] : null}"
                     th:text="${pair != null ? pair : ('#' + order.instrumentPairId)}"></td>
                 <td><span th:replace="~{fragments/ui :: statusBadge(${order.side})}"></span></td>

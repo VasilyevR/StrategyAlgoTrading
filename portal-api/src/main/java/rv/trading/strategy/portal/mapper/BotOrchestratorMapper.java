@@ -11,6 +11,7 @@ import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
+import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
@@ -23,6 +24,8 @@ import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -117,6 +120,26 @@ public interface BotOrchestratorMapper {
                                        List<Long> timeframeIds,
                                        List<BotOrchestratorConditionView> conditions);
 
+    default Map<Long, String> toBotLabels(Collection<AlgotradingView> bots,
+                                          Map<Long, String> pairLabels,
+                                          Map<Long, String> timeframeLabels) {
+        Map<Long, String> labels = new LinkedHashMap<>();
+        if (bots == null) {
+            return labels;
+        }
+        for (AlgotradingView bot : bots) {
+            if (bot == null) {
+                continue;
+            }
+            String pair = pairLabels == null ? null : pairLabels.get(bot.instrumentPairId());
+            String timeframe = timeframeLabels == null ? null : timeframeLabels.get(bot.timeframeId());
+            labels.putIfAbsent(bot.id(), "Bot #" + bot.id() + " ("
+                    + labelOrFallback(pair, bot.instrumentPairId()) + ", "
+                    + labelOrFallback(timeframe, bot.timeframeId()) + ")");
+        }
+        return labels;
+    }
+
     @Named("resolveRightThreshold")
     default BigDecimal resolveRightThreshold(BotOrchestratorConditionRequest request) {
         return request != null && request.rightOperandType() == OrchestratorRightOperandType.THRESHOLD
@@ -141,5 +164,9 @@ public interface BotOrchestratorMapper {
     @Named("resolveConditionGroup")
     default int resolveConditionGroup(BotOrchestratorConditionRequest request) {
         return request == null || request.conditionGroup() == null ? 1 : request.conditionGroup();
+    }
+
+    private static String labelOrFallback(String label, long id) {
+        return label == null || label.isBlank() ? "#" + id : label;
     }
 }

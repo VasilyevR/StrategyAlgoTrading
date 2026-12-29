@@ -4,18 +4,69 @@ import org.mapstruct.*;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
+import rv.trading.strategy.portal.dto.dashboard.ClientDisplay;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
+import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.ERROR)
 public interface BrokerClientMapper {
 
     @Mapping(target = "brokerCode", source = "brokerCode")
+    @Mapping(target = "brokerName", source = "brokerName")
     @Mapping(target = "apiKeySuffix", source = "keySuffix")
     @Mapping(target = "apiSecretSuffix", source = "secretSuffix")
-    BrokerClientView toView(BrokerClientEntity entity, BrokerCode brokerCode, String keySuffix, String secretSuffix);
+    BrokerClientView toView(BrokerClientEntity entity, BrokerCode brokerCode, String brokerName,
+                            String keySuffix, String secretSuffix);
+
+    default Map<Long, BrokerCode> toBrokerCodesById(Iterable<BrokerEntity> brokers) {
+        Map<Long, BrokerCode> brokerCodes = new LinkedHashMap<>();
+        if (brokers == null) {
+            return brokerCodes;
+        }
+        for (BrokerEntity broker : brokers) {
+            if (broker != null && broker.getId() != null && broker.getCode() != null) {
+                brokerCodes.putIfAbsent(broker.getId(), broker.getCode());
+            }
+        }
+        return brokerCodes;
+    }
+
+    default Map<Long, String> toBrokerNamesById(Iterable<BrokerEntity> brokers) {
+        Map<Long, String> brokerNames = new LinkedHashMap<>();
+        if (brokers == null) {
+            return brokerNames;
+        }
+        for (BrokerEntity broker : brokers) {
+            if (broker != null && broker.getId() != null && broker.getName() != null
+                    && !broker.getName().isBlank()) {
+                brokerNames.putIfAbsent(broker.getId(), broker.getName().trim());
+            }
+        }
+        return brokerNames;
+    }
+
+    default Map<Long, String> toAccountLabels(Collection<BrokerClientView> accounts) {
+        Map<Long, String> labels = new LinkedHashMap<>();
+        if (accounts == null) {
+            return labels;
+        }
+        for (BrokerClientView account : accounts) {
+            if (account == null) {
+                continue;
+            }
+            String displayName = new ClientDisplay(account.label(), account.brokerName()).displayName();
+            if (!displayName.isBlank()) {
+                labels.putIfAbsent(account.id(), displayName);
+            }
+        }
+        return labels;
+    }
 
     @Mapping(target = "brokerClientId", source = "entity.id")
     @Mapping(target = "brokerCode", source = "brokerCode")

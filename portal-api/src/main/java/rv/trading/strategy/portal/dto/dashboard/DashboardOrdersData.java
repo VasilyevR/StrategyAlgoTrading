@@ -10,6 +10,7 @@ public record DashboardOrdersData(
         PageResponse<OrderView> orders,
         AccountMode activeMode,
         BrokerCode selectedBroker,
-        Map<Long, ClientDisplay> accountLabels
+        Map<Long, ClientDisplay> accountLabels,
+        Map<Long, String> instrumentPairLabels
 ) {
 }

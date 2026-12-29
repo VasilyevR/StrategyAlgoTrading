@@ -10,11 +10,37 @@ import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class InstrumentPairMapperTest {
     private final InstrumentPairMapper mapper = Mappers.getMapper(InstrumentPairMapper.class);
+
+    @Test
+    void mapsEntityAndViewLabelsIgnoringMissingAndDuplicateReferences() {
+        InstrumentPairEntity first = pair(101L, "BTCUSDT");
+        InstrumentPairEntity duplicate = pair(101L, "OTHER");
+        InstrumentPairEntity missingId = pair(null, "MISSING");
+        InstrumentPairEntity blankSymbol = pair(102L, "  ");
+
+        Map<Long, String> entityLabels = mapper.toLabelsById(
+                Arrays.asList(first, null, duplicate, missingId, blankSymbol));
+
+        assertThat(entityLabels).containsExactly(Map.entry(101L, "BTCUSDT"));
+        assertThat(mapper.toLabelsById(List.<InstrumentPairEntity>of())).isEmpty();
+
+        InstrumentPairView firstView = pairView(201L, "ETHUSDT");
+        InstrumentPairView duplicateView = pairView(201L, "OTHER");
+        InstrumentPairView blankView = pairView(202L, "");
+        Map<Long, String> viewLabels = mapper.toLabelsById(Arrays.asList(firstView, null, duplicateView, blankView));
+
+        assertThat(viewLabels).containsExactly(Map.entry(201L, "ETHUSDT"));
+        assertThat(mapper.toLabelsById(List.<InstrumentPairView>of())).isEmpty();
+        assertThat(mapper.toLabelsById((List<InstrumentPairView>) null)).isEmpty();
+    }
 
     @Test
     void mapsInstrumentPairOrderLimitsToAndFromRequestAndView() {
@@ -83,5 +109,19 @@ class InstrumentPairMapperTest {
         assertThat(entity.getMaxLeverage()).isEqualTo(originalMaxLeverage);
         assertThat(entity.getMaxOrderQty()).isEqualByComparingTo(spec.maxOrderQty());
         assertThat(entity.getMinNotionalValue()).isEqualByComparingTo(spec.minNotionalValue());
+    }
+
+    private static InstrumentPairEntity pair(Long id, String symbol) {
+        InstrumentPairEntity entity = Instancio.create(InstrumentPairEntity.class);
+        entity.setId(id);
+        entity.setSymbol(symbol);
+        return entity;
+    }
+
+    private static InstrumentPairView pairView(long id, String symbol) {
+        return Instancio.of(InstrumentPairView.class)
+                .set(Select.field(InstrumentPairView.class, "id"), id)
+                .set(Select.field(InstrumentPairView.class, "symbol"), symbol)
+                .create();
     }
 }

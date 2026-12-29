@@ -9,9 +9,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import rv.trading.strategy.contracts.dto.internal.PageResponse;
-import rv.trading.strategy.contracts.dto.internal.OrderView;
 import rv.trading.strategy.contracts.dto.internal.SignalView;
-import rv.trading.strategy.contracts.dto.internal.PositionView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.PositionStatus;
 import rv.trading.strategy.portal.dto.dashboard.AccountMode;
@@ -24,9 +22,7 @@ import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.TradingEngineDashboardService;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.stream.Stream;
 
 @Validated
 @Controller
@@ -79,8 +75,7 @@ public class DashboardController {
         model.addAttribute("selectedBroker", dashboard.selectedBroker());
         model.addAttribute("pnlSummaries", dashboard.pnlSummaries());
         model.addAttribute("accountLabels", dashboard.accountLabels());
-        model.addAttribute("instrumentPairLabels", instrumentPairLabels(
-                dashboard.openPositions(), dashboard.closedPositions(), dashboard.orders().content()));
+        model.addAttribute("instrumentPairLabels", dashboard.instrumentPairLabels());
         return "dashboard";
     }
 
@@ -97,8 +92,7 @@ public class DashboardController {
         model.addAttribute("positions", data.positions());
         model.addAttribute("positionStatus", status);
         model.addAttribute("accountLabels", data.accountLabels());
-        model.addAttribute("instrumentPairLabels", dashboardService.instrumentPairLabels(
-                data.positions().stream().map(PositionView::instrumentPairId).toList()));
+        model.addAttribute("instrumentPairLabels", data.instrumentPairLabels());
         return "dashboard :: positionsTable";
     }
 
@@ -118,8 +112,7 @@ public class DashboardController {
         model.addAttribute("activeMode", data.activeMode());
         model.addAttribute("selectedBroker", data.selectedBroker());
         model.addAttribute("accountLabels", data.accountLabels());
-        model.addAttribute("instrumentPairLabels", dashboardService.instrumentPairLabels(
-                data.orders().content().stream().map(OrderView::instrumentPairId).toList()));
+        model.addAttribute("instrumentPairLabels", data.instrumentPairLabels());
         return "dashboard :: ordersTable";
     }
 
@@ -141,15 +134,4 @@ public class DashboardController {
         return dashboardService.signals(userId, botId, page, size);
     }
 
-    private Map<Long, String> instrumentPairLabels(List<PositionView> openPositions,
-                                                   List<PositionView> closedPositions,
-                                                   List<OrderView> orders) {
-        List<Long> pairIds = Stream.concat(
-                        Stream.concat(openPositions.stream(), closedPositions.stream())
-                                .map(PositionView::instrumentPairId),
-                        orders.stream().map(OrderView::instrumentPairId))
-                .distinct()
-                .toList();
-        return dashboardService.instrumentPairLabels(pairIds);
-    }
 }
