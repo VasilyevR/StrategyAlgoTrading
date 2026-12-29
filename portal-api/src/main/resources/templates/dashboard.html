@@ -188,11 +188,13 @@
         </thead>
         <tbody>
         <tr th:each="position : ${positions}">
-            <td class="small text-body-secondary portal-truncate-cell text-truncate"
-                th:with="account=${accountLabels != null ? accountLabels[position.brokerClientId] : null},accountText=${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + position.brokerClientId)}"
-                th:text="${accountText}"
-                th:title="${accountText}"></td>
-            <td th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[position.instrumentPairId] : null}"
+            <td class="small text-body-secondary">
+                <div class="portal-truncate-cell text-truncate"
+                     th:with="account=${accountLabels != null ? accountLabels[position.brokerClientId] : null},accountText=${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + position.brokerClientId)}"
+                     th:text="${accountText}"
+                     th:title="${accountText}"></div>
+            </td>
+            <td class="text-nowrap" th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[position.instrumentPairId] : null}"
                 th:text="${pair != null ? pair : ('#' + position.instrumentPairId)}"></td>
             <td><span th:replace="~{fragments/ui :: statusBadge(${position.side})}"></span></td>
             <td class="num-col" th:text="${@fmt.qty(position.quantity)}"></td>
@@ -225,11 +227,13 @@
             <tbody>
             <tr th:each="order : ${orders.content}">
                 <td class="text-body-secondary small" th:text="${@fmt.timestamp(order.createdAt)}"></td>
-                <td class="small text-body-secondary portal-truncate-cell text-truncate"
-                    th:with="account=${accountLabels != null ? accountLabels[order.brokerClientId] : null},accountText=${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + order.brokerClientId)}"
-                    th:text="${accountText}"
-                    th:title="${accountText}"></td>
-                <td th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[order.instrumentPairId] : null}"
+                <td class="small text-body-secondary">
+                    <div class="portal-truncate-cell text-truncate"
+                         th:with="account=${accountLabels != null ? accountLabels[order.brokerClientId] : null},accountText=${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + order.brokerClientId)}"
+                         th:text="${accountText}"
+                         th:title="${accountText}"></div>
+                </td>
+                <td class="text-nowrap" th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[order.instrumentPairId] : null}"
                     th:text="${pair != null ? pair : ('#' + order.instrumentPairId)}"></td>
                 <td><span th:replace="~{fragments/ui :: statusBadge(${order.side})}"></span></td>
                 <td th:text="${order.orderType}"></td>

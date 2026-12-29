@@ -121,8 +121,8 @@ class AlgotradingControllerWebTest {
                 .andExpect(content().string(containsString("/bots/42/parameters")))
                 .andExpect(content().string(containsString("id=\"backtestPanelContainer\"")))
                 .andExpect(content().string(containsString("hx-get=\"/bots/42/backtest\"")))
-                .andExpect(content().string(containsString("#1")))
-                .andExpect(content().string(containsString("#2")))
+                .andExpect(content().string(containsString(">#1</div>")))
+                .andExpect(content().string(containsString(">#2</div>")))
                 .andExpect(content().string(containsString("<td class=\"text-nowrap\">#3</td>")))
                 .andExpect(content().string(containsString("<span>#4</span>")))
                 .andExpect(content().string(not(containsString("data-kelly-risk"))));
@@ -174,8 +174,8 @@ class AlgotradingControllerWebTest {
                 .andExpect(content().string(containsString("Dual SMA Crossover")))
                 .andExpect(content().string(containsString("<td class=\"text-nowrap\">BTCUSDT</td>")))
                 .andExpect(content().string(containsString("<span>H1</span>")))
-                .andExpect(content().string(not(containsString("<td>#1</td>"))))
-                .andExpect(content().string(not(containsString("#2"))))
+                .andExpect(content().string(not(containsString(">#1</div>"))))
+                .andExpect(content().string(not(containsString(">#2</div>"))))
                 .andExpect(content().string(not(containsString("<td class=\"text-nowrap\">#3</td>"))))
                 .andExpect(content().string(not(containsString("<span>#4</span>"))))
                 .andExpect(content().string(not(containsString("<option value=\"3\">BTCUSDT</option>"))));

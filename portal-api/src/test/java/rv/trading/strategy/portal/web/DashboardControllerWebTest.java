@@ -129,7 +129,7 @@ class DashboardControllerWebTest {
                 .andExpect(content().string(containsString("Bybit")))
                 .andExpect(content().string(not(containsString("Interactive Brokers"))))
                 .andExpect(content().string(containsString("Bybit · Main")))
-                .andExpect(content().string(containsString("<td>BTCUSDT</td>")));
+                .andExpect(content().string(containsString("<td class=\"text-nowrap\">BTCUSDT</td>")));
     }
 
     @Test
@@ -179,7 +179,7 @@ class DashboardControllerWebTest {
         mockMvc.perform(get("/dashboard/orders").with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(view().name("dashboard :: ordersTable"))
-                .andExpect(content().string(containsString("<td>BTCUSDT</td>")))
+                .andExpect(content().string(containsString("<td class=\"text-nowrap\">BTCUSDT</td>")))
                 .andExpect(content().string(not(containsString("<td class=\"num-col\">3</td>"))));
     }
 
@@ -198,8 +198,8 @@ class DashboardControllerWebTest {
         mockMvc.perform(get("/dashboard/positions").param("status", "CLOSED").with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(view().name("dashboard :: positionsTable"))
-                .andExpect(content().string(containsString("<td>ETHUSDT</td>")))
-                .andExpect(content().string(containsString("<td>#999</td>")))
+                .andExpect(content().string(containsString("<td class=\"text-nowrap\">ETHUSDT</td>")))
+                .andExpect(content().string(containsString("<td class=\"text-nowrap\">#999</td>")))
                 .andExpect(content().string(not(containsString("<td class=\"num-col\">999</td>"))));
     }
 

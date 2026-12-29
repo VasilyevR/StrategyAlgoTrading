@@ -105,14 +105,18 @@
                     <th:block th:each="bot : ${bots}">
                         <tr>
                             <td class="num-col fw-semibold text-nowrap" th:text="${bot.id}"></td>
-                            <td class="portal-truncate-cell text-truncate"
-                                th:with="accountLabel=${accountLabels != null ? accountLabels[bot.brokerClientId] : null},accountText=${accountLabel != null ? accountLabel : ('#' + bot.brokerClientId)}"
-                                th:text="${accountText}"
-                                th:title="${accountText}"></td>
-                            <td class="portal-truncate-cell text-truncate"
-                                th:with="strategyLabel=${strategyLabels != null ? strategyLabels[bot.strategyId] : null},strategyText=${strategyLabel != null ? strategyLabel : ('#' + bot.strategyId)}"
-                                th:text="${strategyText}"
-                                th:title="${strategyText}"></td>
+                            <td>
+                                <div class="portal-truncate-cell text-truncate"
+                                     th:with="accountLabel=${accountLabels != null ? accountLabels[bot.brokerClientId] : null},accountText=${accountLabel != null ? accountLabel : ('#' + bot.brokerClientId)}"
+                                     th:text="${accountText}"
+                                     th:title="${accountText}"></div>
+                            </td>
+                            <td>
+                                <div class="portal-truncate-cell text-truncate"
+                                     th:with="strategyLabel=${strategyLabels != null ? strategyLabels[bot.strategyId] : null},strategyText=${strategyLabel != null ? strategyLabel : ('#' + bot.strategyId)}"
+                                     th:text="${strategyText}"
+                                     th:title="${strategyText}"></div>
+                            </td>
                             <td class="text-nowrap"
                                 th:with="pairLabel=${instrumentPairLabels != null ? instrumentPairLabels[bot.instrumentPairId] : null}"
                                 th:text="${pairLabel != null ? pairLabel : ('#' + bot.instrumentPairId)}"></td>
@@ -126,13 +130,14 @@
                             <td th:text="${bot.sizingMode}"></td>
                             <td class="num-col text-nowrap" th:text="${@fmt.qty(bot.orderVolume)}"></td>
                             <td class="num-col text-nowrap" th:text="${bot.leverage + 'x'}"></td>
-                            <td class="text-nowrap">
-                                <div class="d-flex flex-column gap-1">
+                            <td>
+                                <div class="d-flex flex-column gap-1 text-nowrap">
                                     <div><span th:replace="~{fragments/ui :: statusBadge(${bot.status})}"></span></div>
                                     <span class="text-body-secondary small" th:if="${bot.archivedAt}"
                                           th:text="${#temporals.format(bot.archivedAt, 'yyyy-MM-dd HH:mm')}"></span>
-                                    <span class="text-danger small" th:if="${bot.errorMessage}"
-                                          th:text="${bot.errorMessage}"></span>
+                                    <div class="portal-truncate-cell text-truncate text-danger small" th:if="${bot.errorMessage}"
+                                         th:title="${bot.errorMessage}"
+                                         th:text="${bot.errorMessage}"></div>
                                 </div>
                             </td>
                             <td class="text-nowrap">
