@@ -6,16 +6,21 @@ import org.springframework.transaction.annotation.Transactional;
 import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
-import rv.trading.strategy.portal.exception.ResourceNotFoundException;
-import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
-import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
-import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
+import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.mapper.BrokerClientMapper;
+import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
+import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
+import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -40,7 +45,20 @@ public class BrokerClientService {
 
     @Transactional(readOnly = true)
     public List<BrokerClientView> list(long userId) {
-        return brokerClientRepository.findByUserId(userId).stream().map(this::toView).toList();
+        List<BrokerClientEntity> clients = brokerClientRepository.findByUserId(userId);
+        if (clients.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> brokerIds = clients.stream()
+                .map(BrokerClientEntity::getBrokerId)
+                .collect(Collectors.toSet());
+        Map<Long, BrokerCode> brokerCodesById = new LinkedHashMap<>();
+        for (BrokerEntity broker : brokerRepository.findAllById(brokerIds)) {
+            brokerCodesById.put(broker.getId(), broker.getCode());
+        }
+        return clients.stream()
+                .map(client -> toView(client, brokerCodesById.get(client.getBrokerId())))
+                .toList();
     }
 
     public BrokerClientView create(long userId, BrokerClientRequest request) {
@@ -91,6 +109,10 @@ public class BrokerClientService {
 
     private BrokerClientView toView(BrokerClientEntity entity) {
         BrokerCode brokerCode = brokerRepository.getRequiredById(entity.getBrokerId()).getCode();
+        return toView(entity, brokerCode);
+    }
+
+    private BrokerClientView toView(BrokerClientEntity entity, BrokerCode brokerCode) {
         return mapper.toView(entity, brokerCode,
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiKey(), masterEncryptionKey)),
                 suffix(AesGcmCipher.decrypt(entity.getEncryptedApiSecret(), masterEncryptionKey)));

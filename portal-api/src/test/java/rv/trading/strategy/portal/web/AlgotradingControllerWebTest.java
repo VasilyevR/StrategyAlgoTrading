@@ -9,14 +9,18 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.instancio.Select;
 import rv.trading.strategy.contracts.dto.internal.BotKellyRiskView;
 import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
+import rv.trading.strategy.portal.dto.view.BrokerClientView;
+import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
@@ -99,7 +103,45 @@ class AlgotradingControllerWebTest {
                 .andExpect(content().string(containsString("/bots/42/parameters")))
                 .andExpect(content().string(containsString("id=\"backtestPanelContainer\"")))
                 .andExpect(content().string(containsString("hx-get=\"/bots/42/backtest\"")))
+                .andExpect(content().string(containsString("<td>#1</td>")))
+                .andExpect(content().string(containsString("<td>#3</td>")))
+                .andExpect(content().string(containsString("<span>#4</span>")))
                 .andExpect(content().string(not(containsString("data-kelly-risk"))));
+    }
+
+    @Test
+    void rendersHumanReadableAccountPairAndTimeframeLabelsInBotRows() throws Exception {
+        AlgotradingView bot = Instancio.of(AlgotradingView.class)
+                .set(Select.field(AlgotradingView.class, "id"), 42L)
+                .set(Select.field(AlgotradingView.class, "brokerClientId"), 1L)
+                .set(Select.field(AlgotradingView.class, "instrumentPairId"), 3L)
+                .set(Select.field(AlgotradingView.class, "timeframeId"), 4L)
+                .set(Select.field(AlgotradingView.class, "status"), AlgotradingStatus.STOPPED)
+                .create();
+        BrokerClientView account = Instancio.of(BrokerClientView.class)
+                .set(Select.field(BrokerClientView.class, "id"), 1L)
+                .set(Select.field(BrokerClientView.class, "brokerCode"), BrokerCode.BYBIT)
+                .set(Select.field(BrokerClientView.class, "label"), "Main account")
+                .create();
+        InstrumentPairView pair = Instancio.of(InstrumentPairView.class)
+                .set(Select.field(InstrumentPairView.class, "id"), 3L)
+                .set(Select.field(InstrumentPairView.class, "symbol"), "BTCUSDT")
+                .create();
+        TimeframeView timeframe = Instancio.of(TimeframeView.class)
+                .set(Select.field(TimeframeView.class, "id"), 4L)
+                .set(Select.field(TimeframeView.class, "code"), TimeframeCode.H1)
+                .create();
+        when(algotradingService.list(USER_ID, false)).thenReturn(List.of(bot));
+        when(botOrchestratorService.findEnabledBotIds(List.of(42L))).thenReturn(Set.of());
+        when(brokerClientService.list(USER_ID)).thenReturn(List.of(account));
+        when(instrumentPairService.list()).thenReturn(List.of(pair));
+        when(timeframeService.list()).thenReturn(List.of(timeframe));
+
+        mockMvc.perform(get("/bots").with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("BYBIT · Main account")))
+                .andExpect(content().string(containsString("<td>BTCUSDT</td>")))
+                .andExpect(content().string(containsString("<span>H1</span>")));
     }
 
     @Test

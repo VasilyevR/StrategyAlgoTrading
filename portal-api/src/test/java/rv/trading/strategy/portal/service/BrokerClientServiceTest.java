@@ -23,7 +23,9 @@ import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -81,6 +83,29 @@ class BrokerClientServiceTest {
         assertThat(AesGcmCipher.decrypt(stored.getEncryptedApiSecret(), MASTER_KEY)).isEqualTo(request.apiSecret());
         assertThat(view.apiKeySuffix()).isEqualTo("****1234");
         assertThat(view.apiSecretSuffix()).isEqualTo("****5678");
+    }
+
+    @Test
+    void listsClientsAfterLoadingBrokerCodesInOneBatch() {
+        BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
+        client.setId(CLIENT_ID);
+        client.setUserId(USER_ID);
+        client.setBrokerId(BROKER_ID);
+        client.setLabel("Primary");
+        client.setEncryptedApiKey(AesGcmCipher.encrypt("exchange-key-1234", MASTER_KEY));
+        client.setEncryptedApiSecret(AesGcmCipher.encrypt("exchange-secret-5678", MASTER_KEY));
+        BrokerEntity broker = new BrokerEntity();
+        broker.setId(BROKER_ID);
+        broker.setCode(BrokerCode.BYBIT);
+        when(brokerClientRepository.findByUserId(USER_ID)).thenReturn(List.of(client));
+        when(brokerRepository.findAllById(Set.of(BROKER_ID))).thenReturn(List.of(broker));
+
+        List<BrokerClientView> clients = service.list(USER_ID);
+
+        assertThat(clients).hasSize(1);
+        assertThat(clients.getFirst().brokerCode()).isEqualTo(BrokerCode.BYBIT);
+        assertThat(clients.getFirst().label()).isEqualTo("Primary");
+        verify(brokerRepository).findAllById(Set.of(BROKER_ID));
     }
 
     @Test

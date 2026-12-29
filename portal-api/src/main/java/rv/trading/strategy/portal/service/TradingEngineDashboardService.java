@@ -88,6 +88,22 @@ public class TradingEngineDashboardService {
                 context.accountLabels());
     }
 
+    public Map<Long, String> instrumentPairLabels(List<Long> instrumentPairIds) {
+        Set<Long> distinctIds = instrumentPairIds.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (distinctIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> labels = new LinkedHashMap<>();
+        for (InstrumentPairEntity pair : instrumentPairRepository.findAllById(distinctIds)) {
+            if (pair.getSymbol() != null && !pair.getSymbol().isBlank()) {
+                labels.put(pair.getId(), pair.getSymbol());
+            }
+        }
+        return labels;
+    }
+
     public PageResponse<SignalView> signals(long userId, long algotradingId, int page, int size) {
         List<Long> clientIds = clientIds(userId);
         ensureOwned(clientIds, algotradingId);

@@ -10,14 +10,19 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.PortalRole;
+import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorRuleView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorTemplateView;
+import rv.trading.strategy.portal.dto.view.AlgotradingView;
+import rv.trading.strategy.portal.dto.view.InstrumentPairView;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
@@ -28,6 +33,7 @@ import rv.trading.strategy.portal.service.BotOrchestratorService;
 import rv.trading.strategy.portal.service.BotOrchestratorTemplateService;
 import rv.trading.strategy.portal.service.IndicatorParameterService;
 import rv.trading.strategy.portal.service.IndicatorService;
+import rv.trading.strategy.portal.service.InstrumentPairService;
 import rv.trading.strategy.portal.service.TimeframeService;
 import rv.trading.strategy.portal.web.format.PortalFormatHelper;
 
@@ -75,6 +81,9 @@ class OrchestratorControllerWebTest {
     private TimeframeService timeframeService;
 
     @MockitoBean
+    private InstrumentPairService instrumentPairService;
+
+    @MockitoBean
     private IndicatorService indicatorService;
 
     @MockitoBean
@@ -82,7 +91,11 @@ class OrchestratorControllerWebTest {
 
     @Test
     void rendersOrchestratorPageWithConditionBuilderAndRulesContainer() throws Exception {
-        when(algotradingService.list(USER_ID, false)).thenReturn(List.of());
+        AlgotradingView bot = new AlgotradingView(
+                42L, 1L, 2L, 900L, 2L, DirectionMode.BOTH, SizingMode.FIXED_VOLUME,
+                BigDecimal.ONE, 1, AlgotradingStatus.STOPPED, null, Instant.now(), Instant.now(), null);
+        when(algotradingService.list(USER_ID, false)).thenReturn(List.of(bot));
+        when(instrumentPairService.list()).thenReturn(List.of(pair(900L, "BTCUSDT")));
         when(timeframeService.list()).thenReturn(List.of(
                 new TimeframeView(1L, TimeframeCode.M1, 60),
                 new TimeframeView(2L, TimeframeCode.M15, 900)
@@ -108,6 +121,8 @@ class OrchestratorControllerWebTest {
                 .andExpect(content().string(containsString("id=\"editRule-500\"")))
                 .andExpect(content().string(containsString("id=\"orchestratorTemplates\"")))
                 .andExpect(content().string(containsString("id=\"attachTemplateSelect\"")))
+                .andExpect(content().string(containsString("value=\"42\"")))
+                .andExpect(content().string(containsString("data-timeframe-id=\"2\">Bot #42 (BTCUSDT, M15)</option>")))
                 .andExpect(content().string(containsString("id=\"editTemplate-700\"")))
                 .andExpect(content().string(not(containsString("name=\"publicTemplate\""))))
                 .andExpect(content().string(containsString("conditions[0].leftParams[fastPeriod]")))
@@ -129,6 +144,7 @@ class OrchestratorControllerWebTest {
     @Test
     void rendersTemplateVisibilitySelectorForAdmin() throws Exception {
         when(algotradingService.list(USER_ID, false)).thenReturn(List.of());
+        when(instrumentPairService.list()).thenReturn(List.of());
         when(timeframeService.list()).thenReturn(List.of());
         when(indicatorService.list()).thenReturn(List.of());
         when(orchestratorService.listRules(USER_ID)).thenReturn(List.of());
@@ -324,6 +340,11 @@ class OrchestratorControllerWebTest {
                 List.of(cond),
                 Instant.now(), Instant.now()
         );
+    }
+
+    private static InstrumentPairView pair(long id, String symbol) {
+        return new InstrumentPairView(id, 1L, 1L, 2L, symbol, null, null, null,
+                BigDecimal.ONE, BigDecimal.ONE, null, null, null, null, true);
     }
 
     private static BotOrchestratorTemplateView sampleTemplateView() {

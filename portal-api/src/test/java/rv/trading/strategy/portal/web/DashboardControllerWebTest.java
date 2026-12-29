@@ -1,6 +1,7 @@
 package rv.trading.strategy.portal.web;
 
 import org.instancio.Instancio;
+import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -16,6 +17,9 @@ import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.PositionStatus;
+import rv.trading.strategy.contracts.enums.OrderSide;
+import rv.trading.strategy.contracts.enums.OrderStatus;
+import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.portal.dto.dashboard.AccountMode;
 import rv.trading.strategy.portal.dto.dashboard.BrokerOption;
 import rv.trading.strategy.portal.dto.dashboard.ClientDisplay;
@@ -104,6 +108,7 @@ class DashboardControllerWebTest {
                 Map.of(2L, new ClientDisplay("Main", "Bybit")));
 
         when(dashboardService.dashboard(USER_ID, null, 0, 20, null, null)).thenReturn(data);
+        when(dashboardService.instrumentPairLabels(List.of(3L))).thenReturn(Map.of(3L, "BTCUSDT"));
         when(algotradingService.list(USER_ID, true)).thenReturn(List.of());
 
         mockMvc.perform(get("/dashboard").with(user(principal())))
@@ -122,7 +127,8 @@ class DashboardControllerWebTest {
                 .andExpect(content().string(containsString("All brokers")))
                 .andExpect(content().string(containsString("Bybit")))
                 .andExpect(content().string(not(containsString("Interactive Brokers"))))
-                .andExpect(content().string(containsString("Bybit · Main")));
+                .andExpect(content().string(containsString("Bybit · Main")))
+                .andExpect(content().string(containsString("<td>BTCUSDT</td>")));
     }
 
     @Test
@@ -146,6 +152,33 @@ class DashboardControllerWebTest {
                 .andExpect(view().name("dashboard :: ordersTable"))
                 .andExpect(content().string(containsString("/dashboard/orders?page=0&amp;mode=DEMO&amp;broker=BITFINEX")))
                 .andExpect(content().string(containsString("/dashboard/orders?page=2&amp;mode=DEMO&amp;broker=BITFINEX")));
+    }
+
+    @Test
+    void rendersReadablePairNameInHtmxOrderHistoryFragment() throws Exception {
+        OrderView order = Instancio.of(OrderView.class)
+                .set(Select.field(OrderView.class, "id"), 7L)
+                .set(Select.field(OrderView.class, "brokerClientId"), 5L)
+                .set(Select.field(OrderView.class, "instrumentPairId"), 3L)
+                .set(Select.field(OrderView.class, "side"), OrderSide.BUY)
+                .set(Select.field(OrderView.class, "orderType"), OrderType.MARKET)
+                .set(Select.field(OrderView.class, "status"), OrderStatus.FILLED)
+                .set(Select.field(OrderView.class, "quantity"), BigDecimal.ONE)
+                .set(Select.field(OrderView.class, "createdAt"), Instant.parse("2026-12-15T10:00:00Z"))
+                .create();
+        DashboardOrdersData ordersData = new DashboardOrdersData(
+                new PageResponse<>(List.of(order), 0, 20, 1, 1),
+                AccountMode.REAL,
+                BrokerCode.BYBIT,
+                Map.of(5L, new ClientDisplay("Main", "Bybit")));
+        when(dashboardService.orders(USER_ID, 0, 20, null, null)).thenReturn(ordersData);
+        when(dashboardService.instrumentPairLabels(List.of(3L))).thenReturn(Map.of(3L, "BTCUSDT"));
+
+        mockMvc.perform(get("/dashboard/orders").with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(view().name("dashboard :: ordersTable"))
+                .andExpect(content().string(containsString("<td>BTCUSDT</td>")))
+                .andExpect(content().string(not(containsString("<td class=\"num-col\">3</td>"))));
     }
 
     @Test

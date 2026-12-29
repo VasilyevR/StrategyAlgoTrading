@@ -18,6 +18,10 @@ import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
+import rv.trading.strategy.portal.dto.view.BrokerClientView;
+import rv.trading.strategy.portal.dto.view.InstrumentPairView;
+import rv.trading.strategy.portal.dto.view.StrategyView;
+import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
 import rv.trading.strategy.portal.service.BotOrchestratorService;
@@ -27,6 +31,8 @@ import rv.trading.strategy.portal.service.StrategyService;
 import rv.trading.strategy.portal.service.TimeframeService;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Controller
 public class AlgotradingController {
@@ -156,6 +162,10 @@ public class AlgotradingController {
 
     private void populate(long userId, boolean showArchived, Model model) {
         List<AlgotradingView> bots = algotradingService.list(userId, showArchived);
+        List<BrokerClientView> accounts = brokerClientService.list(userId);
+        List<StrategyView> strategies = strategyService.list(userId);
+        List<InstrumentPairView> instrumentPairs = instrumentPairService.list();
+        List<TimeframeView> timeframes = timeframeService.list();
         List<Long> botIds = bots.stream().map(AlgotradingView::id).toList();
         List<Long> editableBotIds = bots.stream()
                 .filter(bot -> bot.status() != AlgotradingStatus.ARCHIVED)
@@ -166,13 +176,36 @@ public class AlgotradingController {
         model.addAttribute("bots", bots);
         model.addAttribute("orchestratedBotIds", botOrchestratorService.findEnabledBotIds(botIds));
         model.addAttribute("botsWithClosedPositions", algotradingService.findBotIdsWithClosedPositions(editableBotIds));
-        model.addAttribute("accounts", brokerClientService.list(userId));
-        model.addAttribute("strategies", strategyService.list(userId));
-        model.addAttribute("instrumentPairs", instrumentPairService.list().stream()
+        model.addAttribute("accounts", accounts);
+        model.addAttribute("strategies", strategies);
+        model.addAttribute("instrumentPairs", instrumentPairs.stream()
                 .filter(pair -> pair.active()).toList());
-        model.addAttribute("timeframes", timeframeService.list());
+        model.addAttribute("timeframes", timeframes);
+        model.addAttribute("accountLabels", accountLabels(accounts));
+        model.addAttribute("instrumentPairLabels", instrumentPairLabels(instrumentPairs));
+        model.addAttribute("timeframeLabels", timeframeLabels(timeframes));
         model.addAttribute("directionModes", DirectionMode.values());
         model.addAttribute("sizingModes", SizingMode.values());
         model.addAttribute("leverageOptions", leverageOptions);
+    }
+
+    private static Map<Long, String> accountLabels(List<BrokerClientView> accounts) {
+        return accounts.stream().collect(Collectors.toMap(
+                BrokerClientView::id,
+                account -> account.brokerCode() == null
+                        ? account.label()
+                        : account.brokerCode().name() + " · " + account.label()));
+    }
+
+    private static Map<Long, String> instrumentPairLabels(List<InstrumentPairView> instrumentPairs) {
+        return instrumentPairs.stream()
+                .filter(pair -> pair.symbol() != null && !pair.symbol().isBlank())
+                .collect(Collectors.toMap(InstrumentPairView::id, InstrumentPairView::symbol));
+    }
+
+    private static Map<Long, String> timeframeLabels(List<TimeframeView> timeframes) {
+        return timeframes.stream()
+                .filter(timeframe -> timeframe.code() != null)
+                .collect(Collectors.toMap(timeframe -> timeframe.id(), timeframe -> timeframe.code().name()));
     }
 }

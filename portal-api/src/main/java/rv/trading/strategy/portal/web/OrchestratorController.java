@@ -17,6 +17,8 @@ import rv.trading.strategy.portal.dto.request.BotOrchestratorTemplateRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.view.IndicatorParameterView;
 import rv.trading.strategy.portal.dto.view.IndicatorView;
+import rv.trading.strategy.portal.dto.view.InstrumentPairView;
+import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.security.PortalSecurityAuthorities;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -24,6 +26,7 @@ import rv.trading.strategy.portal.service.BotOrchestratorService;
 import rv.trading.strategy.portal.service.BotOrchestratorTemplateService;
 import rv.trading.strategy.portal.service.IndicatorParameterService;
 import rv.trading.strategy.portal.service.IndicatorService;
+import rv.trading.strategy.portal.service.InstrumentPairService;
 import rv.trading.strategy.portal.service.TimeframeService;
 
 import java.util.LinkedHashMap;
@@ -41,6 +44,8 @@ public class OrchestratorController {
 
     private final TimeframeService timeframeService;
 
+    private final InstrumentPairService instrumentPairService;
+
     private final IndicatorService indicatorService;
 
     private final IndicatorParameterService indicatorParameterService;
@@ -49,12 +54,14 @@ public class OrchestratorController {
                                   BotOrchestratorTemplateService templateService,
                                   AlgotradingService algotradingService,
                                   TimeframeService timeframeService,
+                                  InstrumentPairService instrumentPairService,
                                   IndicatorService indicatorService,
                                   IndicatorParameterService indicatorParameterService) {
         this.orchestratorService = orchestratorService;
         this.templateService = templateService;
         this.algotradingService = algotradingService;
         this.timeframeService = timeframeService;
+        this.instrumentPairService = instrumentPairService;
         this.indicatorService = indicatorService;
         this.indicatorParameterService = indicatorParameterService;
     }
@@ -155,13 +162,16 @@ public class OrchestratorController {
         boolean isAdmin = isAdmin(principal);
         List<AlgotradingView> bots = algotradingService.list(userId, false);
         model.addAttribute("bots", bots);
-        populateRuleBuilderModel(model);
+        List<TimeframeView> timeframes = populateRuleBuilderModel(model);
+        List<InstrumentPairView> instrumentPairs = instrumentPairService.list();
+        model.addAttribute("botLabels", botLabels(bots, instrumentPairs, timeframes));
         model.addAttribute("rules", orchestratorService.listRules(userId));
         model.addAttribute("templates", templateService.listTemplates(userId, isAdmin));
     }
 
-    private void populateRuleBuilderModel(Model model) {
+    private List<TimeframeView> populateRuleBuilderModel(Model model) {
         List<IndicatorView> indicators = indicatorService.list();
+        List<TimeframeView> timeframes = timeframeService.list();
         Map<Long, List<String>> metricsByIndicatorId = new LinkedHashMap<>();
         Map<Long, List<IndicatorParameterView>> paramsByIndicatorId = new LinkedHashMap<>();
         for (IndicatorView indicator : indicators) {
@@ -169,12 +179,37 @@ public class OrchestratorController {
             paramsByIndicatorId.put(indicator.id(), indicatorParameterService.listForIndicator(indicator.id()));
         }
 
-        model.addAttribute("timeframes", timeframeService.list());
+        model.addAttribute("timeframes", timeframes);
         model.addAttribute("indicators", indicators);
         model.addAttribute("metricsByIndicatorId", metricsByIndicatorId);
         model.addAttribute("paramsByIndicatorId", paramsByIndicatorId);
         model.addAttribute("operators", ComparisonOperator.values());
         model.addAttribute("operandTypes", OrchestratorRightOperandType.values());
+        return timeframes;
+    }
+
+    private static Map<Long, String> botLabels(List<AlgotradingView> bots,
+                                               List<InstrumentPairView> instrumentPairs,
+                                               List<TimeframeView> timeframes) {
+        Map<Long, String> pairSymbolsById = new LinkedHashMap<>();
+        for (InstrumentPairView pair : instrumentPairs) {
+            if (pair.symbol() != null && !pair.symbol().isBlank()) {
+                pairSymbolsById.put(pair.id(), pair.symbol());
+            }
+        }
+        Map<Long, String> timeframeCodesById = new LinkedHashMap<>();
+        for (TimeframeView timeframe : timeframes) {
+            if (timeframe.code() != null) {
+                timeframeCodesById.put(timeframe.id(), timeframe.code().name());
+            }
+        }
+        Map<Long, String> labels = new LinkedHashMap<>();
+        for (AlgotradingView bot : bots) {
+            String pair = pairSymbolsById.getOrDefault(bot.instrumentPairId(), "#" + bot.instrumentPairId());
+            String timeframe = timeframeCodesById.getOrDefault(bot.timeframeId(), "#" + bot.timeframeId());
+            labels.put(bot.id(), "Bot #" + bot.id() + " (" + pair + ", " + timeframe + ")");
+        }
+        return labels;
     }
 
     private boolean isAdmin(PortalUserPrincipal principal) {

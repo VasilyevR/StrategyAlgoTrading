@@ -32,11 +32,13 @@ import rv.trading.strategy.portal.persistence.repository.InstrumentRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -288,6 +290,20 @@ class TradingEngineDashboardServiceTest {
         assertThat(result.signals().size()).isEqualTo(SIZE);
         assertThat(result.selectedBotId()).isEqualTo(ALGOTRADING_ID);
         assertThat(result.engineOffline()).isTrue();
+    }
+
+    @Test
+    void resolvesPairLabelsForManyIdsWithOneBatchLookupAndSkipsMissingPairs() {
+        InstrumentPairEntity pair = pair(BTC_USDT_PAIR_ID, USDT_INSTRUMENT_ID);
+        pair.setSymbol("BTCUSDT");
+        when(instrumentPairRepository.findAllById(Set.of(BTC_USDT_PAIR_ID, 999L)))
+                .thenReturn(List.of(pair));
+
+        Map<Long, String> labels = service.instrumentPairLabels(List.of(BTC_USDT_PAIR_ID, BTC_USDT_PAIR_ID, 999L));
+
+        assertThat(labels).containsEntry(BTC_USDT_PAIR_ID, "BTCUSDT");
+        assertThat(labels).doesNotContainKey(999L);
+        verify(instrumentPairRepository).findAllById(Set.of(BTC_USDT_PAIR_ID, 999L));
     }
 
     @Test
