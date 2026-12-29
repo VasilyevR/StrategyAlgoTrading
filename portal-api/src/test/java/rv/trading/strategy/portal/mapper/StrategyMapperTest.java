@@ -1,6 +1,7 @@
 package rv.trading.strategy.portal.mapper;
 
 import org.instancio.Instancio;
+import org.instancio.Select;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 import rv.trading.strategy.contracts.dto.internal.StrategyIndicatorConfig;
@@ -14,6 +15,7 @@ import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Arrays;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -74,5 +76,39 @@ class StrategyMapperTest {
 
         StrategyIndicatorConfig config = mapper.toIndicatorConfig(indicatorEntity, indicator);
         assertThat(config.indicatorCode()).isEqualTo(indicator.getCode());
+    }
+
+    @Test
+    void mapsStrategyLabelsByIdSkippingNullBlankAndDuplicates() {
+        assertThat(mapper.toLabelsById(null)).isEmpty();
+        assertThat(mapper.toLabelsById(List.of())).isEmpty();
+
+        StrategyView first = Instancio.of(StrategyView.class)
+                .set(Select.field(StrategyView.class, "id"), 1L)
+                .set(Select.field(StrategyView.class, "name"), "Dual SMA Crossover")
+                .create();
+        StrategyView duplicate = Instancio.of(StrategyView.class)
+                .set(Select.field(StrategyView.class, "id"), 1L)
+                .set(Select.field(StrategyView.class, "name"), "Duplicate Name")
+                .create();
+        StrategyView blank = Instancio.of(StrategyView.class)
+                .set(Select.field(StrategyView.class, "id"), 2L)
+                .set(Select.field(StrategyView.class, "name"), "   ")
+                .create();
+        StrategyView nullName = Instancio.of(StrategyView.class)
+                .set(Select.field(StrategyView.class, "id"), 3L)
+                .set(Select.field(StrategyView.class, "name"), null)
+                .create();
+        StrategyView second = Instancio.of(StrategyView.class)
+                .set(Select.field(StrategyView.class, "id"), 4L)
+                .set(Select.field(StrategyView.class, "name"), "Momentum")
+                .create();
+
+        Map<Long, String> labels = mapper.toLabelsById(Arrays.asList(null, first, duplicate, blank, nullName, second));
+
+        assertThat(labels)
+                .containsEntry(1L, "Dual SMA Crossover")
+                .containsEntry(4L, "Momentum")
+                .hasSize(2);
     }
 }

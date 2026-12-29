@@ -21,9 +21,11 @@ import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
 import rv.trading.strategy.portal.dto.view.InstrumentPairView;
+import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.mapper.BrokerClientMapper;
 import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
+import rv.trading.strategy.portal.mapper.StrategyMapper;
 import rv.trading.strategy.portal.mapper.TimeframeMapper;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.security.SecurityConfiguration;
@@ -89,6 +91,9 @@ class AlgotradingControllerWebTest {
     private BrokerClientMapper brokerClientMapper;
 
     @MockitoBean
+    private StrategyMapper strategyMapper;
+
+    @MockitoBean
     private InstrumentPairMapper instrumentPairMapper;
 
     @MockitoBean
@@ -116,8 +121,9 @@ class AlgotradingControllerWebTest {
                 .andExpect(content().string(containsString("/bots/42/parameters")))
                 .andExpect(content().string(containsString("id=\"backtestPanelContainer\"")))
                 .andExpect(content().string(containsString("hx-get=\"/bots/42/backtest\"")))
-                .andExpect(content().string(containsString("<td>#1</td>")))
-                .andExpect(content().string(containsString("<td>#3</td>")))
+                .andExpect(content().string(containsString("#1")))
+                .andExpect(content().string(containsString("#2")))
+                .andExpect(content().string(containsString("<td class=\"text-nowrap\">#3</td>")))
                 .andExpect(content().string(containsString("<span>#4</span>")))
                 .andExpect(content().string(not(containsString("data-kelly-risk"))));
     }
@@ -127,6 +133,7 @@ class AlgotradingControllerWebTest {
         AlgotradingView bot = Instancio.of(AlgotradingView.class)
                 .set(Select.field(AlgotradingView.class, "id"), 42L)
                 .set(Select.field(AlgotradingView.class, "brokerClientId"), 1L)
+                .set(Select.field(AlgotradingView.class, "strategyId"), 2L)
                 .set(Select.field(AlgotradingView.class, "instrumentPairId"), 3L)
                 .set(Select.field(AlgotradingView.class, "timeframeId"), 4L)
                 .set(Select.field(AlgotradingView.class, "status"), AlgotradingStatus.STOPPED)
@@ -136,6 +143,10 @@ class AlgotradingControllerWebTest {
                 .set(Select.field(BrokerClientView.class, "brokerCode"), BrokerCode.BYBIT)
                 .set(Select.field(BrokerClientView.class, "brokerName"), "Bybit")
                 .set(Select.field(BrokerClientView.class, "label"), "Main account")
+                .create();
+        StrategyView strategy = Instancio.of(StrategyView.class)
+                .set(Select.field(StrategyView.class, "id"), 2L)
+                .set(Select.field(StrategyView.class, "name"), "Dual SMA Crossover")
                 .create();
         InstrumentPairView pair = Instancio.of(InstrumentPairView.class)
                 .set(Select.field(InstrumentPairView.class, "id"), 3L)
@@ -149,19 +160,23 @@ class AlgotradingControllerWebTest {
         when(algotradingService.list(USER_ID, false)).thenReturn(List.of(bot));
         when(botOrchestratorService.findEnabledBotIds(List.of(42L))).thenReturn(Set.of());
         when(brokerClientService.list(USER_ID)).thenReturn(List.of(account));
+        when(strategyService.list(USER_ID)).thenReturn(List.of(strategy));
         when(instrumentPairService.list()).thenReturn(List.of(pair));
         when(timeframeService.list()).thenReturn(List.of(timeframe));
         when(brokerClientMapper.toAccountLabels(List.of(account))).thenReturn(Map.of(1L, "Bybit · Main account"));
+        when(strategyMapper.toLabelsById(List.of(strategy))).thenReturn(Map.of(2L, "Dual SMA Crossover"));
         when(instrumentPairMapper.toLabelsById(List.of(pair))).thenReturn(Map.of(3L, "BTCUSDT"));
         when(timeframeMapper.toLabelsById(List.of(timeframe))).thenReturn(Map.of(4L, "H1"));
 
         mockMvc.perform(get("/bots").with(user(principal())))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Bybit · Main account")))
-                .andExpect(content().string(containsString("<td>BTCUSDT</td>")))
+                .andExpect(content().string(containsString("Dual SMA Crossover")))
+                .andExpect(content().string(containsString("<td class=\"text-nowrap\">BTCUSDT</td>")))
                 .andExpect(content().string(containsString("<span>H1</span>")))
                 .andExpect(content().string(not(containsString("<td>#1</td>"))))
-                .andExpect(content().string(not(containsString("<td>#3</td>"))))
+                .andExpect(content().string(not(containsString("#2"))))
+                .andExpect(content().string(not(containsString("<td class=\"text-nowrap\">#3</td>"))))
                 .andExpect(content().string(not(containsString("<span>#4</span>"))))
                 .andExpect(content().string(not(containsString("<option value=\"3\">BTCUSDT</option>"))));
     }

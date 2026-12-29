@@ -13,52 +13,52 @@
         <div class="card-body">
             <form class="row g-3 align-items-end" th:action="@{/bots}" method="post" hx-target="#botRows"
                   th:hx-post="@{/bots(showArchived=${showArchived})}" hx-swap="outerHTML">
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-12 col-sm-6 col-lg-3">
                     <label class="form-label small fw-semibold" for="botBrokerClient">Broker account</label>
                     <select id="botBrokerClient" class="form-select" name="brokerClientId" required>
                         <option th:each="account : ${accounts}" th:value="${account.id}"
                                 th:text="${account.label}"></option>
                     </select>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-12 col-sm-6 col-lg-3">
                     <label class="form-label small fw-semibold" for="botStrategy">Strategy</label>
                     <select id="botStrategy" class="form-select" name="strategyId" required>
                         <option th:each="strategy : ${strategies}" th:value="${strategy.id}"
                                 th:text="${strategy.name}"></option>
                     </select>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-12 col-sm-6 col-lg-3">
                     <label class="form-label small fw-semibold" for="botPair">Instrument pair</label>
                     <select id="botPair" class="form-select" name="instrumentPairId" required>
                         <option th:each="pair : ${instrumentPairs}" th:value="${pair.id}"
                                 th:text="${pair.symbol}"></option>
                     </select>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-12 col-sm-6 col-lg-3">
                     <label class="form-label small fw-semibold" for="botTimeframe">Timeframe</label>
                     <select id="botTimeframe" class="form-select" name="timeframeId" required>
                         <option th:each="timeframe : ${timeframes}" th:value="${timeframe.id}"
                                 th:text="${timeframe.code}"></option>
                     </select>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-12 col-sm-6 col-lg-3">
                     <label class="form-label small fw-semibold" for="botDirection">Direction</label>
                     <select id="botDirection" class="form-select" name="directionMode">
                         <option th:each="mode : ${directionModes}" th:value="${mode}" th:text="${mode}"></option>
                     </select>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-12 col-sm-6 col-lg-3">
                     <label class="form-label small fw-semibold" for="botSizing">Sizing</label>
                     <select id="botSizing" class="form-select" name="sizingMode" data-sizing-mode-select>
                         <option th:each="mode : ${sizingModes}" th:value="${mode}" th:text="${mode}"></option>
                     </select>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-12 col-sm-6 col-lg-3">
                     <label class="form-label small fw-semibold" data-order-volume-label for="botOrderVolume">Order volume</label>
                     <input id="botOrderVolume" class="form-control num-col" name="orderVolume" type="text"
                            inputmode="decimal" placeholder="0.01" data-order-volume-input required>
                 </div>
-                <div class="col-sm-6 col-lg-2">
+                <div class="col-12 col-sm-6 col-lg-2">
                     <label class="form-label small fw-semibold" for="botLeverage">Leverage</label>
                     <select id="botLeverage" class="form-select num-col" name="leverage">
                         <option th:each="lev : ${leverageOptions}" th:value="${lev}" th:text="${lev + 'x'}"
@@ -66,7 +66,7 @@
                     </select>
                 </div>
                 <div class="col-12 col-lg-1 d-grid">
-                    <button class="btn btn-primary" type="submit">Create</button>
+                    <button class="btn btn-primary w-100" type="submit">Create</button>
                 </div>
             </form>
         </div>
@@ -104,13 +104,19 @@
                     <tbody id="botRows" th:fragment="botRows">
                     <th:block th:each="bot : ${bots}">
                         <tr>
-                            <td class="num-col fw-semibold" th:text="${bot.id}"></td>
-                            <td th:with="accountLabel=${accountLabels != null ? accountLabels[bot.brokerClientId] : null}"
-                                th:text="${accountLabel != null ? accountLabel : ('#' + bot.brokerClientId)}"></td>
-                            <td class="num-col" th:text="${bot.strategyId}"></td>
-                            <td th:with="pairLabel=${instrumentPairLabels != null ? instrumentPairLabels[bot.instrumentPairId] : null}"
+                            <td class="num-col fw-semibold text-nowrap" th:text="${bot.id}"></td>
+                            <td class="portal-truncate-cell text-truncate"
+                                th:with="accountLabel=${accountLabels != null ? accountLabels[bot.brokerClientId] : null},accountText=${accountLabel != null ? accountLabel : ('#' + bot.brokerClientId)}"
+                                th:text="${accountText}"
+                                th:title="${accountText}"></td>
+                            <td class="portal-truncate-cell text-truncate"
+                                th:with="strategyLabel=${strategyLabels != null ? strategyLabels[bot.strategyId] : null},strategyText=${strategyLabel != null ? strategyLabel : ('#' + bot.strategyId)}"
+                                th:text="${strategyText}"
+                                th:title="${strategyText}"></td>
+                            <td class="text-nowrap"
+                                th:with="pairLabel=${instrumentPairLabels != null ? instrumentPairLabels[bot.instrumentPairId] : null}"
                                 th:text="${pairLabel != null ? pairLabel : ('#' + bot.instrumentPairId)}"></td>
-                            <td>
+                            <td class="text-nowrap">
                                 <span th:with="timeframeLabel=${timeframeLabels != null ? timeframeLabels[bot.timeframeId] : null}"
                                       th:text="${timeframeLabel != null ? timeframeLabel : ('#' + bot.timeframeId)}"></span>
                                 <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1"
@@ -118,9 +124,9 @@
                             </td>
                             <td th:text="${bot.directionMode}"></td>
                             <td th:text="${bot.sizingMode}"></td>
-                            <td class="num-col" th:text="${@fmt.qty(bot.orderVolume)}"></td>
-                            <td class="num-col" th:text="${bot.leverage + 'x'}"></td>
-                            <td>
+                            <td class="num-col text-nowrap" th:text="${@fmt.qty(bot.orderVolume)}"></td>
+                            <td class="num-col text-nowrap" th:text="${bot.leverage + 'x'}"></td>
+                            <td class="text-nowrap">
                                 <div class="d-flex flex-column gap-1">
                                     <div><span th:replace="~{fragments/ui :: statusBadge(${bot.status})}"></span></div>
                                     <span class="text-body-secondary small" th:if="${bot.archivedAt}"
@@ -129,35 +135,53 @@
                                           th:text="${bot.errorMessage}"></span>
                                 </div>
                             </td>
-                            <td>
-                                <div th:if="${bot.status != archivedStatus}" class="btn-group btn-group-sm" role="group">
-                                    <button class="btn btn-outline-secondary" type="button"
+                            <td class="text-nowrap">
+                                <div th:if="${bot.status != archivedStatus}" class="d-flex align-items-center gap-1" role="group">
+                                    <button class="btn btn-sm btn-outline-success"
+                                            th:hx-post="@{/bots/{id}/start(id=${bot.id}, showArchived=${showArchived})}"
+                                            hx-target="#botRows" hx-swap="outerHTML">Start
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary"
+                                            th:hx-post="@{/bots/{id}/stop(id=${bot.id}, showArchived=${showArchived})}"
+                                            hx-target="#botRows" hx-swap="outerHTML">Stop
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button"
                                             data-bs-toggle="collapse"
                                             th:data-bs-target="${'#editBot-' + bot.id}"
                                             aria-expanded="false">Edit
                                     </button>
-                                    <button class="btn btn-outline-secondary" type="button"
-                                            th:hx-get="@{/bots/{id}/backtest(id=${bot.id})}"
-                                            hx-target="#backtestPanelContainer"
-                                            hx-swap="innerHTML">
-                                        <i class="bi bi-graph-up me-1"></i>Backtest
-                                    </button>
-                                    <button class="btn btn-outline-success"
-                                            th:hx-post="@{/bots/{id}/start(id=${bot.id}, showArchived=${showArchived})}"
-                                            hx-target="#botRows" hx-swap="outerHTML">Start
-                                    </button>
-                                    <button class="btn btn-outline-secondary"
-                                            th:hx-post="@{/bots/{id}/stop(id=${bot.id}, showArchived=${showArchived})}"
-                                            hx-target="#botRows" hx-swap="outerHTML">Stop
-                                    </button>
-                                    <button class="btn btn-outline-primary"
-                                            th:hx-post="@{/bots/{id}/reload-params(id=${bot.id}, showArchived=${showArchived})}"
-                                            hx-target="#botRows" hx-swap="outerHTML">Reload params
-                                    </button>
-                                    <button class="btn btn-outline-danger"
-                                            th:hx-post="@{/bots/{id}/delete(id=${bot.id}, showArchived=${showArchived})}"
-                                            hx-target="#botRows" hx-swap="outerHTML">Archive / Delete
-                                    </button>
+                                    <div class="dropdown">
+                                        <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
+                                                data-bs-toggle="dropdown"
+                                                data-bs-popper-config='{"strategy":"fixed"}'
+                                                aria-expanded="false">More
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end">
+                                            <li>
+                                                <button class="dropdown-item" type="button"
+                                                        th:hx-get="@{/bots/{id}/backtest(id=${bot.id})}"
+                                                        hx-target="#backtestPanelContainer"
+                                                        hx-swap="innerHTML">
+                                                    <i class="bi bi-graph-up me-2"></i>Backtest
+                                                </button>
+                                            </li>
+                                            <li>
+                                                <button class="dropdown-item" type="button"
+                                                        th:hx-post="@{/bots/{id}/reload-params(id=${bot.id}, showArchived=${showArchived})}"
+                                                        hx-target="#botRows" hx-swap="outerHTML">
+                                                    <i class="bi bi-arrow-clockwise me-2"></i>Reload params
+                                                </button>
+                                            </li>
+                                            <li><hr class="dropdown-divider"></li>
+                                            <li>
+                                                <button class="dropdown-item text-danger" type="button"
+                                                        th:hx-post="@{/bots/{id}/delete(id=${bot.id}, showArchived=${showArchived})}"
+                                                        hx-target="#botRows" hx-swap="outerHTML">
+                                                    <i class="bi bi-archive me-2"></i>Archive / Delete
+                                                </button>
+                                            </li>
+                                        </ul>
+                                    </div>
                                 </div>
                                 <span class="text-body-secondary small" th:if="${bot.status == archivedStatus}">Read-only</span>
                             </td>

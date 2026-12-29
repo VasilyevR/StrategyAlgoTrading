@@ -24,6 +24,7 @@ import rv.trading.strategy.portal.dto.view.StrategyView;
 import rv.trading.strategy.portal.dto.view.TimeframeView;
 import rv.trading.strategy.portal.mapper.BrokerClientMapper;
 import rv.trading.strategy.portal.mapper.InstrumentPairMapper;
+import rv.trading.strategy.portal.mapper.StrategyMapper;
 import rv.trading.strategy.portal.mapper.TimeframeMapper;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.AlgotradingService;
@@ -51,6 +52,8 @@ public class AlgotradingController {
 
     private final BrokerClientMapper brokerClientMapper;
 
+    private final StrategyMapper strategyMapper;
+
     private final InstrumentPairMapper instrumentPairMapper;
 
     private final TimeframeMapper timeframeMapper;
@@ -64,6 +67,7 @@ public class AlgotradingController {
                                  TimeframeService timeframeService,
                                  BotOrchestratorService botOrchestratorService,
                                  BrokerClientMapper brokerClientMapper,
+                                 StrategyMapper strategyMapper,
                                  InstrumentPairMapper instrumentPairMapper,
                                  TimeframeMapper timeframeMapper,
                                  @Value("${portal.trading.leverage-options:1,2,3,5,10}") List<Integer> leverageOptions) {
@@ -74,6 +78,7 @@ public class AlgotradingController {
         this.timeframeService = timeframeService;
         this.botOrchestratorService = botOrchestratorService;
         this.brokerClientMapper = brokerClientMapper;
+        this.strategyMapper = strategyMapper;
         this.instrumentPairMapper = instrumentPairMapper;
         this.timeframeMapper = timeframeMapper;
         this.leverageOptions = leverageOptions;
@@ -195,6 +200,7 @@ public class AlgotradingController {
                 .filter(pair -> pair.active()).toList());
         model.addAttribute("timeframes", timeframes);
         model.addAttribute("accountLabels", brokerClientMapper.toAccountLabels(accounts));
+        model.addAttribute("strategyLabels", strategyMapper.toLabelsById(strategies));
         model.addAttribute("instrumentPairLabels", instrumentPairMapper.toLabelsById(instrumentPairs));
         model.addAttribute("timeframeLabels", timeframeMapper.toLabelsById(timeframes));
         model.addAttribute("directionModes", DirectionMode.values());

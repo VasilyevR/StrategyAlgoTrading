@@ -18,6 +18,8 @@ import rv.trading.strategy.portal.persistence.entity.StrategyIndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyShareEntity;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +38,19 @@ public interface StrategyMapper {
     @Mapping(target = "indicators", source = "indicators")
     StrategyView toView(StrategyEntity entity, boolean editable, boolean copyAllowed,
                         List<StrategyView.IndicatorView> indicators);
+
+    default Map<Long, String> toLabelsById(Collection<StrategyView> strategies) {
+        Map<Long, String> labels = new LinkedHashMap<>();
+        if (strategies == null) {
+            return labels;
+        }
+        for (StrategyView strategy : strategies) {
+            if (strategy != null && strategy.name() != null && !strategy.name().isBlank()) {
+                labels.putIfAbsent(strategy.id(), strategy.name());
+            }
+        }
+        return labels;
+    }
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "userId", ignore = true)

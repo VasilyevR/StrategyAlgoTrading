@@ -26,6 +26,12 @@
             border-bottom-color: var(--portal-nav-border) !important;
         }
 
+        .portal-container {
+            width: 100%;
+            max-width: 1760px;
+            margin-inline: auto;
+        }
+
         .portal-navbar .nav-link {
             color: #cbd5e1;
             border-radius: 0.375rem;
@@ -74,6 +80,16 @@
 
         .portal-table td {
             white-space: nowrap;
+        }
+
+        .portal-truncate-cell {
+            max-width: 160px;
+        }
+
+        @media (min-width: 992px) {
+            .portal-truncate-cell {
+                max-width: 240px;
+            }
         }
 
         .num-col {

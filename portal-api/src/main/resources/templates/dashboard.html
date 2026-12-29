@@ -188,9 +188,10 @@
         </thead>
         <tbody>
         <tr th:each="position : ${positions}">
-            <td class="small text-body-secondary"
-                th:with="account=${accountLabels != null ? accountLabels[position.brokerClientId] : null}"
-                th:text="${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + position.brokerClientId)}"></td>
+            <td class="small text-body-secondary portal-truncate-cell text-truncate"
+                th:with="account=${accountLabels != null ? accountLabels[position.brokerClientId] : null},accountText=${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + position.brokerClientId)}"
+                th:text="${accountText}"
+                th:title="${accountText}"></td>
             <td th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[position.instrumentPairId] : null}"
                 th:text="${pair != null ? pair : ('#' + position.instrumentPairId)}"></td>
             <td><span th:replace="~{fragments/ui :: statusBadge(${position.side})}"></span></td>
@@ -224,9 +225,10 @@
             <tbody>
             <tr th:each="order : ${orders.content}">
                 <td class="text-body-secondary small" th:text="${@fmt.timestamp(order.createdAt)}"></td>
-                <td class="small text-body-secondary"
-                    th:with="account=${accountLabels != null ? accountLabels[order.brokerClientId] : null}"
-                    th:text="${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + order.brokerClientId)}"></td>
+                <td class="small text-body-secondary portal-truncate-cell text-truncate"
+                    th:with="account=${accountLabels != null ? accountLabels[order.brokerClientId] : null},accountText=${account != null and !#strings.isEmpty(account.displayName()) ? account.displayName() : ('#' + order.brokerClientId)}"
+                    th:text="${accountText}"
+                    th:title="${accountText}"></td>
                 <td th:with="pair=${instrumentPairLabels != null ? instrumentPairLabels[order.instrumentPairId] : null}"
                     th:text="${pair != null ? pair : ('#' + order.instrumentPairId)}"></td>
                 <td><span th:replace="~{fragments/ui :: statusBadge(${order.side})}"></span></td>
@@ -240,7 +242,7 @@
             </tbody>
         </table>
     </div>
-    <div class="d-flex align-items-center justify-content-end gap-2 px-3 py-2 border-top bg-light-subtle small text-body-secondary">
+    <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 px-3 py-2 border-top bg-light-subtle small text-body-secondary">
         <button class="btn btn-sm btn-outline-secondary" th:if="${page > 0}"
                 th:hx-get="@{/dashboard/orders(page=${page - 1}, mode=${activeMode?.name()}, broker=${selectedBroker?.name()})}"
                 hx-target="#ordersTable">Previous

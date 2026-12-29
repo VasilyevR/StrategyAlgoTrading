@@ -76,7 +76,7 @@
                         <span class="fw-semibold">Ladder:</span>
                         <span th:text="${#strings.listJoin(rule.timeframes, ' → ')}"></span>
                     </div>
-                    <div class="small font-monospace">
+                    <div class="small font-monospace text-break">
                         <th:block th:each="cond, stat : ${rule.conditions}">
                             <th:block th:if="${stat.first or cond.conditionGroup != rule.conditions[stat.index - 1].conditionGroup}">
                                 <span th:if="${!stat.first}" class="text-warning fw-bold"> ) OR ( </span>
@@ -91,16 +91,16 @@
                         </th:block>
                     </div>
                 </div>
-                <div class="btn-group btn-group-sm" role="group">
-                    <button class="btn btn-outline-primary" type="button"
+                <div class="d-flex flex-wrap gap-1" role="group">
+                    <button class="btn btn-sm btn-outline-primary" type="button"
                             data-bs-toggle="collapse"
                             th:data-bs-target="${'#editRule-' + rule.id}"
                             aria-expanded="false">Edit</button>
-                    <button class="btn btn-outline-secondary"
+                    <button class="btn btn-sm btn-outline-secondary"
                             th:hx-post="@{/orchestrator/{id}/toggle(id=${rule.id})}"
                             hx-target="#orchestratorRules" hx-swap="outerHTML"
                             th:text="${rule.enabled} ? 'Disable' : 'Enable'"></button>
-                    <button class="btn btn-outline-danger"
+                    <button class="btn btn-sm btn-outline-danger"
                             th:hx-post="@{/orchestrator/{id}/delete(id=${rule.id})}"
                             hx-target="#orchestratorRules" hx-swap="outerHTML">Delete</button>
                 </div>
@@ -268,7 +268,7 @@
                         <div class="fw-bold" th:text="${tpl.name}"></div>
                         <div class="small text-body-secondary" th:if="${tpl.description != null}" th:text="${tpl.description}"></div>
                         <span class="badge text-bg-primary align-self-start" th:if="${tpl.publicTemplate}">Public</span>
-                        <div class="small font-monospace">
+                        <div class="small font-monospace text-break">
                             <th:block th:each="cond, stat : ${tpl.conditions}">
                                 <th:block th:if="${stat.first or cond.conditionGroup != tpl.conditions[stat.index - 1].conditionGroup}">
                                     <span th:if="${!stat.first}" class="text-warning fw-bold"> ) OR ( </span>
@@ -283,12 +283,12 @@
                             </th:block>
                         </div>
                     </div>
-                    <div class="btn-group btn-group-sm" role="group" th:if="${tpl.editable}">
-                        <button class="btn btn-outline-primary" type="button"
+                    <div class="d-flex flex-wrap gap-1" role="group" th:if="${tpl.editable}">
+                        <button class="btn btn-sm btn-outline-primary" type="button"
                                 data-bs-toggle="collapse"
                                 th:data-bs-target="${'#editTemplate-' + tpl.id}"
                                 aria-expanded="false">Edit</button>
-                        <button class="btn btn-outline-danger"
+                        <button class="btn btn-sm btn-outline-danger"
                                 th:hx-post="@{/orchestrator/templates/{id}/delete(id=${tpl.id})}"
                                 hx-target="#orchestratorTemplates" hx-swap="outerHTML">Delete</button>
                     </div>
