@@ -375,7 +375,7 @@ public class AlgotradingService {
         List<AlgotradingEntity> bots = algotradingRepository.findByStatusNot(AlgotradingStatus.ARCHIVED);
         List<Long> botIds = bots.stream().map(AlgotradingEntity::getId).toList();
         Map<Long, List<TimeframeCode>> orchestratedTimeframesByBot =
-                botOrchestratorService.findEnabledTimeframesByBotIds(botIds);
+                botOrchestratorService.findMonitoredTimeframesByBotIds(botIds);
 
         Map<Long, SubscriptionAccumulator> grouped = new LinkedHashMap<>();
         for (AlgotradingEntity bot : bots) {

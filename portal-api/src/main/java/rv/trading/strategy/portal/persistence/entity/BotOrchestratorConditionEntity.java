@@ -11,6 +11,7 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 
 import java.math.BigDecimal;
@@ -62,4 +63,8 @@ public class BotOrchestratorConditionEntity extends BaseEntity {
 
     @Column(name = "condition_group", nullable = false)
     private int conditionGroup = 1;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "action_type", nullable = false, length = 16)
+    private OrchestratorActionType actionType = OrchestratorActionType.ACTIVATE;
 }

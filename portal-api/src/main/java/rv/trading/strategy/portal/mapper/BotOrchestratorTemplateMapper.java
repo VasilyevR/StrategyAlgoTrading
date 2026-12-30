@@ -6,12 +6,15 @@ import org.mapstruct.MappingConstants;
 import org.mapstruct.Named;
 import org.mapstruct.ReportingPolicy;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorConditionView;
 import rv.trading.strategy.portal.dto.view.BotOrchestratorTemplateView;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleTemplateEntity;
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTemplateConditionEntity;
+import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -27,7 +30,11 @@ public interface BotOrchestratorTemplateMapper {
     @Mapping(target = "description", source = "description")
     @Mapping(target = "createdAt", source = "now")
     @Mapping(target = "updatedAt", source = "now")
-    BotOrchestratorRuleTemplateEntity toTemplateEntity(Long userId, String name, String description, Instant now);
+    @Mapping(target = "mode", source = "mode", qualifiedByName = "resolveMode")
+    @Mapping(target = "observerTimeframeId", source = "observerTimeframeId")
+    BotOrchestratorRuleTemplateEntity toTemplateEntity(Long userId, String name, String description,
+                                                       OrchestratorMode mode, Long observerTimeframeId,
+                                                       Instant now);
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "templateId", source = "templateId")
@@ -42,6 +49,7 @@ public interface BotOrchestratorTemplateMapper {
     @Mapping(target = "rightMetricKey", source = "request", qualifiedByName = "resolveTemplateRightMetricKey")
     @Mapping(target = "sortOrder", source = "sortOrder")
     @Mapping(target = "conditionGroup", source = "request", qualifiedByName = "resolveTemplateConditionGroup")
+    @Mapping(target = "actionType", source = "request", qualifiedByName = "resolveTemplateActionType")
     BotOrchestratorTemplateConditionEntity toConditionEntity(long templateId,
                                                              BotOrchestratorConditionRequest request,
                                                              Map<String, Object> leftParams,
@@ -62,6 +70,7 @@ public interface BotOrchestratorTemplateMapper {
     @Mapping(target = "rightMetricKey", source = "entity.rightMetricKey")
     @Mapping(target = "sortOrder", source = "entity.sortOrder")
     @Mapping(target = "conditionGroup", source = "entity.conditionGroup")
+    @Mapping(target = "actionType", source = "entity.actionType")
     BotOrchestratorConditionView toConditionView(BotOrchestratorTemplateConditionEntity entity,
                                                  IndicatorCode leftIndicatorCode,
                                                  IndicatorCode rightIndicatorCode);
@@ -70,10 +79,14 @@ public interface BotOrchestratorTemplateMapper {
     @Mapping(target = "ownerId", source = "entity.userId")
     @Mapping(target = "name", source = "entity.name")
     @Mapping(target = "description", source = "entity.description")
+    @Mapping(target = "mode", source = "entity.mode")
+    @Mapping(target = "observerTimeframeId", source = "entity.observerTimeframeId")
+    @Mapping(target = "observerTimeframeCode", source = "observerTimeframe.code")
     @Mapping(target = "publicTemplate", expression = "java(entity.getUserId() == null)")
     @Mapping(target = "editable", source = "editable")
     @Mapping(target = "conditions", source = "conditions")
     BotOrchestratorTemplateView toTemplateView(BotOrchestratorRuleTemplateEntity entity,
+                                               TimeframeEntity observerTimeframe,
                                                boolean editable,
                                                List<BotOrchestratorConditionView> conditions);
 
@@ -101,5 +114,17 @@ public interface BotOrchestratorTemplateMapper {
     @Named("resolveTemplateConditionGroup")
     default int resolveConditionGroup(BotOrchestratorConditionRequest request) {
         return request == null || request.conditionGroup() == null ? 1 : request.conditionGroup();
+    }
+
+    @Named("resolveTemplateActionType")
+    default OrchestratorActionType resolveActionType(BotOrchestratorConditionRequest request) {
+        return request == null || request.actionType() == null
+                ? OrchestratorActionType.ACTIVATE
+                : request.actionType();
+    }
+
+    @Named("resolveMode")
+    default OrchestratorMode resolveMode(OrchestratorMode mode) {
+        return mode == null ? OrchestratorMode.PRIORITY_STICKY : mode;
     }
 }

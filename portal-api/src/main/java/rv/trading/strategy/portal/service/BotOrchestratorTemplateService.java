@@ -17,11 +17,14 @@ import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleTemplate
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTemplateConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
+import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleTemplateRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTemplateConditionRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
+import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.validation.OrchestratorTemplateConditionsConstraint;
 import rv.trading.strategy.portal.validation.OrchestratorTemplateContext;
+import rv.trading.strategy.portal.validation.OrchestratorTemplateModeConstraint;
 import rv.trading.strategy.portal.validation.OrchestratorTemplateNameUniqueConstraint;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
 
@@ -40,7 +43,8 @@ public class BotOrchestratorTemplateService {
 
     private static final List<BusinessConstraint<OrchestratorTemplateContext>> TEMPLATE_CONSTRAINTS = List.of(
             new OrchestratorTemplateNameUniqueConstraint(),
-            new OrchestratorTemplateConditionsConstraint()
+            new OrchestratorTemplateConditionsConstraint(),
+            new OrchestratorTemplateModeConstraint()
     );
 
     private final BotOrchestratorRuleTemplateRepository templateRepository;
@@ -49,6 +53,8 @@ public class BotOrchestratorTemplateService {
 
     private final IndicatorRepository indicatorRepository;
 
+    private final TimeframeRepository timeframeRepository;
+
     private final OrchestratorConditionSupport conditionSupport;
 
     private final BotOrchestratorTemplateMapper mapper;
@@ -56,11 +62,13 @@ public class BotOrchestratorTemplateService {
     public BotOrchestratorTemplateService(BotOrchestratorRuleTemplateRepository templateRepository,
                                           BotOrchestratorTemplateConditionRepository conditionRepository,
                                           IndicatorRepository indicatorRepository,
+                                          TimeframeRepository timeframeRepository,
                                           OrchestratorConditionSupport conditionSupport,
                                           BotOrchestratorTemplateMapper mapper) {
         this.templateRepository = templateRepository;
         this.conditionRepository = conditionRepository;
         this.indicatorRepository = indicatorRepository;
+        this.timeframeRepository = timeframeRepository;
         this.conditionSupport = conditionSupport;
         this.mapper = mapper;
     }
@@ -87,6 +95,8 @@ public class BotOrchestratorTemplateService {
         Map<Long, IndicatorEntity> indicatorsById = indicatorRepository.findAll().stream()
                 .collect(Collectors.toMap(IndicatorEntity::getId, Function.identity()));
 
+        Map<Long, TimeframeEntity> timeframesById = timeframeRepository.findAll().stream()
+                .collect(Collectors.toMap(TimeframeEntity::getId, Function.identity()));
         List<BotOrchestratorTemplateView> views = new ArrayList<>(templates.size());
         for (BotOrchestratorRuleTemplateEntity template : templates) {
             List<BotOrchestratorConditionView> conditionViews = conditionsByTemplate
@@ -94,7 +104,11 @@ public class BotOrchestratorTemplateService {
                     .stream()
                     .map(cond -> toConditionView(cond, indicatorsById))
                     .toList();
-            views.add(mapper.toTemplateView(template, isEditable(template, userId, isAdmin), conditionViews));
+            TimeframeEntity observerTimeframe = template.getObserverTimeframeId() == null
+                    ? null
+                    : timeframesById.get(template.getObserverTimeframeId());
+            views.add(mapper.toTemplateView(template, observerTimeframe,
+                    isEditable(template, userId, isAdmin), conditionViews));
         }
         return views;
     }
@@ -114,11 +128,12 @@ public class BotOrchestratorTemplateService {
         }
         BotOrchestratorTemplateRequest normalizedRequest =
                 new BotOrchestratorTemplateRequest(normalizedName, request.description(),
-                        publicTemplate, request.conditions());
+                        publicTemplate, request.mode(), request.observerTimeframeId(), request.conditions());
         Map<Long, IndicatorEntity> indicatorsById = conditionSupport.resolveIndicators(normalizedRequest.conditions());
         boolean exists = publicTemplate
                 ? templateRepository.existsPublicTemplateByNameIgnoreCase(normalizedName)
                 : templateRepository.existsByUserIdAndName(userId, normalizedName);
+        TimeframeEntity observerTimeframe = requireObserverTimeframe(request.observerTimeframeId());
 
         OrchestratorTemplateContext context = new OrchestratorTemplateContext(
                 normalizedRequest, exists, indicatorsById);
@@ -132,6 +147,8 @@ public class BotOrchestratorTemplateService {
                 publicTemplate ? null : userId,
                 normalizedName,
                 normalizedDescription(request.description()),
+                request.mode(),
+                request.observerTimeframeId(),
                 now);
         BotOrchestratorRuleTemplateEntity savedTemplate = templateRepository.save(template);
         List<BotOrchestratorTemplateConditionEntity> savedConditions = conditionRepository.saveAll(
@@ -139,7 +156,7 @@ public class BotOrchestratorTemplateService {
 
         log.info("Created orchestrator template id={} userId={} name={}",
                 savedTemplate.getId(), userId, normalizedName);
-        return buildTemplateView(savedTemplate, savedConditions, indicatorsById, userId, isAdmin);
+        return buildTemplateView(savedTemplate, savedConditions, indicatorsById, observerTimeframe, userId, isAdmin);
     }
 
     public BotOrchestratorTemplateView update(long userId, long templateId, BotOrchestratorTemplateRequest request) {
@@ -155,11 +172,12 @@ public class BotOrchestratorTemplateService {
                 : template.getUserId() == null;
         BotOrchestratorTemplateRequest normalizedRequest =
                 new BotOrchestratorTemplateRequest(normalizedName, request.description(),
-                        publicTemplate, request.conditions());
+                        publicTemplate, request.mode(), request.observerTimeframeId(), request.conditions());
         Map<Long, IndicatorEntity> indicatorsById = conditionSupport.resolveIndicators(normalizedRequest.conditions());
         boolean exists = publicTemplate
                 ? templateRepository.existsOtherPublicTemplateByNameIgnoreCase(normalizedName, templateId)
                 : templateRepository.existsByUserIdAndNameAndIdNot(userId, normalizedName, templateId);
+        TimeframeEntity observerTimeframe = requireObserverTimeframe(request.observerTimeframeId());
 
         OrchestratorTemplateContext context = new OrchestratorTemplateContext(
                 normalizedRequest, exists, indicatorsById);
@@ -177,13 +195,15 @@ public class BotOrchestratorTemplateService {
 
         template.setName(normalizedName);
         template.setDescription(normalizedDescription(request.description()));
+        template.setMode(mapper.resolveMode(request.mode()));
+        template.setObserverTimeframeId(request.observerTimeframeId());
         template.setUserId(publicTemplate ? null : userId);
         template.setUpdatedAt(Instant.now());
         BotOrchestratorRuleTemplateEntity savedTemplate = templateRepository.save(template);
 
         log.info("Updated orchestrator template id={} userId={} name={}",
                 savedTemplate.getId(), userId, normalizedName);
-        return buildTemplateView(savedTemplate, savedConditions, indicatorsById, userId, isAdmin);
+        return buildTemplateView(savedTemplate, savedConditions, indicatorsById, observerTimeframe, userId, isAdmin);
     }
 
     public void delete(long userId, long templateId) {
@@ -213,6 +233,13 @@ public class BotOrchestratorTemplateService {
         return description.trim();
     }
 
+    private TimeframeEntity requireObserverTimeframe(Long observerTimeframeId) {
+        if (observerTimeframeId == null) {
+            return null;
+        }
+        return timeframeRepository.getRequiredById(observerTimeframeId);
+    }
+
     private List<BotOrchestratorTemplateConditionEntity> buildConditions(
             long templateId,
             List<BotOrchestratorConditionRequest> requests,
@@ -240,12 +267,13 @@ public class BotOrchestratorTemplateService {
             BotOrchestratorRuleTemplateEntity template,
             List<BotOrchestratorTemplateConditionEntity> conditions,
             Map<Long, IndicatorEntity> indicatorsById,
+            TimeframeEntity observerTimeframe,
             long userId,
             boolean isAdmin) {
         List<BotOrchestratorConditionView> conditionViews = conditions.stream()
                 .map(cond -> toConditionView(cond, indicatorsById))
                 .toList();
-        return mapper.toTemplateView(template, isEditable(template, userId, isAdmin), conditionViews);
+        return mapper.toTemplateView(template, observerTimeframe, isEditable(template, userId, isAdmin), conditionViews);
     }
 
     private boolean isEditable(BotOrchestratorRuleTemplateEntity template, long userId, boolean isAdmin) {

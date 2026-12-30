@@ -21,6 +21,8 @@ import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
@@ -244,11 +246,14 @@ class AlgotradingWorkerManagerTest {
         AlgotradingRuntimeConfig base = config(7L, 11L, 19L, TimeframeCode.M15);
         OrchestratorRuntimeConfig orchestrator = new OrchestratorRuntimeConfig(
                 true,
+                OrchestratorMode.PRIORITY_STICKY,
+                null,
                 List.of(TimeframeCode.M15, TimeframeCode.M5, TimeframeCode.M1),
                 List.of(new OrchestratorConditionConfig(
                         IndicatorCode.MACD, Map.of(), "macd",
                         ComparisonOperator.LT,
-                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null, 1
+                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null, 1,
+                        OrchestratorActionType.ACTIVATE
                 ))
         );
         AlgotradingRuntimeConfig orchestrated = new AlgotradingRuntimeConfig(
@@ -308,10 +313,13 @@ class AlgotradingWorkerManagerTest {
 
         OrchestratorRuntimeConfig updatedOrchestrator = new OrchestratorRuntimeConfig(
                 true,
+                OrchestratorMode.PRIORITY_STICKY,
+                null,
                 List.of(TimeframeCode.H1, TimeframeCode.M15),
                 List.of(new OrchestratorConditionConfig(
                         IndicatorCode.MACD, Map.of(), "macd", ComparisonOperator.LT,
-                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null, 1
+                        OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO, null, Map.of(), null, 1,
+                        OrchestratorActionType.ACTIVATE
                 ))
         );
         AlgotradingRuntimeConfig updated = new AlgotradingRuntimeConfig(

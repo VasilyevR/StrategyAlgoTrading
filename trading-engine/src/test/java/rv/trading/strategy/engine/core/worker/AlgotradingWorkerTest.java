@@ -25,6 +25,8 @@ import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.ExitMode;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorRole;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.OrderSide;
 import rv.trading.strategy.contracts.enums.OrderStatus;
@@ -1175,6 +1177,108 @@ class AlgotradingWorkerTest {
                 .create();
     }
 
+    @Test
+    void orchestratorPauseBlocksNewEntriesWhileFlat() {
+        OrchestratorConditionEvaluator orchestratorEvaluator = org.mockito.Mockito.mock(OrchestratorConditionEvaluator.class);
+        AlgotradingRuntimeConfig pausedConfig = orchestratedConfig(
+                TimeframeCode.M1, List.of(TimeframeCode.M1), OrchestratorActionType.PAUSE);
+        AlgotradingWorker pausedWorker = new AlgotradingWorker();
+        pausedWorker.initialize(pausedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                broker, runtimeConfigPort, persistence, positionSizer, signalEvaluator,
+                indicatorRegistry, orchestratorEvaluator);
+
+        when(marketHistoryPort.loadRecentCandles(anyLong(), any(), anyInt()))
+                .thenReturn(List.of(candle(Instant.parse("2025-01-01T09:50:00Z"), ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE, ENTRY_PRICE)));
+        when(persistence.loadLatestExecutedSignalDirection(anyLong(), any())).thenReturn(Optional.empty());
+        when(persistence.loadOpenPosition(pausedConfig.brokerClientId(), pausedConfig.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(pausedConfig.brokerClientId(), pausedConfig.instrumentPairId()))
+                .thenReturn(false);
+        when(orchestratorEvaluator.matches(any(BarSeries.class), any())).thenReturn(true);
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(pausedConfig), any()))
+                .thenReturn(evaluation(List.of(SignalType.BUY_OPEN), new java.util.BitSet()));
+        pausedWorker.warmUp();
+
+        pausedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+
+        verify(persistence, never()).saveDetectedSignal(any());
+    }
+
+    @Test
+    void pauseBlocksNewEntriesButKeepsTrailingStopOfOpenPosition() {
+        stubTrailingIndicator();
+        OrchestratorConditionEvaluator orchestratorEvaluator = org.mockito.Mockito.mock(OrchestratorConditionEvaluator.class);
+        AlgotradingRuntimeConfig pausedConfig = withOrchestrator(TimeframeCode.M1, ExitMode.HYBRID,
+                new OrchestratorRuntimeConfig(true, OrchestratorMode.PRIORITY_STICKY, null, List.of(TimeframeCode.M1),
+                        List.of(macdCondition(OrchestratorActionType.PAUSE))));
+        AlgotradingWorker pausedWorker = new AlgotradingWorker();
+        pausedWorker.initialize(pausedConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                broker, runtimeConfigPort, persistence, positionSizer, signalEvaluator,
+                indicatorRegistry, orchestratorEvaluator);
+        PositionEntity longPosition = position(PositionSide.LONG, new BigDecimal("95.0"));
+        OrderEntity stopOrder = Instancio.create(OrderEntity.class);
+        when(persistence.loadOpenPosition(pausedConfig.brokerClientId(), pausedConfig.instrumentPairId()))
+                .thenReturn(Optional.of(longPosition));
+        when(persistence.loadStopOrder(longPosition.getId())).thenReturn(Optional.of(stopOrder));
+        when(orchestratorEvaluator.matches(any(BarSeries.class), any())).thenReturn(true);
+        when(signalEvaluator.evaluate(any(BarSeries.class), eq(pausedConfig), any()))
+                .thenReturn(evaluation(List.of(SignalType.SELL_OPEN), new java.util.BitSet()));
+        when(trailingStop.calculateStopLoss(any(BarSeries.class), eq(PositionSide.LONG), any()))
+                .thenReturn(Optional.of(new BigDecimal("95.26")));
+
+        pausedWorker.onTick(tick(Instant.parse("2025-01-01T10:01:00Z"), ENTRY_PRICE));
+        pausedWorker.onCandleClosed(candle(Instant.parse("2025-01-01T10:00:00Z"),
+                new BigDecimal("100"), new BigDecimal("101"), new BigDecimal("94"), new BigDecimal("100")));
+
+        verify(persistence, never()).saveDetectedSignal(any());
+        verify(broker).amendStopLoss(any(AmendStopLossCommand.class));
+    }
+
+    @Test
+    void stepLadderDoesNotSwitchTimeframeWhileLongPositionIsOpen() {
+        OrchestratorConditionEvaluator orchestratorEvaluator = org.mockito.Mockito.mock(OrchestratorConditionEvaluator.class);
+        AlgotradingRuntimeConfig steppingConfig = steppingConfig(TimeframeCode.M1,
+                List.of(TimeframeCode.M1, TimeframeCode.M5), TimeframeCode.M5, ExitMode.HYBRID);
+        AlgotradingWorker steppingWorker = new AlgotradingWorker();
+        steppingWorker.initialize(steppingConfig, new BarSeriesBuffer(), configValidator, marketHistoryPort,
+                broker, runtimeConfigPort, persistence, positionSizer, signalEvaluator,
+                indicatorRegistry, orchestratorEvaluator);
+        when(persistence.loadOpenPosition(steppingConfig.brokerClientId(), steppingConfig.instrumentPairId()))
+                .thenReturn(Optional.of(position(PositionSide.LONG, new BigDecimal("95.0"))));
+
+        steppingWorker.onCandleClosed(candleOf(TimeframeCode.M5, Instant.parse("2025-01-01T10:00:00Z"), ENTRY_PRICE));
+
+        verify(orchestratorEvaluator, never()).matches(any(), any());
+        verify(runtimeConfigPort, never()).reportWorkerTimeframe(anyLong(), any());
+        assertThat(steppingWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M1);
+
+        when(persistence.loadOpenPosition(steppingConfig.brokerClientId(), steppingConfig.instrumentPairId()))
+                .thenReturn(Optional.empty());
+        when(persistence.hasActiveOrders(steppingConfig.brokerClientId(), steppingConfig.instrumentPairId()))
+                .thenReturn(false);
+        when(orchestratorEvaluator.matches(any(BarSeries.class), eq(List.of(macdCondition(OrchestratorActionType.STEP_UP)))))
+                .thenReturn(true);
+
+        steppingWorker.onCandleClosed(candleOf(TimeframeCode.M5, Instant.parse("2025-01-01T10:05:00Z"), ENTRY_PRICE));
+
+        assertThat(steppingWorker.getActiveTimeframe()).isEqualTo(TimeframeCode.M5);
+        verify(runtimeConfigPort).reportWorkerTimeframe(steppingConfig.algotradingId(), TimeframeCode.M5);
+    }
+
+    private static CandleEvent candleOf(TimeframeCode timeframeCode, Instant openTime, BigDecimal price) {
+        return Instancio.of(CandleEvent.class)
+                .set(Select.field(CandleEvent.class, "instrumentPairId"), 19L)
+                .set(Select.field(CandleEvent.class, "symbol"), SYMBOL)
+                .set(Select.field(CandleEvent.class, "timeframeCode"), timeframeCode)
+                .set(Select.field(CandleEvent.class, "openTime"), openTime)
+                .set(Select.field(CandleEvent.class, "closeTime"), openTime.plus(timeframeCode.duration()))
+                .set(Select.field(CandleEvent.class, "open"), price)
+                .set(Select.field(CandleEvent.class, "high"), price)
+                .set(Select.field(CandleEvent.class, "low"), price)
+                .set(Select.field(CandleEvent.class, "close"), price)
+                .create();
+    }
+
     private static AlgotradingRuntimeConfig config(ExitMode exitMode) {
         StrategyIndicatorConfig stopIndicator = Instancio.of(StrategyIndicatorConfig.class)
                 .set(Select.field(StrategyIndicatorConfig.class, "indicatorCode"), IndicatorCode.SAR)
@@ -1202,16 +1306,25 @@ class AlgotradingWorkerTest {
     }
 
     private static AlgotradingRuntimeConfig orchestratedConfig(TimeframeCode initialTf, List<TimeframeCode> ladder) {
-        AlgotradingRuntimeConfig base = config(ExitMode.TRAILING_STOP);
-        OrchestratorRuntimeConfig orchestrator = new OrchestratorRuntimeConfig(
-                true,
-                ladder,
-                List.of(new OrchestratorConditionConfig(
-                        IndicatorCode.MACD, Map.of(), "macd",
-                        ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                        BigDecimal.ZERO, null, Map.of(), null, 1
-                ))
-        );
+        return orchestratedConfig(initialTf, ladder, OrchestratorActionType.ACTIVATE);
+    }
+
+    private static AlgotradingRuntimeConfig orchestratedConfig(TimeframeCode initialTf, List<TimeframeCode> ladder,
+                                                               OrchestratorActionType actionType) {
+        return withOrchestrator(initialTf, ExitMode.TRAILING_STOP, new OrchestratorRuntimeConfig(
+                true, OrchestratorMode.PRIORITY_STICKY, null, ladder, List.of(macdCondition(actionType))));
+    }
+
+    private static AlgotradingRuntimeConfig steppingConfig(TimeframeCode initialTf, List<TimeframeCode> ladder,
+                                                           TimeframeCode observer, ExitMode exitMode) {
+        return withOrchestrator(initialTf, exitMode, new OrchestratorRuntimeConfig(
+                true, OrchestratorMode.STEP_LADDER, observer, ladder,
+                List.of(macdCondition(OrchestratorActionType.STEP_UP))));
+    }
+
+    private static AlgotradingRuntimeConfig withOrchestrator(TimeframeCode initialTf, ExitMode exitMode,
+                                                             OrchestratorRuntimeConfig orchestrator) {
+        AlgotradingRuntimeConfig base = config(exitMode);
         return new AlgotradingRuntimeConfig(
                 base.algotradingId(), base.brokerClientId(), base.instrumentPairId(),
                 base.symbol(), initialTf, base.directionMode(),
@@ -1219,6 +1332,14 @@ class AlgotradingWorkerTest {
                 base.tickSize(), base.stepSize(), base.minOrderQty(),
                 base.maxOrderQty(), base.minNotionalValue(), base.leverage(),
                 base.indicators(), orchestrator
+        );
+    }
+
+    private static OrchestratorConditionConfig macdCondition(OrchestratorActionType actionType) {
+        return new OrchestratorConditionConfig(
+                IndicatorCode.MACD, Map.of(), "macd",
+                ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
+               BigDecimal.ZERO, null, Map.of(), null, 1, actionType
         );
     }
 

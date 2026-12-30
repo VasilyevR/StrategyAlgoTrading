@@ -2,6 +2,7 @@ package rv.trading.strategy.portal.dto.view;
 
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 
 import java.math.BigDecimal;
@@ -21,6 +22,7 @@ public record BotOrchestratorConditionView(
         Map<String, Object> rightParams,
         String rightMetricKey,
         int sortOrder,
-        int conditionGroup
+        int conditionGroup,
+        OrchestratorActionType actionType
 ) {
 }

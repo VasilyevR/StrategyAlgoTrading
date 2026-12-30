@@ -6,6 +6,7 @@ import org.ta4j.core.BaseBarSeriesBuilder;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorConditionConfig;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.engine.core.indicator.IndicatorEvaluation;
 import rv.trading.strategy.engine.core.indicator.IndicatorEvaluator;
@@ -175,7 +176,7 @@ class OrchestratorConditionEvaluatorTest {
         return new OrchestratorConditionConfig(
                 left, Map.of(), leftMetric, op,
                 OrchestratorRightOperandType.THRESHOLD, threshold,
-                null, Map.of(), null, conditionGroup
+                null, Map.of(), null, conditionGroup, OrchestratorActionType.ACTIVATE
         );
     }
 
@@ -185,7 +186,7 @@ class OrchestratorConditionEvaluatorTest {
         return new OrchestratorConditionConfig(
                 left, Map.of(), leftMetric, op,
                 OrchestratorRightOperandType.INDICATOR_METRIC, null,
-                right, Map.of(), rightMetric, 1
+                right, Map.of(), rightMetric, 1, OrchestratorActionType.ACTIVATE
         );
     }
 

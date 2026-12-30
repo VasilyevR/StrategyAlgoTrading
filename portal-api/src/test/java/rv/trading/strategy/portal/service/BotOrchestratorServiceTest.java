@@ -18,6 +18,8 @@ import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
@@ -180,7 +182,7 @@ class BotOrchestratorServiceTest {
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
 
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M1_ID), List.of(validMacdCondition()));
+                BOT_ID, true, null, null, List.of(TF_M1_ID), List.of(validMacdCondition()));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -197,11 +199,93 @@ class BotOrchestratorServiceTest {
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
 
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
+                BOT_ID, true, null, null, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
                 .hasMessageContaining(PortalBusinessError.ORCHESTRATOR_BOT_TIMEFRAME_NOT_INCLUDED.messageTemplate());
+    }
+
+    @Test
+    void createRejectsStepLadderWithoutObserverTimeframe() {
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(
+                timeframe(TF_M1_ID, TimeframeCode.M1, 60),
+                timeframe(TF_H1_ID, TimeframeCode.H1, 3600)));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, OrchestratorMode.STEP_LADDER, null, List.of(TF_M1_ID, TF_H1_ID),
+                List.of(conditionWithAction(OrchestratorActionType.STEP_UP)));
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .hasMessageContaining(PortalBusinessError.ORCHESTRATOR_OBSERVER_TIMEFRAME_REQUIRED.messageTemplate());
+    }
+
+    @Test
+    void createRejectsStepConditionOutsideStepLadderMode() {
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(
+                timeframe(TF_M1_ID, TimeframeCode.M1, 60),
+                timeframe(TF_H1_ID, TimeframeCode.H1, 3600)));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, OrchestratorMode.PRIORITY_STICKY, null, List.of(TF_M1_ID, TF_H1_ID),
+                List.of(conditionWithAction(OrchestratorActionType.STEP_UP)));
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .hasMessageContaining("STEP_UP")
+                .hasMessageContaining("PRIORITY_STICKY");
+    }
+
+    @Test
+    void createAcceptsPauseOnlyRuleOnSingleTimeframeBot() {
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        TimeframeEntity m1 = timeframe(TF_M1_ID, TimeframeCode.M1, 60);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(m1));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of());
+        InstrumentPairEntity pair = Instancio.of(InstrumentPairEntity.class)
+                .set(Select.field(InstrumentPairEntity.class, "symbol"), "BTCUSDT")
+                .create();
+        pair.setId(PAIR_ID);
+        when(instrumentPairRepository.findById(PAIR_ID)).thenReturn(Optional.of(pair));
+        when(timeframeRepository.findById(TF_M1_ID)).thenReturn(Optional.of(m1));
+
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, null, null, List.of(TF_M1_ID),
+                List.of(conditionWithAction(OrchestratorActionType.PAUSE)));
+
+        BotOrchestratorRuleView view = service.create(USER_ID, request);
+
+        assertThat(view.timeframes()).containsExactly(TimeframeCode.M1);
+        assertThat(view.mode()).isEqualTo(OrchestratorMode.PRIORITY_STICKY);
+    }
+
+    @Test
+    void createRejectsStepLadderWithoutStepConditions() {
+        AlgotradingEntity bot = activeBot(TF_M1_ID);
+        stubOwnedBot(bot);
+        when(timeframeRepository.findAllById(any())).thenReturn(List.of(
+                timeframe(TF_M1_ID, TimeframeCode.M1, 60),
+                timeframe(TF_H1_ID, TimeframeCode.H1, 3600)));
+        when(timeframeRepository.getRequiredById(TF_M5_ID))
+                .thenReturn(timeframe(TF_M5_ID, TimeframeCode.M5, 300));
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
+                BOT_ID, true, OrchestratorMode.STEP_LADDER, TF_M5_ID, List.of(TF_M1_ID, TF_H1_ID),
+                List.of(conditionWithAction(OrchestratorActionType.PAUSE)));
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .hasMessageContaining(PortalBusinessError.ORCHESTRATOR_STEP_CONDITION_REQUIRED.messageTemplate());
     }
 
     @Test
@@ -216,9 +300,9 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest invalidMetric = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "bogusMetric",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null, 1);
+                BigDecimal.ZERO, null, Map.of(), null, 1, OrchestratorActionType.ACTIVATE);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(invalidMetric));
+                BOT_ID, true, null, null, List.of(TF_M1_ID, TF_H1_ID), List.of(invalidMetric));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -237,9 +321,9 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest missingThreshold = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                null, null, Map.of(), null, 1);
+                null, null, Map.of(), null, 1, OrchestratorActionType.ACTIVATE);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(missingThreshold));
+                BOT_ID, true, null, null, List.of(TF_M1_ID, TF_H1_ID), List.of(missingThreshold));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -258,9 +342,9 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest missingRight = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "macd",
                 ComparisonOperator.GT, OrchestratorRightOperandType.INDICATOR_METRIC,
-                null, null, Map.of(), null, 1);
+                null, null, Map.of(), null, 1, OrchestratorActionType.ACTIVATE);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(missingRight));
+                BOT_ID, true, null, null, List.of(TF_M1_ID, TF_H1_ID), List.of(missingRight));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -285,7 +369,7 @@ class BotOrchestratorServiceTest {
         when(timeframeRepository.findById(TF_M1_ID)).thenReturn(Optional.of(m1));
 
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(validMacdCondition()));
+                BOT_ID, true, null, null, List.of(TF_M1_ID, TF_H1_ID), List.of(validMacdCondition()));
 
         BotOrchestratorRuleView view = service.create(USER_ID, request);
 
@@ -296,6 +380,80 @@ class BotOrchestratorServiceTest {
         verify(eventPublisher).publishEvent(eventCaptor.capture());
         assertThat(eventCaptor.getValue().algotradingId()).isEqualTo(BOT_ID);
         assertThat(eventCaptor.getValue().command()).isEqualTo(BotControlCommand.RELOAD_PARAMS);
+    }
+
+    @Test
+    void findEnabledRuntimeConfigCarriesModeAndObserverTimeframe() {
+        BotOrchestratorRuleEntity rule = new BotOrchestratorRuleEntity();
+        rule.setId(500L);
+        rule.setAlgotradingId(BOT_ID);
+        rule.setEnabled(true);
+        rule.setMode(OrchestratorMode.STEP_LADDER);
+        rule.setObserverTimeframeId(TF_M5_ID);
+        when(ruleRepository.findByAlgotradingId(BOT_ID)).thenReturn(Optional.of(rule));
+        when(timeframeLinkRepository.findByRuleId(500L)).thenReturn(List.of(
+                timeframeLink(500L, TF_M1_ID), timeframeLink(500L, TF_H1_ID)));
+        when(timeframeRepository.findAll()).thenReturn(List.of(
+                timeframe(TF_M1_ID, TimeframeCode.M1, 60),
+                timeframe(TF_M5_ID, TimeframeCode.M5, 300),
+                timeframe(TF_H1_ID, TimeframeCode.H1, 3600)
+        ));
+        when(conditionRepository.findByRuleIdOrderByConditionGroupAscSortOrderAscIdAsc(500L)).thenReturn(List.of());
+        when(indicatorRepository.findAll()).thenReturn(List.of(macdIndicator()));
+
+        Optional<OrchestratorRuntimeConfig> config = service.findEnabledRuntimeConfig(BOT_ID);
+
+        assertThat(config).isPresent();
+        assertThat(config.get().mode()).isEqualTo(OrchestratorMode.STEP_LADDER);
+        assertThat(config.get().observerTimeframe()).isEqualTo(TimeframeCode.M5);
+        assertThat(config.get().timeframes()).containsExactly(TimeframeCode.H1, TimeframeCode.M1);
+    }
+
+    @Test
+    void findMonitoredTimeframesByBotIdsIncludesObserverTimeframe() {
+        BotOrchestratorRuleEntity rule = new BotOrchestratorRuleEntity();
+        rule.setId(500L);
+        rule.setAlgotradingId(BOT_ID);
+        rule.setEnabled(true);
+        rule.setObserverTimeframeId(TF_M5_ID);
+        when(ruleRepository.findByAlgotradingIdIn(any())).thenReturn(List.of(rule));
+        when(timeframeLinkRepository.findByRuleIdIn(any())).thenReturn(List.of(
+                timeframeLink(500L, TF_M1_ID), timeframeLink(500L, TF_H1_ID)));
+        when(timeframeRepository.findAll()).thenReturn(List.of(
+                timeframe(TF_M1_ID, TimeframeCode.M1, 60),
+                timeframe(TF_M5_ID, TimeframeCode.M5, 300),
+                timeframe(TF_H1_ID, TimeframeCode.H1, 3600)
+        ));
+
+        Map<Long, List<TimeframeCode>> monitored = service.findMonitoredTimeframesByBotIds(List.of(BOT_ID));
+
+        assertThat(monitored.get(BOT_ID)).containsExactly(TimeframeCode.H1, TimeframeCode.M1, TimeframeCode.M5);
+    }
+
+    @Test
+    void findMonitoredTimeframesByBotIdsDoesNotDuplicateObserverInTradingList() {
+        BotOrchestratorRuleEntity rule = new BotOrchestratorRuleEntity();
+        rule.setId(500L);
+        rule.setAlgotradingId(BOT_ID);
+        rule.setEnabled(true);
+        rule.setObserverTimeframeId(TF_M1_ID);
+        when(ruleRepository.findByAlgotradingIdIn(any())).thenReturn(List.of(rule));
+        when(timeframeLinkRepository.findByRuleIdIn(any())).thenReturn(List.of(
+                timeframeLink(500L, TF_M1_ID), timeframeLink(500L, TF_H1_ID)));
+        when(timeframeRepository.findAll()).thenReturn(List.of(
+                timeframe(TF_M1_ID, TimeframeCode.M1, 60),
+                timeframe(TF_H1_ID, TimeframeCode.H1, 3600)));
+
+        Map<Long, List<TimeframeCode>> monitored = service.findMonitoredTimeframesByBotIds(List.of(BOT_ID));
+
+        assertThat(monitored.get(BOT_ID)).containsExactly(TimeframeCode.H1, TimeframeCode.M1);
+    }
+
+    private static BotOrchestratorTimeframeEntity timeframeLink(long ruleId, long timeframeId) {
+        BotOrchestratorTimeframeEntity link = new BotOrchestratorTimeframeEntity();
+        link.setRuleId(ruleId);
+        link.setTimeframeId(timeframeId);
+        return link;
     }
 
     @Test
@@ -372,9 +530,9 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest updatedCondition = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of("fastPeriod", "12"), "macd",
                 ComparisonOperator.GT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ONE, null, Map.of(), null, 2);
+                BigDecimal.ONE, null, Map.of(), null, 2, OrchestratorActionType.ACTIVATE);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, false, List.of(TF_M1_ID, TF_M5_ID, TF_H1_ID), List.of(updatedCondition));
+                BOT_ID, false, null, null, List.of(TF_M1_ID, TF_M5_ID, TF_H1_ID), List.of(updatedCondition));
 
         BotOrchestratorRuleView view = service.update(USER_ID, 500L, request);
 
@@ -405,9 +563,9 @@ class BotOrchestratorServiceTest {
         BotOrchestratorConditionRequest invalidParam = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of("unknownParam", "5"), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null, 1);
+                BigDecimal.ZERO, null, Map.of(), null, 1, OrchestratorActionType.ACTIVATE);
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M1_ID, TF_H1_ID), List.of(invalidParam));
+                BOT_ID, true, null, null, List.of(TF_M1_ID, TF_H1_ID), List.of(invalidParam));
 
         assertThatThrownBy(() -> service.update(USER_ID, 500L, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -433,7 +591,7 @@ class BotOrchestratorServiceTest {
         when(timeframeRepository.findById(TF_M5_ID)).thenReturn(Optional.of(m5));
 
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
+                BOT_ID, true, null, null, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
 
         BotOrchestratorRuleView view = service.update(USER_ID, 500L, request);
 
@@ -457,7 +615,7 @@ class BotOrchestratorServiceTest {
                 .thenReturn(new BotExecutionSummaryView(BOT_ID, true, false, true));
 
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
+                BOT_ID, true, null, null, List.of(TF_M5_ID, TF_H1_ID), List.of(validMacdCondition()));
 
         assertThatThrownBy(() -> service.update(USER_ID, 500L, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -484,7 +642,7 @@ class BotOrchestratorServiceTest {
         when(timeframeRepository.findById(TF_M1_ID)).thenReturn(Optional.of(m1));
 
         BotOrchestratorRuleRequest request = new BotOrchestratorRuleRequest(
-                BOT_ID, true, List.of(TF_M1_ID, 4L), List.of(validMacdCondition()));
+                BOT_ID, true, null, null, List.of(TF_M1_ID, 4L), List.of(validMacdCondition()));
 
         BotOrchestratorRuleView created = service.create(USER_ID, request);
         assertThat(created.timeframes()).containsExactly(TimeframeCode.H4, TimeframeCode.M1);
@@ -616,10 +774,14 @@ class BotOrchestratorServiceTest {
     }
 
     private static BotOrchestratorConditionRequest validMacdCondition() {
+        return conditionWithAction(OrchestratorActionType.ACTIVATE);
+    }
+
+    private static BotOrchestratorConditionRequest conditionWithAction(OrchestratorActionType actionType) {
         return new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null, null
-        );
+                BigDecimal.ZERO, null, Map.of(), null, null, actionType);
     }
+
 }

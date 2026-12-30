@@ -8,6 +8,8 @@ import org.mapstruct.ReportingPolicy;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorConditionConfig;
 import rv.trading.strategy.contracts.dto.internal.OrchestratorRuntimeConfig;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
@@ -35,9 +37,12 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "algotradingId", source = "algotradingId")
     @Mapping(target = "enabled", source = "enabled")
+    @Mapping(target = "mode", source = "mode", qualifiedByName = "resolveMode")
+    @Mapping(target = "observerTimeframeId", source = "observerTimeframeId")
     @Mapping(target = "createdAt", source = "now")
     @Mapping(target = "updatedAt", source = "now")
-    BotOrchestratorRuleEntity toRuleEntity(long algotradingId, boolean enabled, Instant now);
+    BotOrchestratorRuleEntity toRuleEntity(long algotradingId, boolean enabled, OrchestratorMode mode,
+                                           Long observerTimeframeId, Instant now);
 
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "ruleId", source = "ruleId")
@@ -57,6 +62,7 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "rightMetricKey", source = "request", qualifiedByName = "resolveRightMetricKey")
     @Mapping(target = "sortOrder", source = "sortOrder")
     @Mapping(target = "conditionGroup", source = "request", qualifiedByName = "resolveConditionGroup")
+    @Mapping(target = "actionType", source = "request", qualifiedByName = "resolveActionType")
     BotOrchestratorConditionEntity toConditionEntity(long ruleId,
                                                      BotOrchestratorConditionRequest request,
                                                      Map<String, Object> leftParams,
@@ -73,14 +79,18 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "rightParams", source = "entity.rightParams")
     @Mapping(target = "rightMetricKey", source = "entity.rightMetricKey")
     @Mapping(target = "conditionGroup", source = "entity.conditionGroup")
+    @Mapping(target = "actionType", source = "entity.actionType")
     OrchestratorConditionConfig toConditionConfig(BotOrchestratorConditionEntity entity,
                                                   IndicatorEntity leftIndicator,
                                                   IndicatorEntity rightIndicator);
 
     @Mapping(target = "enabled", source = "rule.enabled")
+    @Mapping(target = "mode", source = "rule.mode")
+    @Mapping(target = "observerTimeframe", source = "observerTimeframe")
     @Mapping(target = "timeframes", source = "timeframes")
     @Mapping(target = "conditions", source = "conditions")
     OrchestratorRuntimeConfig toRuntimeConfig(BotOrchestratorRuleEntity rule,
+                                              TimeframeCode observerTimeframe,
                                               List<TimeframeCode> timeframes,
                                               List<OrchestratorConditionConfig> conditions);
 
@@ -98,6 +108,7 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "rightMetricKey", source = "entity.rightMetricKey")
     @Mapping(target = "sortOrder", source = "entity.sortOrder")
     @Mapping(target = "conditionGroup", source = "entity.conditionGroup")
+    @Mapping(target = "actionType", source = "entity.actionType")
     BotOrchestratorConditionView toConditionView(BotOrchestratorConditionEntity entity,
                                                  IndicatorCode leftIndicatorCode,
                                                  IndicatorCode rightIndicatorCode);
@@ -107,6 +118,9 @@ public interface BotOrchestratorMapper {
     @Mapping(target = "symbol", source = "pair.symbol")
     @Mapping(target = "activeTimeframeCode", source = "activeTimeframe.code")
     @Mapping(target = "enabled", source = "rule.enabled")
+    @Mapping(target = "mode", source = "rule.mode")
+    @Mapping(target = "observerTimeframeId", source = "rule.observerTimeframeId")
+    @Mapping(target = "observerTimeframeCode", source = "observerTimeframe.code")
     @Mapping(target = "timeframes", source = "timeframes")
     @Mapping(target = "timeframeIds", source = "timeframeIds")
     @Mapping(target = "conditions", source = "conditions")
@@ -116,6 +130,7 @@ public interface BotOrchestratorMapper {
                                        AlgotradingEntity bot,
                                        InstrumentPairEntity pair,
                                        TimeframeEntity activeTimeframe,
+                                       TimeframeEntity observerTimeframe,
                                        List<TimeframeCode> timeframes,
                                        List<Long> timeframeIds,
                                        List<BotOrchestratorConditionView> conditions);
@@ -164,6 +179,18 @@ public interface BotOrchestratorMapper {
     @Named("resolveConditionGroup")
     default int resolveConditionGroup(BotOrchestratorConditionRequest request) {
         return request == null || request.conditionGroup() == null ? 1 : request.conditionGroup();
+    }
+
+    @Named("resolveActionType")
+    default OrchestratorActionType resolveActionType(BotOrchestratorConditionRequest request) {
+        return request == null || request.actionType() == null
+                ? OrchestratorActionType.ACTIVATE
+                : request.actionType();
+    }
+
+    @Named("resolveMode")
+    default OrchestratorMode resolveMode(OrchestratorMode mode) {
+        return mode == null ? OrchestratorMode.PRIORITY_STICKY : mode;
     }
 
     private static String labelOrFallback(String label, long id) {

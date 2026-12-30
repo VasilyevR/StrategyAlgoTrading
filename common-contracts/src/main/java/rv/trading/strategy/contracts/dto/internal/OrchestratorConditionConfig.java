@@ -2,6 +2,7 @@ package rv.trading.strategy.contracts.dto.internal;
 
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 
 import jakarta.validation.constraints.Min;
@@ -21,6 +22,7 @@ public record OrchestratorConditionConfig(
         IndicatorCode rightIndicatorCode,
         Map<String, Object> rightParams,
         String rightMetricKey,
-        @Min(1) int conditionGroup
+        @Min(1) int conditionGroup,
+        @NotNull OrchestratorActionType actionType
 ) {
 }

@@ -402,7 +402,7 @@ class AlgotradingServiceTest {
         broker.setCode(BrokerCode.BYBIT);
         when(brokerRepository.findById(7L)).thenReturn(Optional.of(broker));
         when(timeframeRepository.getRequiredById(3L)).thenReturn(timeframe(TimeframeCode.M1));
-        when(botOrchestratorService.findEnabledTimeframesByBotIds(List.of(BOT_ID)))
+        when(botOrchestratorService.findMonitoredTimeframesByBotIds(List.of(BOT_ID)))
                 .thenReturn(Map.of(BOT_ID, List.of(TimeframeCode.H1, TimeframeCode.M15, TimeframeCode.M1)));
 
         List<MarketSubscription> subscriptions = service.activeSubscriptions();

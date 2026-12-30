@@ -12,7 +12,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
+import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.contracts.validation.BusinessValidationException;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorTemplateRequest;
@@ -23,10 +26,12 @@ import rv.trading.strategy.portal.persistence.entity.BotOrchestratorRuleTemplate
 import rv.trading.strategy.portal.persistence.entity.BotOrchestratorTemplateConditionEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorEntity;
 import rv.trading.strategy.portal.persistence.entity.IndicatorParameterEntity;
+import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorRuleTemplateRepository;
 import rv.trading.strategy.portal.persistence.repository.BotOrchestratorTemplateConditionRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorParameterRepository;
 import rv.trading.strategy.portal.persistence.repository.IndicatorRepository;
+import rv.trading.strategy.portal.persistence.repository.TimeframeRepository;
 import rv.trading.strategy.portal.validation.PortalBusinessError;
 import rv.trading.strategy.portal.validator.IndicatorParameterValidator;
 
@@ -52,6 +57,8 @@ class BotOrchestratorTemplateServiceTest {
 
     private static final long IND_MACD_ID = 100L;
 
+    private static final long TF_M5_ID = 2L;
+
     @Mock
     private BotOrchestratorRuleTemplateRepository templateRepository;
 
@@ -63,6 +70,9 @@ class BotOrchestratorTemplateServiceTest {
 
     @Mock
     private IndicatorParameterRepository indicatorParameterRepository;
+
+    @Mock
+    private TimeframeRepository timeframeRepository;
 
     private BotOrchestratorTemplateService service;
 
@@ -77,6 +87,7 @@ class BotOrchestratorTemplateServiceTest {
                 templateRepository,
                 conditionRepository,
                 indicatorRepository,
+                timeframeRepository,
                 conditionSupport,
                 Mappers.getMapper(BotOrchestratorTemplateMapper.class)
         );
@@ -102,8 +113,8 @@ class BotOrchestratorTemplateServiceTest {
         BotOrchestratorConditionRequest cond = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of("fastPeriod", "14"), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null, 2);
-        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(name, null, false, List.of(cond));
+                BigDecimal.ZERO, null, Map.of(), null, 2, OrchestratorActionType.ACTIVATE);
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(name, null, false, null, null, List.of(cond));
 
         BotOrchestratorTemplateView view = service.create(USER_ID, request);
 
@@ -129,7 +140,7 @@ class BotOrchestratorTemplateServiceTest {
 
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
                 "Public MACD", "MACD trend activation template", true,
-                List.of(validCondition()));
+                null, null, List.of(validCondition()));
 
         BotOrchestratorTemplateView view = service.create(USER_ID, true, request);
 
@@ -148,7 +159,7 @@ class BotOrchestratorTemplateServiceTest {
     @Test
     void nonAdminCannotCreatePublicTemplate() {
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Public MACD", null, true, List.of(validCondition()));
+                "Public MACD", null, true, null, null, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.create(USER_ID, false, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -162,7 +173,7 @@ class BotOrchestratorTemplateServiceTest {
         when(templateRepository.existsPublicTemplateByNameIgnoreCase("public macd")).thenReturn(true);
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "public macd", null, true, List.of(validCondition()));
+                "public macd", null, true, null, null, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.create(USER_ID, true, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -179,7 +190,7 @@ class BotOrchestratorTemplateServiceTest {
                 .thenReturn(true);
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "public macd", null, true, List.of(validCondition()));
+                "public macd", null, true, null, null, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.update(USER_ID, true, TEMPLATE_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -194,7 +205,7 @@ class BotOrchestratorTemplateServiceTest {
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
 
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Trend", null, false, List.of(validCondition()));
+                "Trend", null, false, null, null, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -211,14 +222,64 @@ class BotOrchestratorTemplateServiceTest {
         BotOrchestratorConditionRequest badCond = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "bogusMetric",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null, 1);
+                BigDecimal.ZERO, null, Map.of(), null, 1, OrchestratorActionType.ACTIVATE);
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Bad Metric", null, false, List.of(badCond));
+                "Bad Metric", null, false, null, null, List.of(badCond));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
                 .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
                 .isEqualTo(PortalBusinessError.ORCHESTRATOR_INVALID_METRIC_KEY.code());
+    }
+
+    @Test
+    void createRejectsStepLadderTemplateWithoutObserverTimeframe() {
+        when(templateRepository.existsByUserIdAndName(USER_ID, "Ladder")).thenReturn(false);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Ladder", null, false, OrchestratorMode.STEP_LADDER, null,
+                List.of(conditionWithAction(OrchestratorActionType.STEP_UP)));
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.ORCHESTRATOR_OBSERVER_TIMEFRAME_REQUIRED.code());
+    }
+
+    @Test
+    void createRejectsStepConditionInPriorityModeTemplate() {
+        when(templateRepository.existsByUserIdAndName(USER_ID, "Priority")).thenReturn(false);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Priority", null, false, OrchestratorMode.PRIORITY_STICKY, null,
+                List.of(conditionWithAction(OrchestratorActionType.STEP_UP)));
+
+        assertThatThrownBy(() -> service.create(USER_ID, request))
+                .isInstanceOf(BusinessValidationException.class)
+                .extracting(ex -> ((BusinessValidationException) ex).getErrorCode())
+                .isEqualTo(PortalBusinessError.ORCHESTRATOR_ACTION_NOT_ALLOWED_FOR_MODE.code());
+    }
+
+    @Test
+    void createStepLadderTemplateReturnsObserverTimeframeAndActionType() {
+        when(templateRepository.existsByUserIdAndName(USER_ID, "Ladder")).thenReturn(false);
+        when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
+        when(indicatorParameterRepository.findByIndicatorIdIn(any())).thenReturn(List.of(fastPeriodParam()));
+        when(timeframeRepository.getRequiredById(TF_M5_ID))
+                .thenReturn(timeframe(TF_M5_ID, TimeframeCode.M5, 300));
+
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
+                "Ladder", null, false, OrchestratorMode.STEP_LADDER, TF_M5_ID,
+                List.of(conditionWithAction(OrchestratorActionType.STEP_UP)));
+
+        BotOrchestratorTemplateView view = service.create(USER_ID, request);
+
+        assertThat(view.mode()).isEqualTo(OrchestratorMode.STEP_LADDER);
+        assertThat(view.observerTimeframeId()).isEqualTo(TF_M5_ID);
+        assertThat(view.observerTimeframeCode()).isEqualTo(TimeframeCode.M5);
+        assertThat(view.conditions().getFirst().actionType()).isEqualTo(OrchestratorActionType.STEP_UP);
     }
 
     @Test
@@ -230,9 +291,9 @@ class BotOrchestratorTemplateServiceTest {
         BotOrchestratorConditionRequest badCond = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of("unknownParam", "5"), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null, 1);
+                BigDecimal.ZERO, null, Map.of(), null, 1, OrchestratorActionType.ACTIVATE);
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Bad Param", null, false, List.of(badCond));
+                "Bad Param", null, false, null, null, List.of(badCond));
 
         assertThatThrownBy(() -> service.create(USER_ID, request))
                 .isInstanceOf(BusinessValidationException.class)
@@ -251,8 +312,8 @@ class BotOrchestratorTemplateServiceTest {
         BotOrchestratorConditionRequest cond = new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of("fastPeriod", "9"), "macd",
                 ComparisonOperator.GT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ONE, null, Map.of(), null, 1);
-        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest("Renamed", null, true, List.of(cond));
+                BigDecimal.ONE, null, Map.of(), null, 1, OrchestratorActionType.ACTIVATE);
+        BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest("Renamed", null, true, null, null, List.of(cond));
 
         BotOrchestratorTemplateView view = service.update(USER_ID, TEMPLATE_ID, request);
 
@@ -274,7 +335,7 @@ class BotOrchestratorTemplateServiceTest {
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
 
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Initial", null, true, List.of(validCondition()));
+                "Initial", null, true, null, null, List.of(validCondition()));
 
         BotOrchestratorTemplateView view = service.update(USER_ID, true, TEMPLATE_ID, request);
 
@@ -298,7 +359,7 @@ class BotOrchestratorTemplateServiceTest {
         when(indicatorRepository.findAllById(any())).thenReturn(List.of(macdIndicator()));
 
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Public", null, false, List.of(validCondition()));
+                "Public", null, false, null, null, List.of(validCondition()));
 
         BotOrchestratorTemplateView view = service.update(USER_ID, true, TEMPLATE_ID, request);
 
@@ -317,7 +378,7 @@ class BotOrchestratorTemplateServiceTest {
     void updateAndDeleteRejectForeignTemplate() {
         when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.empty());
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Any", null, false, List.of(validCondition()));
+                "Any", null, false, null, null, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.update(USER_ID, TEMPLATE_ID, request))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -341,7 +402,7 @@ class BotOrchestratorTemplateServiceTest {
         BotOrchestratorRuleTemplateEntity foreignTemplate = template(TEMPLATE_ID, USER_ID + 1, "Private");
         when(templateRepository.findById(TEMPLATE_ID)).thenReturn(Optional.of(foreignTemplate));
         BotOrchestratorTemplateRequest request = new BotOrchestratorTemplateRequest(
-                "Changed", null, false, List.of(validCondition()));
+                "Changed", null, false, null, null, List.of(validCondition()));
 
         assertThatThrownBy(() -> service.update(USER_ID, true, TEMPLATE_ID, request))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -410,10 +471,22 @@ class BotOrchestratorTemplateServiceTest {
     }
 
     private static BotOrchestratorConditionRequest validCondition() {
+        return conditionWithAction(OrchestratorActionType.ACTIVATE);
+    }
+
+    private static BotOrchestratorConditionRequest conditionWithAction(OrchestratorActionType actionType) {
         return new BotOrchestratorConditionRequest(
                 IND_MACD_ID, Map.of(), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD,
-                BigDecimal.ZERO, null, Map.of(), null, 1);
+                BigDecimal.ZERO, null, Map.of(), null, 1, actionType);
+    }
+
+    private static TimeframeEntity timeframe(long id, TimeframeCode code, int seconds) {
+        TimeframeEntity entity = new TimeframeEntity();
+        entity.setId(id);
+        entity.setCode(code);
+        entity.setDurationSeconds(seconds);
+        return entity;
     }
 
     private static IndicatorEntity macdIndicator() {

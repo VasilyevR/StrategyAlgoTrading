@@ -450,6 +450,10 @@ public class BacktestSimulationRunner {
                 && config.orchestrator().timeframes() != null) {
             timeframes.addAll(config.orchestrator().timeframes());
         }
+        if (config.orchestrator() != null && config.orchestrator().enabled()
+                && config.orchestrator().observerTimeframe() != null) {
+            timeframes.add(config.orchestrator().observerTimeframe());
+        }
         return timeframes;
     }
 

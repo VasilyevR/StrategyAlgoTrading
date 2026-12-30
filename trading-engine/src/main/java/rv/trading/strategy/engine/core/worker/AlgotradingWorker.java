@@ -76,7 +76,7 @@ public class AlgotradingWorker {
     private RuntimeConfigPort runtimeConfigPort;
     private WorkerPersistenceService persistenceService;
     private SignalBitMaskEvaluator signalEvaluator;
-    private OrchestratorConditionEvaluator orchestratorConditionEvaluator;
+    private WorkerOrchestrationPolicy orchestration;
     private WorkerStopLossManager stopLossManager;
     private WorkerOrderExecutor orderExecutor;
     private boolean leveragePending;
@@ -120,12 +120,12 @@ public class AlgotradingWorker {
                            OrchestratorConditionEvaluator orchestratorConditionEvaluator) {
         this.config = config;
         this.activeTimeframe = config.timeframeCode();
+        this.orchestration = new WorkerOrchestrationPolicy(
+                config.orchestrator(), config.timeframeCode(), orchestratorConditionEvaluator);
         this.buffersByTimeframe.clear();
         this.buffersByTimeframe.put(config.timeframeCode(), barSeriesBuffer);
-        if (isOrchestratorEnabled()) {
-            for (TimeframeCode tf : config.orchestrator().timeframes()) {
-                this.buffersByTimeframe.computeIfAbsent(tf, ignored -> new BarSeriesBuffer());
-            }
+        for (TimeframeCode tf : orchestration.monitoredTimeframes()) {
+            this.buffersByTimeframe.computeIfAbsent(tf, ignored -> new BarSeriesBuffer());
         }
         this.pendingHistoryTimeframes.clear();
         this.lastSignalDirectionByTimeframe.clear();
@@ -136,7 +136,6 @@ public class AlgotradingWorker {
         this.runtimeConfigPort = runtimeConfigPort;
         this.persistenceService = persistenceService;
         this.signalEvaluator = signalEvaluator;
-        this.orchestratorConditionEvaluator = orchestratorConditionEvaluator;
         this.stopLossManager = new WorkerStopLossManager(
                 config, this::activeBuffer, brokerExecutionPort, persistenceService, indicatorRegistry);
         this.orderExecutor = new WorkerOrderExecutor(
@@ -208,7 +207,7 @@ public class AlgotradingWorker {
             }
             if (openPosition.isEmpty() && isOrchestratorEnabled() && !persistenceService.hasActiveOrders(
                     config.brokerClientId(), config.instrumentPairId())) {
-                evaluateOrchestratorSwitch();
+                orchestration.resolveActivation(buffersByTimeframe).ifPresent(this::switchActiveTimeframe);
             }
 
             BarSeriesBuffer currentBuffer = activeBuffer();
@@ -238,6 +237,13 @@ public class AlgotradingWorker {
                 return;
             }
 
+            List<SignalType> actions = orchestration.isEntryPaused(buffersByTimeframe, activeTimeframe)
+                    ? exitActions(evaluation.actions())
+                    : evaluation.actions();
+            if (actions.isEmpty()) {
+                return;
+            }
+
             Instant currentBarBegin = currentBuffer.series().isEmpty()
                     ? null
                     : currentBuffer.series().getLastBar().getBeginTime();
@@ -250,7 +256,7 @@ public class AlgotradingWorker {
             signal.setAlgotradingId(config.algotradingId());
             signal.setTimeframeCode(activeTimeframe);
             signal.setCandleOpenTime(tick.timestamp());
-            signal.setSignalType(evaluation.actions().get(0));
+            signal.setSignalType(actions.get(0));
             signal.setTriggerPrice(tick.lastPrice());
             signal.setIndicatorSnapshot(new HashMap<>(evaluation.indicatorSnapshot()));
             if (persistenceService.signalExists(signal)) {
@@ -270,7 +276,7 @@ public class AlgotradingWorker {
             }
 
             try {
-                for (SignalType action : evaluation.actions()) {
+                for (SignalType action : actions) {
                     if (leveragePending && (action == SignalType.BUY_OPEN || action == SignalType.SELL_OPEN)) {
                         setLeverageWithDomainTranslation(effectiveLeverage());
                         leveragePending = false;
@@ -282,7 +288,7 @@ public class AlgotradingWorker {
                         return;
                     }
                 }
-                SignalType executedAction = evaluation.actions().get(evaluation.actions().size() - 1);
+                SignalType executedAction = actions.get(actions.size() - 1);
                 OrderSide updatedDirection = switch (executedAction) {
                     case BUY_OPEN, SELL_CLOSE -> OrderSide.BUY;
                     case SELL_OPEN, BUY_CLOSE -> OrderSide.SELL;
@@ -298,9 +304,9 @@ public class AlgotradingWorker {
             } catch (OrderSizingException exception) {
                 if (exception.isInsufficientFunds()) {
                     lastEntryBarBeginTimeByTimeframe.put(activeTimeframe, currentBarBegin);
-                    boolean isPureEntry = evaluation.actions().size() == 1
-                            && (evaluation.actions().get(0) == SignalType.BUY_OPEN
-                            || evaluation.actions().get(0) == SignalType.SELL_OPEN);
+                    boolean isPureEntry = actions.size() == 1
+                            && (actions.get(0) == SignalType.BUY_OPEN
+                            || actions.get(0) == SignalType.SELL_OPEN);
                     SignalStatus nextStatus = isPureEntry ? SignalStatus.IGNORED : SignalStatus.EXECUTED;
                     persistenceService.updateSignalStatus(signal, nextStatus, exception.getMessage());
                     log.warn("Entry skipped due to insufficient funds, keeping worker ACTIVE: algotradingId={}, signalId={}, reason={}",
@@ -336,6 +342,11 @@ public class AlgotradingWorker {
                     config.algotradingId(), candle.timeframeCode(), candle.openTime(), candle.close(),
                     buffer.series().getBarCount(),
                     lastSignalDirectionByTimeframe.get(candle.timeframeCode()));
+
+            if (orchestration.isStepTimeframe(candle.timeframeCode()) && isFlatWithoutActiveOrders()) {
+                orchestration.resolveStep(activeTimeframe, buffer.series(), candle.openTime())
+                        .ifPresent(this::switchActiveTimeframe);
+            }
 
             if (candle.timeframeCode() != activeTimeframe || !stopLossManager.usesProtectiveStop()) {
                 return;
@@ -470,26 +481,31 @@ public class AlgotradingWorker {
         }
     }
 
-    private void evaluateOrchestratorSwitch() {
-        for (TimeframeCode candidate : config.orchestrator().timeframes()) {
-            BarSeriesBuffer candidateBuffer = buffersByTimeframe.get(candidate);
-            if (candidateBuffer != null && orchestratorConditionEvaluator.matches(
-                    candidateBuffer.series(), config.orchestrator().conditions())) {
-                if (candidate != activeTimeframe) {
-                    TimeframeCode previous = activeTimeframe;
-                    activeTimeframe = candidate;
-                    log.info("Orchestrator switched active timeframe: algotradingId={}, from={}, to={}",
-                            config.algotradingId(), previous, candidate);
-                    try {
-                        runtimeConfigPort.reportWorkerTimeframe(config.algotradingId(), candidate);
-                    } catch (RestClientException exception) {
-                        log.warn("Failed to report switched timeframe to portal-api: algotradingId={}, timeframe={}, error={}",
-                                config.algotradingId(), candidate, exception.getMessage());
-                    }
-                }
-                return;
-            }
+    private void switchActiveTimeframe(TimeframeCode target) {
+        if (target == activeTimeframe) {
+            return;
         }
+        TimeframeCode previous = activeTimeframe;
+        activeTimeframe = target;
+        log.info("Orchestrator switched active timeframe: algotradingId={}, from={}, to={}",
+                config.algotradingId(), previous, target);
+        try {
+            runtimeConfigPort.reportWorkerTimeframe(config.algotradingId(), target);
+        } catch (RestClientException exception) {
+            log.warn("Failed to report switched timeframe to portal-api: algotradingId={}, timeframe={}, error={}",
+                    config.algotradingId(), target, exception.getMessage());
+        }
+    }
+
+    private boolean isFlatWithoutActiveOrders() {
+        return persistenceService.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()).isEmpty()
+                && !persistenceService.hasActiveOrders(config.brokerClientId(), config.instrumentPairId());
+    }
+
+    private static List<SignalType> exitActions(List<SignalType> actions) {
+        return actions.stream()
+                .filter(action -> action == SignalType.BUY_CLOSE || action == SignalType.SELL_CLOSE)
+                .toList();
     }
 
     private void catchUpHistoryIfPending() {

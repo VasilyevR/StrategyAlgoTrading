@@ -49,7 +49,7 @@ class BotOrchestratorMapperTest {
         boolean enabled = Instancio.create(Boolean.class);
         Instant now = Instant.now();
 
-        BotOrchestratorRuleEntity entity = mapper.toRuleEntity(algotradingId, enabled, now);
+        BotOrchestratorRuleEntity entity = mapper.toRuleEntity(algotradingId, enabled, null, null, now);
 
         assertThat(entity.getId()).isNull();
         assertThat(entity.getAlgotradingId()).isEqualTo(algotradingId);

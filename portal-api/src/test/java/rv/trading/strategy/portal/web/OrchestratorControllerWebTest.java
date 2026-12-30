@@ -14,6 +14,8 @@ import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.DirectionMode;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
 import rv.trading.strategy.contracts.enums.IndicatorParameterDataType;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.contracts.enums.SizingMode;
@@ -159,6 +161,49 @@ class OrchestratorControllerWebTest {
         int firstIndex = html.indexOf("id=\"orchestratorTemplateForm\"");
         assertThat(firstIndex).isNotNegative();
         assertThat(html.indexOf("id=\"orchestratorTemplateForm\"", firstIndex + 1)).isEqualTo(-1);
+    }
+
+    @Test
+    void rendersObserverTimeframeModeAndActionTypeBadgesOnRuleAndTemplateCards() throws Exception {
+        when(algotradingService.list(USER_ID, false)).thenReturn(List.of());
+        when(instrumentPairService.list()).thenReturn(List.of());
+        when(timeframeService.list()).thenReturn(List.of(
+                new TimeframeView(1L, TimeframeCode.M1, 60),
+                new TimeframeView(2L, TimeframeCode.M15, 900)
+        ));
+        when(indicatorService.list()).thenReturn(List.of(
+                new IndicatorView(10L, IndicatorCode.MACD, "MACD", "MACD")
+        ));
+        BotOrchestratorConditionView stepUp = new BotOrchestratorConditionView(
+                1L, 10L, IndicatorCode.MACD, Map.of(), "macd",
+                ComparisonOperator.GT, OrchestratorRightOperandType.THRESHOLD, BigDecimal.ONE,
+                null, null, Map.of(), null, 0, 1, OrchestratorActionType.STEP_UP
+        );
+        BotOrchestratorConditionView pause = new BotOrchestratorConditionView(
+                2L, 10L, IndicatorCode.MACD, Map.of(), "macd",
+                ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO,
+                null, null, Map.of(), null, 1, 1, OrchestratorActionType.PAUSE
+        );
+        when(orchestratorService.listRules(USER_ID)).thenReturn(List.of(new BotOrchestratorRuleView(
+                500L, 42L, "BTCUSDT", TimeframeCode.M1, true,
+                OrchestratorMode.STEP_LADDER, 2L, TimeframeCode.M15,
+                List.of(TimeframeCode.M1, TimeframeCode.M15), List.of(1L, 2L),
+                List.of(stepUp, pause), Instant.now(), Instant.now()
+        )));
+        when(templateService.listTemplates(USER_ID, false)).thenReturn(List.of(new BotOrchestratorTemplateView(
+                701L, USER_ID, "Ladder template", null, OrchestratorMode.STEP_LADDER, 2L, TimeframeCode.M15,
+                false, true, List.of(stepUp)
+        )));
+
+        mockMvc.perform(get("/orchestrator").with(user(principal())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"orchestratorRuleForm\"")))
+                .andExpect(content().string(containsString("name=\"observerTimeframeId\"")))
+                .andExpect(content().string(containsString("name=\"conditions[0].actionType\"")))
+                .andExpect(content().string(containsString("Observer: M15")))
+                .andExpect(content().string(containsString(">STEP_LADDER</span>")))
+                .andExpect(content().string(containsString(">STEP_UP</span>")))
+                .andExpect(content().string(containsString(">PAUSE</span>")));
     }
 
     @Test
@@ -351,10 +396,11 @@ class OrchestratorControllerWebTest {
         BotOrchestratorConditionView cond = new BotOrchestratorConditionView(
                 1L, 10L, IndicatorCode.MACD, Map.of("fastPeriod", 14, "mode", "CONTRARIAN_EXTREME"), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD, new BigDecimal("0.00000000"),
-                null, null, Map.of(), null, 0, 1
+                null, null, Map.of(), null, 0, 1, OrchestratorActionType.ACTIVATE
         );
         return new BotOrchestratorRuleView(
                 500L, 1L, "BTCUSDT", TimeframeCode.M1, true,
+                OrchestratorMode.PRIORITY_STICKY, null, null,
                 List.of(TimeframeCode.M15, TimeframeCode.M1),
                 List.of(2L, 1L),
                 List.of(cond),
@@ -371,10 +417,10 @@ class OrchestratorControllerWebTest {
         BotOrchestratorConditionView cond = new BotOrchestratorConditionView(
                 1L, 10L, IndicatorCode.MACD, Map.of("fastPeriod", 14), "macd",
                 ComparisonOperator.LT, OrchestratorRightOperandType.THRESHOLD, BigDecimal.ZERO,
-                null, null, Map.of(), null, 0, 1
+                null, null, Map.of(), null, 0, 1, OrchestratorActionType.ACTIVATE
         );
         return new BotOrchestratorTemplateView(700L, USER_ID, "MACD Filter", null,
-                false, true, List.of(cond));
+                OrchestratorMode.PRIORITY_STICKY, null, null, false, true, List.of(cond));
     }
 
     private static PortalUserPrincipal principal() {

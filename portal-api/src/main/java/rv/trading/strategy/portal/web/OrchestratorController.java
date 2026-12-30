@@ -9,6 +9,8 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import rv.trading.strategy.contracts.enums.ComparisonOperator;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.contracts.enums.OrchestratorMode;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 import rv.trading.strategy.contracts.indicator.IndicatorMetricCatalog;
 import rv.trading.strategy.portal.dto.request.BotOrchestratorAttachTemplateRequest;
@@ -207,6 +209,8 @@ public class OrchestratorController {
         model.addAttribute("paramsByIndicatorId", paramsByIndicatorId);
         model.addAttribute("operators", ComparisonOperator.values());
         model.addAttribute("operandTypes", OrchestratorRightOperandType.values());
+        model.addAttribute("modes", OrchestratorMode.values());
+        model.addAttribute("actionTypes", OrchestratorActionType.values());
     }
 
     private boolean isAdmin(PortalUserPrincipal principal) {

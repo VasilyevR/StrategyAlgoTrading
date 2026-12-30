@@ -3,6 +3,8 @@ package rv.trading.strategy.portal.validation;
 import rv.trading.strategy.contracts.validation.BusinessConstraint;
 import rv.trading.strategy.contracts.validation.BusinessValidationChain;
 import rv.trading.strategy.contracts.validation.BusinessViolation;
+import rv.trading.strategy.contracts.enums.OrchestratorActionType;
+import rv.trading.strategy.portal.dto.request.BotOrchestratorConditionRequest;
 import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 
 import java.util.List;
@@ -19,7 +21,8 @@ public class OrchestratorTimeframesConstraint implements BusinessConstraint<Orch
             return BusinessValidationChain.violation(PortalBusinessError.ORCHESTRATOR_MIN_TIMEFRAMES_REQUIRED);
         }
         Set<Long> distinctRequested = requestedIds.stream().collect(Collectors.toSet());
-        if (distinctRequested.size() < 2 || context.resolvedTimeframes().size() != distinctRequested.size()) {
+        if (distinctRequested.size() < minimumTimeframes(context.request().conditions())
+                || context.resolvedTimeframes().size() != distinctRequested.size()) {
             return BusinessValidationChain.violation(PortalBusinessError.ORCHESTRATOR_MIN_TIMEFRAMES_REQUIRED);
         }
         Set<Long> resolvedIds = context.resolvedTimeframes().stream()
@@ -29,5 +32,12 @@ public class OrchestratorTimeframesConstraint implements BusinessConstraint<Orch
             return BusinessValidationChain.violation(PortalBusinessError.ORCHESTRATOR_BOT_TIMEFRAME_NOT_INCLUDED);
         }
         return Optional.empty();
+    }
+
+    private static int minimumTimeframes(List<BotOrchestratorConditionRequest> conditions) {
+        boolean switchesTimeframes = conditions != null && conditions.stream()
+                .anyMatch(condition -> OrchestratorModeConstraint.resolveAction(condition)
+                        != OrchestratorActionType.PAUSE);
+        return switchesTimeframes ? 2 : 1;
     }
 }
