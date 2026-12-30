@@ -44,7 +44,6 @@ public final class ChopIndicatorEvaluator implements IndicatorEvaluator {
         if (!IndicatorSupport.finite(current)) {
             return IndicatorSupport.empty(Map.of());
         }
-        // CHOP has no direction, so as a FILTER it gates both directions at once; as a TRIGGER it emits nothing.
         boolean trendGatePassed = role == IndicatorRole.FILTER && current <= trendThreshold;
         return IndicatorSupport.evaluation(trendGatePassed, trendGatePassed,
                 Map.of(IndicatorSnapshotKeys.CHOP, current));
