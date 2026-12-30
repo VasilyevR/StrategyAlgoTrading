@@ -103,6 +103,7 @@ public class BotOrchestratorTemplateService {
                     .getOrDefault(template.getId(), List.of())
                     .stream()
                     .map(cond -> toConditionView(cond, indicatorsById))
+                    .sorted(BotOrchestratorConditionView.DISPLAY_ORDER)
                     .toList();
             TimeframeEntity observerTimeframe = template.getObserverTimeframeId() == null
                     ? null
@@ -272,6 +273,7 @@ public class BotOrchestratorTemplateService {
             boolean isAdmin) {
         List<BotOrchestratorConditionView> conditionViews = conditions.stream()
                 .map(cond -> toConditionView(cond, indicatorsById))
+                .sorted(BotOrchestratorConditionView.DISPLAY_ORDER)
                 .toList();
         return mapper.toTemplateView(template, observerTimeframe, isEditable(template, userId, isAdmin), conditionViews);
     }

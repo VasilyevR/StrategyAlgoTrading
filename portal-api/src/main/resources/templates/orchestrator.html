@@ -379,7 +379,7 @@
                 <th:block th:if="${newAction and !stat.first}">
                     <span class="text-body-secondary">)</span><br>
                 </th:block>
-                <span th:if="${newAction}" class="badge text-bg-info-subtle border border-info-subtle me-1"
+                <span th:if="${newAction}" class="badge bg-info-subtle text-info-emphasis border border-info-subtle me-1"
                       th:text="${cond.actionType}"></span>
                 <span th:if="${newAction}" class="text-body-secondary">(</span>
                 <span th:if="${newGroup and !newAction and !stat.first}" class="text-warning fw-bold"> ) OR ( </span>
@@ -433,7 +433,7 @@
                             th:text="${type}"></option>
                 </select>
             </div>
-            <div class="col-md-4 cond-threshold-group">
+            <div class="col-md-2 cond-threshold-group">
                 <label class="form-label small fw-semibold">Threshold</label>
                 <input class="form-control form-control-sm num-col" type="text" inputmode="decimal"
                        name="conditions[0].rightThreshold" placeholder="0.0">
@@ -531,7 +531,7 @@
                                 th:selected="${type == cond.rightOperandType}"></option>
                     </select>
                 </div>
-                <div class="col-md-4 cond-threshold-group"
+                <div class="col-md-2 cond-threshold-group"
                      th:classappend="${cond.rightOperandType.name() == 'INDICATOR_METRIC'} ? 'd-none'">
                     <label class="form-label small fw-semibold">Threshold</label>
                     <input class="form-control form-control-sm num-col" type="text" inputmode="decimal"

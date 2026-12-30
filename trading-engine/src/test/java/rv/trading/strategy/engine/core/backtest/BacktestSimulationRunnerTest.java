@@ -857,7 +857,7 @@ class BacktestSimulationRunnerTest {
                         true,
                         mode,
                         null,
-                        List.of(TimeframeCode.H1),
+                        List.of(TimeframeCode.H1, TimeframeCode.M15),
                         List.of(smaCondition(ComparisonOperator.GT, new BigDecimal("100"), OrchestratorActionType.ACTIVATE))
                 )
         );

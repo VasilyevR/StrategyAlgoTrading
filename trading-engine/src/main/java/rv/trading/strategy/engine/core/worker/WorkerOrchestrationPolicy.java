@@ -73,7 +73,7 @@ class WorkerOrchestrationPolicy {
             return Optional.empty();
         }
         if (activationConditions.isEmpty()) {
-            return fallbackTimeframe();
+            return Optional.empty();
         }
         for (TimeframeCode candidate : orchestrator.timeframes()) {
             BarSeriesBuffer candidateBuffer = buffers.get(candidate);
@@ -119,9 +119,10 @@ class WorkerOrchestrationPolicy {
     }
 
     private Optional<TimeframeCode> fallbackTimeframe() {
-        return orchestrator.mode() == OrchestratorMode.PRIORITY_FALLBACK
-                ? Optional.of(baseTimeframe)
-                : Optional.empty();
+        if (orchestrator.mode() != OrchestratorMode.PRIORITY_FALLBACK) {
+            return Optional.empty();
+        }
+        return Optional.of(ladder.isEmpty() ? baseTimeframe : ladder.getFirst());
     }
 
     private static List<OrchestratorConditionConfig> conditionsOf(OrchestratorRuntimeConfig config,

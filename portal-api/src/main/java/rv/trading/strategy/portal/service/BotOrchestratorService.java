@@ -194,6 +194,7 @@ public class BotOrchestratorService {
                     .getOrDefault(rule.getId(), List.of())
                     .stream()
                     .map(cond -> toConditionView(cond, indicatorsById))
+                    .sorted(BotOrchestratorConditionView.DISPLAY_ORDER)
                     .toList();
             views.add(mapper.toRuleView(rule, bot, pair, activeTf, observerTf, orderedCodes, orderedIds, conditionViews));
         }
@@ -556,6 +557,7 @@ public class BotOrchestratorService {
                 .toList();
         List<BotOrchestratorConditionView> conditionViews = conditions.stream()
                 .map(cond -> toConditionView(cond, indicatorsById))
+                .sorted(BotOrchestratorConditionView.DISPLAY_ORDER)
                 .toList();
         return mapper.toRuleView(rule, bot, pair, activeTf, observerTimeframe, orderedCodes, orderedIds, conditionViews);
     }

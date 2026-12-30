@@ -6,6 +6,7 @@ import rv.trading.strategy.contracts.enums.OrchestratorActionType;
 import rv.trading.strategy.contracts.enums.OrchestratorRightOperandType;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.Map;
 
 public record BotOrchestratorConditionView(
@@ -25,4 +26,8 @@ public record BotOrchestratorConditionView(
         int conditionGroup,
         OrchestratorActionType actionType
 ) {
+    public static final Comparator<BotOrchestratorConditionView> DISPLAY_ORDER = Comparator
+            .comparing(BotOrchestratorConditionView::actionType, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparingInt(BotOrchestratorConditionView::conditionGroup)
+            .thenComparingInt(BotOrchestratorConditionView::sortOrder);
 }

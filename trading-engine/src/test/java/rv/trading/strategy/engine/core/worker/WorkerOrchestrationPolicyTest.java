@@ -152,6 +152,18 @@ class WorkerOrchestrationPolicyTest {
         assertThat(policy.resolveStep(TimeframeCode.H1, observerSeries, FIRST_BAR_OPEN)).isEmpty();
     }
 
+    @Test
+    void fallbackModeReturnsLowestLadderTimeframeEvenAfterRestartOnHigherTimeframe() {
+        WorkerOrchestrationPolicy policy = new WorkerOrchestrationPolicy(
+                config(OrchestratorMode.PRIORITY_FALLBACK, null, List.of(TimeframeCode.H1, TimeframeCode.M15), activation),
+                TimeframeCode.H1,
+                evaluator);
+        when(evaluator.matches(any(), eq(List.of(activation)))).thenReturn(false);
+
+        assertThat(policy.resolveActivation(buffers(TimeframeCode.H1, TimeframeCode.M15)))
+                .contains(TimeframeCode.M15);
+    }
+
     private WorkerOrchestrationPolicy steppingPolicy() {
         return new WorkerOrchestrationPolicy(
                 config(OrchestratorMode.STEP_LADDER, TimeframeCode.M5,
