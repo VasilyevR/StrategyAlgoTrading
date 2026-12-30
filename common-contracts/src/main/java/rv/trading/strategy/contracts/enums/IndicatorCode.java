@@ -11,5 +11,7 @@ public enum IndicatorCode {
     ROC,
     KAMA,
     STOCH,
-    STOCH_RVI
+    STOCH_RVI,
+    ADX,
+    CHOP
 }

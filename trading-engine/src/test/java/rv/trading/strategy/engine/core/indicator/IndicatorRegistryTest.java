@@ -3,8 +3,10 @@ package rv.trading.strategy.engine.core.indicator;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import rv.trading.strategy.contracts.enums.IndicatorCode;
+import rv.trading.strategy.engine.core.indicator.evaluator.AdxIndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.evaluator.AoIndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.evaluator.CciIndicatorEvaluator;
+import rv.trading.strategy.engine.core.indicator.evaluator.ChopIndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.evaluator.CmfIndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.evaluator.KamaIndicatorEvaluator;
 import rv.trading.strategy.engine.core.indicator.evaluator.MacdIndicatorEvaluator;
@@ -25,12 +27,13 @@ import static org.mockito.Mockito.when;
 class IndicatorRegistryTest {
 
     @Test
-    void registryContainsAllElevenEvaluators() {
+    void registryContainsAllEvaluators() {
         IndicatorRegistry registry = new IndicatorRegistry(List.of(
                 new SmaCrossIndicatorEvaluator(), new MacdIndicatorEvaluator(), new CmfIndicatorEvaluator(),
                 new SarIndicatorEvaluator(), new AoIndicatorEvaluator(), new UltimateOscillatorIndicatorEvaluator(),
                 new CciIndicatorEvaluator(), new RocIndicatorEvaluator(), new KamaIndicatorEvaluator(),
-                new StochasticIndicatorEvaluator(), new StochRviIndicatorEvaluator()));
+                new StochasticIndicatorEvaluator(), new StochRviIndicatorEvaluator(),
+                new AdxIndicatorEvaluator(), new ChopIndicatorEvaluator()));
 
         for (IndicatorCode code : IndicatorCode.values()) {
             assertThat(registry.getEvaluator(code.name()).code()).isEqualTo(code.name());
@@ -70,7 +73,8 @@ class IndicatorRegistryTest {
                 new SmaCrossIndicatorEvaluator(), new MacdIndicatorEvaluator(), new CmfIndicatorEvaluator(),
                 new SarIndicatorEvaluator(), new AoIndicatorEvaluator(), new UltimateOscillatorIndicatorEvaluator(),
                 new CciIndicatorEvaluator(), new RocIndicatorEvaluator(), new KamaIndicatorEvaluator(),
-                new StochasticIndicatorEvaluator(), new StochRviIndicatorEvaluator());
+                new StochasticIndicatorEvaluator(), new StochRviIndicatorEvaluator(),
+                new AdxIndicatorEvaluator(), new ChopIndicatorEvaluator());
         IndicatorRegistry localRegistry = new IndicatorRegistry(evaluators);
 
         assertThat(evaluators).extracting(IndicatorEvaluator::code)

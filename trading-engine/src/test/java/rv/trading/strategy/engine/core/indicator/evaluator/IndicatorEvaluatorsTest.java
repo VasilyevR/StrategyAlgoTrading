@@ -52,7 +52,11 @@ class IndicatorEvaluatorsTest {
             new EvaluatorCase(new StochasticIndicatorEvaluator(), Map.of(IndicatorParamKeys.K_PERIOD, 3,
                     IndicatorParamKeys.D_PERIOD, 2), 4, List.of(IndicatorSnapshotKeys.K, IndicatorSnapshotKeys.D)),
             new EvaluatorCase(new StochRviIndicatorEvaluator(), Map.of(IndicatorParamKeys.LENGTH, 1), 7,
-                    List.of(IndicatorSnapshotKeys.STOCH_RVI)));
+                    List.of(IndicatorSnapshotKeys.STOCH_RVI)),
+            new EvaluatorCase(new AdxIndicatorEvaluator(), Map.of(IndicatorParamKeys.PERIOD, 2), 6,
+                    List.of(IndicatorSnapshotKeys.ADX)),
+            new EvaluatorCase(new ChopIndicatorEvaluator(), Map.of(IndicatorParamKeys.PERIOD, 2), 3,
+                    List.of(IndicatorSnapshotKeys.CHOP)));
 
     static Stream<EvaluatorCase> allEvaluators() {
         return CASES.stream();
@@ -352,6 +356,76 @@ class IndicatorEvaluatorsTest {
                         IndicatorParamKeys.PERIOD_3, 28));
         assertInvalid(new SarIndicatorEvaluator(), IndicatorCode.SAR,
                 Map.of(IndicatorParamKeys.ACCELERATION_START, 0.3, IndicatorParamKeys.MAX_ACCELERATION, 0.2));
+        assertInvalid(new AdxIndicatorEvaluator(), IndicatorCode.ADX,
+                Map.of(IndicatorParamKeys.TREND_THRESHOLD, 150.0));
+        assertInvalid(new ChopIndicatorEvaluator(), IndicatorCode.CHOP,
+                Map.of(IndicatorParamKeys.PERIOD, 1));
+    }
+
+    @Test
+    void adxGatesBothDirectionsOnlyWhileTrendStrengthReachesThreshold() {
+        AdxIndicatorEvaluator evaluator = new AdxIndicatorEvaluator();
+        Map<String, Object> params = Map.of(IndicatorParamKeys.PERIOD, 3, IndicatorParamKeys.TREND_THRESHOLD, 25.0);
+
+        IndicatorEvaluation trend = evaluator.evaluate(IndicatorTestSeries.rising(30), IndicatorRole.FILTER, params);
+        IndicatorEvaluation flat = evaluator.evaluate(IndicatorTestSeries.of(30, index -> 100.0, index -> 101.0,
+                index -> 99.0, index -> 100.0), IndicatorRole.FILTER, params);
+
+        assertDirection(trend, true, true);
+        assertDirection(flat, false, false);
+        assertThat(((Number) flat.snapshot().get(IndicatorSnapshotKeys.ADX)).doubleValue())
+                .isCloseTo(0.0, offset(1.0e-9));
+    }
+
+    @Test
+    void adxAndChopEmitNoDirectionalTriggerButStillExposeTheirValues() {
+        IndicatorEvaluation adx = new AdxIndicatorEvaluator().evaluate(IndicatorTestSeries.rising(30),
+                IndicatorRole.TRIGGER, Map.of(IndicatorParamKeys.PERIOD, 3));
+        IndicatorEvaluation chop = new ChopIndicatorEvaluator().evaluate(trendingSeries(30),
+                IndicatorRole.TRIGGER, Map.of(IndicatorParamKeys.PERIOD, 5));
+
+        assertDirection(adx, false, false);
+        assertThat(adx.snapshot()).containsKey(IndicatorSnapshotKeys.ADX);
+        assertDirection(chop, false, false);
+        assertThat(chop.snapshot()).containsKey(IndicatorSnapshotKeys.CHOP);
+    }
+
+    @Test
+    void chopGatesBothDirectionsOnlyWhileMarketIsTrending() {
+        ChopIndicatorEvaluator evaluator = new ChopIndicatorEvaluator();
+        Map<String, Object> params = Map.of(IndicatorParamKeys.PERIOD, 5, IndicatorParamKeys.TREND_THRESHOLD, 38.2);
+
+        IndicatorEvaluation trend = evaluator.evaluate(trendingSeries(30), IndicatorRole.FILTER, params);
+        IndicatorEvaluation choppy = evaluator.evaluate(choppySeries(30), IndicatorRole.FILTER, params);
+
+        assertDirection(trend, true, true);
+        assertDirection(choppy, false, false);
+        assertThat(((Number) choppy.snapshot().get(IndicatorSnapshotKeys.CHOP)).doubleValue())
+                .isCloseTo(100.0, offset(1.0e-6));
+    }
+
+    @Test
+    void chopIsUndefinedWhenPricesNeverMove() {
+        IndicatorEvaluation result = new ChopIndicatorEvaluator().evaluate(IndicatorTestSeries.of(30,
+                index -> 100.0, index -> 100.0, index -> 100.0, index -> 100.0),
+                IndicatorRole.FILTER, Map.of(IndicatorParamKeys.PERIOD, 5));
+
+        assertDirection(result, false, false);
+        assertThat(result.snapshot()).isEmpty();
+    }
+
+    @Test
+    void adxAndChopStayEmptyUntilTheirWarmUpCompletes() {
+        Map<String, Object> params = Map.of(IndicatorParamKeys.PERIOD, 2);
+
+        assertThat(new AdxIndicatorEvaluator().evaluate(IndicatorTestSeries.rising(5), IndicatorRole.FILTER,
+                params).snapshot()).isEmpty();
+        assertThat(new AdxIndicatorEvaluator().evaluate(IndicatorTestSeries.rising(6), IndicatorRole.FILTER,
+                params).snapshot()).containsKey(IndicatorSnapshotKeys.ADX);
+        assertThat(new ChopIndicatorEvaluator().evaluate(trendingSeries(2), IndicatorRole.FILTER,
+                params).snapshot()).isEmpty();
+        assertThat(new ChopIndicatorEvaluator().evaluate(trendingSeries(3), IndicatorRole.FILTER,
+                params).snapshot()).containsKey(IndicatorSnapshotKeys.CHOP);
     }
 
     private static void assertTrend(IndicatorEvaluator evaluator, Map<String, Object> params, boolean expectTrend) {
@@ -364,6 +438,16 @@ class IndicatorEvaluatorsTest {
     private static void assertDirection(IndicatorEvaluation result, boolean up, boolean down) {
         assertThat(DirectionBitMask.hasUp(result.directionMask())).isEqualTo(up);
         assertThat(DirectionBitMask.hasDown(result.directionMask())).isEqualTo(down);
+    }
+
+    private static BarSeries trendingSeries(int count) {
+        return IndicatorTestSeries.of(count, index -> 100.0 + index * 10.0, index -> 100.5 + index * 10.0,
+                index -> 99.5 + index * 10.0, index -> 100.0 + index * 10.0);
+    }
+
+    private static BarSeries choppySeries(int count) {
+        return IndicatorTestSeries.of(count, index -> 100.0, index -> 101.5, index -> 99.5,
+                index -> index % 2 == 0 ? 100.0 : 101.0);
     }
 
     private static BarSeries cciSeries(double... typicalPrices) {

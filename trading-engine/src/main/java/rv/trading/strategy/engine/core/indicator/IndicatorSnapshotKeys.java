@@ -18,6 +18,8 @@ public final class IndicatorSnapshotKeys {
     public static final String K = "k";
     public static final String D = "d";
     public static final String STOCH_RVI = "stochRvi";
+    public static final String ADX = "adx";
+    public static final String CHOP = "chop";
 
     private IndicatorSnapshotKeys() {
     }

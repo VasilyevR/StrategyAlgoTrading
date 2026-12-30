@@ -44,6 +44,8 @@ public final class IndicatorMetricCatalog {
         catalog.put(IndicatorCode.KAMA, List.of("kama", "close"));
         catalog.put(IndicatorCode.STOCH, List.of("k", "d"));
         catalog.put(IndicatorCode.STOCH_RVI, List.of("stochRvi"));
+        catalog.put(IndicatorCode.ADX, List.of("adx"));
+        catalog.put(IndicatorCode.CHOP, List.of("chop"));
         return Map.copyOf(catalog);
     }
 }

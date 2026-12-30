@@ -50,6 +50,13 @@ public final class IndicatorParams {
         throw invalid(code, key, value);
     }
 
+    public static double percentageValue(IndicatorCode code, Map<String, Object> params, String key,
+            double defaultValue) {
+        double result = doubleValue(code, params, key, defaultValue);
+        require(code, result >= 0.0 && result <= 100.0, "Parameter '" + key + "' must be between 0 and 100");
+        return result;
+    }
+
     public static <E extends Enum<E>> E enumValue(Map<String, Object> params, String key, Class<E> enumType,
             E defaultValue) {
         return enumValue(null, params, key, enumType, defaultValue);

@@ -27,6 +27,7 @@ public final class IndicatorParamKeys {
     public static final String K_PERIOD = "kPeriod";
     public static final String D_PERIOD = "dPeriod";
     public static final String LENGTH = "length";
+    public static final String TREND_THRESHOLD = "trendThreshold";
 
     private IndicatorParamKeys() {
     }

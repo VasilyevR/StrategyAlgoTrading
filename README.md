@@ -13,7 +13,7 @@ Users compose custom trading strategies in a no-code **Strategy Builder** (combi
 ## Key Features
 
 - **Low-Latency Execution on Java 25 Virtual Threads:** Dedicated Virtual Thread per active bot instance with `ReentrantLock` synchronization (zero `synchronized` blocks on hot paths to prevent carrier-thread pinning).
-- **Modular Technical Analysis Engine (`ta4j-core`):** 11 stateless indicator evaluators (`SMA_CROSS`, `MACD`, `CMF`, `SAR`, `AO`, `ULTOSC`, `CCI`, `ROC`, `KAMA`, `STOCH`, `STOCH_RVI` including custom Ehlers Stochastic RVI) evaluated into `java.util.BitSet` direction masks.
+- **Modular Technical Analysis Engine (`ta4j-core`):** 13 stateless indicator evaluators (`SMA_CROSS`, `MACD`, `CMF`, `SAR`, `AO`, `ULTOSC`, `CCI`, `ROC`, `KAMA`, `STOCH`, `STOCH_RVI` including custom Ehlers Stochastic RVI, plus the non-directional trend/flat filters `ADX` and `CHOP`) evaluated into `java.util.BitSet` direction masks.
 - **Flexible Exit & Risk Management:** Supports signal-based market exits, exchange-native atomic Trailing Stop-Loss updates on candle close (e.g., Parabolic SAR), hybrid exits, and risk-percentage position sizing.
 - **Proprietary Strategy Sharing (RBAC):** Fine-grained access control allowing authors to share live executable strategies while keeping indicator formulas private (`allow_copy` flag).
 - **Strict Microservice Table Ownership:** Each PostgreSQL table has a single owning service; cross-service reads use internal REST contracts (`@HttpExchange` + `RestClient`) secured via constant-time `X-Internal-Token` authentication.

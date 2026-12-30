@@ -81,7 +81,8 @@ class SharedContractTypesTest {
         assertThat(IndicatorCode.values()).containsExactly(
                 IndicatorCode.SMA_CROSS, IndicatorCode.MACD, IndicatorCode.CMF, IndicatorCode.SAR,
                 IndicatorCode.AO, IndicatorCode.ULTOSC, IndicatorCode.CCI, IndicatorCode.ROC,
-                IndicatorCode.KAMA, IndicatorCode.STOCH, IndicatorCode.STOCH_RVI
+                IndicatorCode.KAMA, IndicatorCode.STOCH, IndicatorCode.STOCH_RVI, IndicatorCode.ADX,
+                IndicatorCode.CHOP
         );
         assertThat(IndicatorConditionType.values()).containsExactly(
                 IndicatorConditionType.CROSS, IndicatorConditionType.THRESHOLD, IndicatorConditionType.RANGE
