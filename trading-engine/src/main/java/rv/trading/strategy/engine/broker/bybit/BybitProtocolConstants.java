@@ -30,6 +30,14 @@ public final class BybitProtocolConstants {
     public static final String RET_MSG_KEY = "retMsg";
     public static final String ORDER_ID_KEY = "orderId";
     public static final String TOTAL_AVAILABLE_BALANCE_KEY = "totalAvailableBalance";
+    public static final String TOTAL_MARGIN_BALANCE_KEY = "totalMarginBalance";
+    public static final String TOTAL_EQUITY_KEY = "totalEquity";
+    public static final String TOTAL_INITIAL_MARGIN_KEY = "totalInitialMargin";
+    public static final String EQUITY_KEY = "equity";
+    public static final String TOTAL_POSITION_IM_KEY = "totalPositionIM";
+    public static final String TOTAL_ORDER_IM_KEY = "totalOrderIM";
+    public static final String LOCKED_KEY = "locked";
+    public static final String BONUS_KEY = "bonus";
     public static final String LIST_KEY = "list";
     public static final String COIN_KEY = "coin";
     public static final String AVAILABLE_TO_WITHDRAW_KEY = "availableToWithdraw";

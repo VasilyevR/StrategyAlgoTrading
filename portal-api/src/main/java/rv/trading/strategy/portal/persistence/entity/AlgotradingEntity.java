@@ -65,6 +65,9 @@ public class AlgotradingEntity extends BaseEntity {
     @Column(name = "leverage", nullable = false)
     private Integer leverage = 1;
 
+    @Column(name = "max_margin_share_pct", nullable = false, precision = 5, scale = 2)
+    private BigDecimal maxMarginSharePct = new BigDecimal("100.00");
+
     @Column(name = "archived_at")
     private Instant archivedAt;
 }

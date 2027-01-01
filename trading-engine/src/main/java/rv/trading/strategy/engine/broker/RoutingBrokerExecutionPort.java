@@ -3,6 +3,7 @@ package rv.trading.strategy.engine.broker;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 import rv.trading.strategy.engine.core.port.credentials.BrokerCredentialsPort;
+import rv.trading.strategy.engine.core.port.execution.AccountMarginSnapshot;
 import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
 import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
@@ -34,6 +35,12 @@ public class RoutingBrokerExecutionPort implements BrokerExecutionPort {
     public BigDecimal getAvailableBalance(long brokerClientId, long instrumentPairId) {
         DecryptedBrokerCredentials credentials = loadCredentials(brokerClientId);
         return adapterFor(credentials).getAvailableBalance(credentials, instrumentPairId);
+    }
+
+    @Override
+    public AccountMarginSnapshot getAccountMarginSnapshot(long brokerClientId, long instrumentPairId) {
+        DecryptedBrokerCredentials credentials = loadCredentials(brokerClientId);
+        return adapterFor(credentials).getAccountMarginSnapshot(credentials, instrumentPairId);
     }
 
     @Override

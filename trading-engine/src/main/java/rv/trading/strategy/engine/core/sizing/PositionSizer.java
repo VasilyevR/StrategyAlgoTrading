@@ -1,5 +1,6 @@
 package rv.trading.strategy.engine.core.sizing;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.ta4j.core.BarSeries;
 import rv.trading.strategy.contracts.dto.internal.AlgotradingRuntimeConfig;
@@ -9,6 +10,7 @@ import rv.trading.strategy.contracts.enums.PositionSide;
 import rv.trading.strategy.contracts.enums.SizingMode;
 import rv.trading.strategy.engine.core.indicator.IndicatorRegistry;
 import rv.trading.strategy.engine.core.indicator.TrailingStopIndicator;
+import rv.trading.strategy.engine.core.port.execution.AccountMarginSnapshot;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
 
 import java.math.BigDecimal;
@@ -22,20 +24,28 @@ public class PositionSizer {
     public static final String ABOVE_MAX_ORDER_QTY_MESSAGE = "Calculated quantity exceeds the maximum order quantity";
     public static final String BELOW_MIN_NOTIONAL_MESSAGE = "Calculated order value is below the minimum notional value";
 
-    private static final BigDecimal BUYING_POWER_BUFFER = new BigDecimal("0.95");
-
     private final BrokerExecutionPort brokerExecutionPort;
     private final IndicatorRegistry indicatorRegistry;
+    private final AccountMarginGuard accountMarginGuard;
 
     public PositionSizer(BrokerExecutionPort brokerExecutionPort, IndicatorRegistry indicatorRegistry) {
+        this(brokerExecutionPort, indicatorRegistry, new AccountMarginGuard());
+    }
+
+    @Autowired
+    public PositionSizer(BrokerExecutionPort brokerExecutionPort,
+                         IndicatorRegistry indicatorRegistry,
+                         AccountMarginGuard accountMarginGuard) {
         this.brokerExecutionPort = brokerExecutionPort;
         this.indicatorRegistry = indicatorRegistry;
+        this.accountMarginGuard = accountMarginGuard;
     }
 
     public BigDecimal calculateQuantity(AlgotradingRuntimeConfig config, BarSeries series, PositionSide side,
                                         BigDecimal entryPrice) {
         boolean riskPercent = config.sizingMode() == SizingMode.RISK_PERCENT;
         BigDecimal quantity;
+        AccountMarginSnapshot snapshot = null;
         if (config.sizingMode() == SizingMode.FIXED_VOLUME) {
             quantity = floorToStep(config.orderVolume(), config.stepSize(), false);
         } else if (riskPercent) {
@@ -58,23 +68,21 @@ public class PositionSizer {
             if (distance.signum() <= 0) {
                 throw new OrderSizingException(INVALID_STOP_MESSAGE);
             }
-            BigDecimal balance = brokerExecutionPort.getAvailableBalance(
+            snapshot = brokerExecutionPort.getAccountMarginSnapshot(
                     config.brokerClientId(), config.instrumentPairId());
-            if (balance == null || balance.signum() <= 0) {
+            BigDecimal riskBaseBalance = snapshot.totalMarginBalance() != null
+                    ? snapshot.totalMarginBalance()
+                    : snapshot.availableBalance();
+            if (riskBaseBalance == null || riskBaseBalance.signum() <= 0) {
                 throw new OrderSizingException(ZERO_QUANTITY_MESSAGE, true);
             }
-            BigDecimal riskAmount = balance.multiply(config.orderVolume()).divide(
+            BigDecimal riskAmount = riskBaseBalance.multiply(config.orderVolume()).divide(
                     BigDecimal.valueOf(100), 12, RoundingMode.HALF_UP);
             BigDecimal rawQty = riskAmount.divide(distance, 12, RoundingMode.HALF_UP);
-            int leverage = config.leverage() == null ? 1 : config.leverage();
-            BigDecimal maxNotional = balance.multiply(BigDecimal.valueOf(leverage))
-                    .multiply(BUYING_POWER_BUFFER);
-            BigDecimal maxBuyingPowerQty = maxNotional.divide(entryPrice, 12, RoundingMode.DOWN);
-            BigDecimal cappedQty = rawQty.min(maxBuyingPowerQty);
             if (config.maxOrderQty() != null) {
-                cappedQty = cappedQty.min(config.maxOrderQty());
+                rawQty = rawQty.min(config.maxOrderQty());
             }
-            quantity = floorToStep(cappedQty, config.stepSize(), true);
+            quantity = floorToStep(rawQty, config.stepSize(), true);
         } else {
             throw new OrderSizingException(ZERO_QUANTITY_MESSAGE);
         }
@@ -82,6 +90,13 @@ public class PositionSizer {
             throw new OrderSizingException(ZERO_QUANTITY_MESSAGE, riskPercent);
         }
         validateConfiguredLimits(config, quantity, entryPrice, riskPercent);
+        if (riskPercent) {
+            accountMarginGuard.validateMargin(config, snapshot, quantity, entryPrice);
+        } else if (accountMarginGuard.hasConfiguredLimits(config)) {
+            AccountMarginSnapshot fixedSnapshot = brokerExecutionPort.getAccountMarginSnapshot(
+                    config.brokerClientId(), config.instrumentPairId());
+            accountMarginGuard.validateMargin(config, fixedSnapshot, quantity, entryPrice);
+        }
         return quantity;
     }
 

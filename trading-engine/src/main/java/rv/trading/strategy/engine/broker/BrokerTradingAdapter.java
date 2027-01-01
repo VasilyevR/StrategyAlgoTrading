@@ -1,6 +1,7 @@
 package rv.trading.strategy.engine.broker;
 
 import rv.trading.strategy.contracts.enums.BrokerCode;
+import rv.trading.strategy.engine.core.port.execution.AccountMarginSnapshot;
 import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
 import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
 import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
@@ -17,6 +18,13 @@ public interface BrokerTradingAdapter {
 
     BigDecimal getAvailableBalance(DecryptedBrokerCredentials credentials,
                                    long instrumentPairId);
+
+    default AccountMarginSnapshot getAccountMarginSnapshot(DecryptedBrokerCredentials credentials,
+                                                           long instrumentPairId) {
+        BigDecimal available = getAvailableBalance(credentials, instrumentPairId);
+        BigDecimal normalized = available == null ? BigDecimal.ZERO : available;
+        return new AccountMarginSnapshot(normalized, normalized, BigDecimal.ZERO);
+    }
 
     OrderExecutionReceipt placeOrder(DecryptedBrokerCredentials credentials,
                                      PlaceOrderCommand command);

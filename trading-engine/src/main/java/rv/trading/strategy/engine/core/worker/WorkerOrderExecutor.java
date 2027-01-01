@@ -14,6 +14,7 @@ import rv.trading.strategy.contracts.enums.TimeframeCode;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionPort;
 import rv.trading.strategy.engine.core.port.execution.OrderExecutionReceipt;
 import rv.trading.strategy.engine.core.port.execution.PlaceOrderCommand;
+import rv.trading.strategy.engine.core.sizing.AccountMarginGuard;
 import rv.trading.strategy.engine.core.sizing.OrderSizingException;
 import rv.trading.strategy.engine.core.sizing.PositionSizer;
 import rv.trading.strategy.engine.persistence.entity.OrderEntity;
@@ -34,6 +35,7 @@ class WorkerOrderExecutor {
     private final WorkerPersistenceService persistenceService;
     private final PositionSizer positionSizer;
     private final WorkerStopLossManager stopLossManager;
+    private final AccountMarginGuard accountMarginGuard;
 
     WorkerOrderExecutor(AlgotradingRuntimeConfig config,
                         Supplier<BarSeriesBuffer> activeBufferSupplier,
@@ -41,12 +43,24 @@ class WorkerOrderExecutor {
                         WorkerPersistenceService persistenceService,
                         PositionSizer positionSizer,
                         WorkerStopLossManager stopLossManager) {
+        this(config, activeBufferSupplier, brokerExecutionPort, persistenceService,
+                positionSizer, stopLossManager, new AccountMarginGuard());
+    }
+
+    WorkerOrderExecutor(AlgotradingRuntimeConfig config,
+                        Supplier<BarSeriesBuffer> activeBufferSupplier,
+                        BrokerExecutionPort brokerExecutionPort,
+                        WorkerPersistenceService persistenceService,
+                        PositionSizer positionSizer,
+                        WorkerStopLossManager stopLossManager,
+                        AccountMarginGuard accountMarginGuard) {
         this.config = config;
         this.activeBufferSupplier = activeBufferSupplier;
         this.brokerExecutionPort = brokerExecutionPort;
         this.persistenceService = persistenceService;
         this.positionSizer = positionSizer;
         this.stopLossManager = stopLossManager;
+        this.accountMarginGuard = accountMarginGuard;
     }
 
     void executeAction(SignalType action, BigDecimal triggerPrice, SignalEntity signal) {
@@ -66,6 +80,11 @@ class WorkerOrderExecutor {
     }
 
     void executeOpen(SignalType action, BigDecimal triggerPrice, SignalEntity signal, Instant barBeginTime) {
+        accountMarginGuard.executeWithAccountLock(config.brokerClientId(),
+                () -> executeOpenLocked(action, triggerPrice, signal, barBeginTime));
+    }
+
+    private void executeOpenLocked(SignalType action, BigDecimal triggerPrice, SignalEntity signal, Instant barBeginTime) {
         if (persistenceService.loadOpenPosition(config.brokerClientId(), config.instrumentPairId()).isPresent()
                 || persistenceService.hasActiveOrders(config.brokerClientId(), config.instrumentPairId())) {
             persistenceService.updateSignalStatus(signal, SignalStatus.IGNORED, null);

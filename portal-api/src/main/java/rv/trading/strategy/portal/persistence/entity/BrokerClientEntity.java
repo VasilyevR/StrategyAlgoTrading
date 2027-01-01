@@ -10,6 +10,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import rv.trading.strategy.contracts.enums.BrokerClientStatus;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
@@ -38,6 +39,9 @@ public class BrokerClientEntity extends BaseEntity {
 
     @Column(name = "is_paper", nullable = false)
     private boolean paper;
+
+    @Column(name = "max_margin_utilization_pct", precision = 5, scale = 2)
+    private BigDecimal maxMarginUtilizationPct;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 32)

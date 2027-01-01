@@ -65,6 +65,11 @@
                                 th:selected="${lev == 1}"></option>
                     </select>
                 </div>
+                <div class="col-12 col-sm-6 col-lg-2">
+                    <label class="form-label small fw-semibold" for="botMaxMarginShare">Max margin share %</label>
+                    <input id="botMaxMarginShare" class="form-control num-col" name="maxMarginSharePct"
+                           type="number" min="0.01" max="100" step="0.01" value="100">
+                </div>
                 <div class="col-12 col-lg-1 d-grid">
                     <button class="btn btn-primary w-100" type="submit">Create</button>
                 </div>
@@ -97,6 +102,7 @@
                         <th>Sizing</th>
                         <th>Volume</th>
                         <th>Leverage</th>
+                        <th>Max share</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
@@ -130,6 +136,7 @@
                             <td th:text="${bot.sizingMode}"></td>
                             <td class="num-col text-nowrap" th:text="${@fmt.qty(bot.orderVolume)}"></td>
                             <td class="num-col text-nowrap" th:text="${bot.leverage + 'x'}"></td>
+                            <td class="num-col text-nowrap" th:text="${bot.maxMarginSharePct != null ? @fmt.qty(bot.maxMarginSharePct) + '%' : '100%'}"></td>
                             <td>
                                 <div class="d-flex flex-column gap-1 text-nowrap">
                                     <div><span th:replace="~{fragments/ui :: statusBadge(${bot.status})}"></span></div>
@@ -192,7 +199,7 @@
                             </td>
                         </tr>
                         <tr th:if="${bot.status != archivedStatus}" class="border-0">
-                            <td colspan="11" class="p-0 border-0">
+                            <td colspan="12" class="p-0 border-0">
                                 <div class="collapse" th:id="${'editBot-' + bot.id}">
                                     <form class="p-3 bg-body-tertiary border-bottom row g-2 align-items-end text-wrap"
                                           th:action="@{/bots/{id}/parameters(id=${bot.id}, showArchived=${showArchived})}"
@@ -232,6 +239,12 @@
                                                         th:selected="${tf.id == bot.timeframeId}"></option>
                                             </select>
                                         </div>
+                                        <div class="col-6 col-md-3">
+                                            <label class="form-label small fw-semibold" th:for="${'editMaxMarginShare-' + bot.id}">Max margin share %</label>
+                                            <input th:id="${'editMaxMarginShare-' + bot.id}" class="form-control form-control-sm num-col"
+                                                   name="maxMarginSharePct" type="number" min="0.01" max="100" step="0.01"
+                                                   th:value="${bot.maxMarginSharePct != null ? @fmt.qty(bot.maxMarginSharePct) : '100'}">
+                                        </div>
                                         <div class="col-12 col-md-10">
                                             <div class="d-flex flex-wrap align-items-center gap-2"
                                                  th:if="${botsWithClosedPositions != null and botsWithClosedPositions.contains(bot.id)}"
@@ -261,7 +274,7 @@
                         </tr>
                     </th:block>
                     <th:block th:if="${#lists.isEmpty(bots)}">
-                        <tr th:replace="~{fragments/ui :: emptyRow(11, 'No bots configured.')}"></tr>
+                        <tr th:replace="~{fragments/ui :: emptyRow(12, 'No bots configured.')}"></tr>
                     </th:block>
                     </tbody>
                 </table>

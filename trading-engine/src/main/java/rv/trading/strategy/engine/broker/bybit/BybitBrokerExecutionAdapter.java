@@ -12,6 +12,7 @@ import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.engine.broker.BrokerTradingAdapter;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
 import rv.trading.strategy.engine.config.TradingEngineProperties;
+import rv.trading.strategy.engine.core.port.execution.AccountMarginSnapshot;
 import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
 import rv.trading.strategy.engine.core.port.execution.BrokerErrorReason;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionException;
@@ -39,9 +40,12 @@ import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.ENDPOIN
 import static rv.trading.strategy.engine.broker.bybit.BybitErrorMessages.MISSING_INSTRUMENT_CONFIG;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ACCOUNT_TYPE_PARAM;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.AVAILABLE_TO_WITHDRAW_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.BONUS_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.COIN_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.CUM_EXEC_FEE_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.CUM_EXEC_QTY_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.EQUITY_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.LOCKED_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ORDER_ID_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.ORDER_STATUS_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.QUERY_EQUALS;
@@ -49,6 +53,11 @@ import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.RET
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.RET_MSG_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.RESULT_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TOTAL_AVAILABLE_BALANCE_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TOTAL_EQUITY_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TOTAL_INITIAL_MARGIN_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TOTAL_MARGIN_BALANCE_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TOTAL_ORDER_IM_KEY;
+import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.TOTAL_POSITION_IM_KEY;
 import static rv.trading.strategy.engine.broker.bybit.BybitProtocolConstants.WALLET_BALANCE_KEY;
 
 @Slf4j
@@ -98,27 +107,38 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
     @Override
     public BigDecimal getAvailableBalance(DecryptedBrokerCredentials credentials,
                                           long instrumentPairId) {
+        return getAccountMarginSnapshot(credentials, instrumentPairId).availableBalance();
+    }
+
+    @Override
+    public AccountMarginSnapshot getAccountMarginSnapshot(DecryptedBrokerCredentials credentials,
+                                                          long instrumentPairId) {
         String queryString = ACCOUNT_TYPE_PARAM + QUERY_EQUALS + UNIFIED;
         JsonNode response = httpClient.get(credentials, BybitV5Endpoint.GET_WALLET, queryString);
         if (response == null) {
-            return BigDecimal.ZERO;
+            return new AccountMarginSnapshot(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
         }
         JsonNode result = response.path(RESULT_KEY);
-        JsonNode totalAvailable = result.path(TOTAL_AVAILABLE_BALANCE_KEY);
-        if (hasValue(totalAvailable)) {
-            return payloadMapper.decimal(totalAvailable);
-        }
         JsonNode wallets = result.path(BybitProtocolConstants.LIST_KEY);
-        if (!wallets.isArray()) {
-            return BigDecimal.ZERO;
+        if (wallets.isArray() && !wallets.isEmpty()) {
+            return parseWalletMarginSnapshot(wallets.get(0));
         }
-        for (JsonNode wallet : wallets) {
-            BigDecimal availableBalance = availableBalance(wallet);
-            if (availableBalance != null) {
-                return availableBalance;
+        BigDecimal totalAvailable = nonBlankDecimal(result.path(TOTAL_AVAILABLE_BALANCE_KEY));
+        if (totalAvailable != null) {
+            BigDecimal totalMarginBalance = nonBlankDecimal(result.path(TOTAL_MARGIN_BALANCE_KEY));
+            if (totalMarginBalance == null) {
+                totalMarginBalance = nonBlankDecimal(result.path(TOTAL_EQUITY_KEY));
             }
+            if (totalMarginBalance == null) {
+                totalMarginBalance = totalAvailable;
+            }
+            BigDecimal totalInitialMargin = nonBlankDecimal(result.path(TOTAL_INITIAL_MARGIN_KEY));
+            if (totalInitialMargin == null) {
+                totalInitialMargin = BigDecimal.ZERO;
+            }
+            return new AccountMarginSnapshot(totalMarginBalance, totalAvailable, totalInitialMargin);
         }
-        return BigDecimal.ZERO;
+        return new AccountMarginSnapshot(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
     }
 
     @Override
@@ -338,29 +358,79 @@ public class BybitBrokerExecutionAdapter implements BrokerTradingAdapter {
                 null, BigDecimal.ZERO, null, null);
     }
 
-    private BigDecimal availableBalance(JsonNode wallet) {
-        JsonNode totalAvailable = wallet.path(TOTAL_AVAILABLE_BALANCE_KEY);
-        if (hasValue(totalAvailable)) {
-            return payloadMapper.decimal(totalAvailable);
+    private AccountMarginSnapshot parseWalletMarginSnapshot(JsonNode wallet) {
+        JsonNode usdtCoin = findUsdtCoin(wallet);
+        BigDecimal totalMarginBalance = nonBlankDecimal(wallet.path(TOTAL_MARGIN_BALANCE_KEY));
+        if (totalMarginBalance == null) {
+            totalMarginBalance = nonBlankDecimal(wallet.path(TOTAL_EQUITY_KEY));
         }
+        if (totalMarginBalance == null && usdtCoin != null) {
+            totalMarginBalance = nonBlankDecimal(usdtCoin.path(WALLET_BALANCE_KEY));
+            if (totalMarginBalance == null) {
+                totalMarginBalance = nonBlankDecimal(usdtCoin.path(EQUITY_KEY));
+            }
+        }
+        if (totalMarginBalance == null) {
+            totalMarginBalance = BigDecimal.ZERO;
+        }
+
+        BigDecimal totalInitialMargin = nonBlankDecimal(wallet.path(TOTAL_INITIAL_MARGIN_KEY));
+        if (totalInitialMargin == null) {
+            if (usdtCoin != null) {
+                BigDecimal positionIm = payloadMapper.decimal(usdtCoin.path(TOTAL_POSITION_IM_KEY));
+                BigDecimal orderIm = payloadMapper.decimal(usdtCoin.path(TOTAL_ORDER_IM_KEY));
+                totalInitialMargin = positionIm.add(orderIm);
+            } else {
+                totalInitialMargin = BigDecimal.ZERO;
+            }
+        }
+
+        BigDecimal availableBalance = nonBlankDecimal(wallet.path(TOTAL_AVAILABLE_BALANCE_KEY));
+        if (availableBalance == null && usdtCoin != null) {
+            BigDecimal walletBalance = nonBlankDecimal(usdtCoin.path(WALLET_BALANCE_KEY));
+            if (walletBalance != null) {
+                BigDecimal positionIm = payloadMapper.decimal(usdtCoin.path(TOTAL_POSITION_IM_KEY));
+                BigDecimal orderIm = payloadMapper.decimal(usdtCoin.path(TOTAL_ORDER_IM_KEY));
+                BigDecimal locked = payloadMapper.decimal(usdtCoin.path(LOCKED_KEY));
+                BigDecimal bonus = payloadMapper.decimal(usdtCoin.path(BONUS_KEY));
+                BigDecimal derived = walletBalance.subtract(positionIm)
+                        .subtract(orderIm)
+                        .subtract(locked)
+                        .subtract(bonus);
+                availableBalance = derived.signum() < 0 ? BigDecimal.ZERO : derived;
+            } else {
+                BigDecimal availableToWithdraw = nonBlankDecimal(usdtCoin.path(AVAILABLE_TO_WITHDRAW_KEY));
+                availableBalance = availableToWithdraw == null ? BigDecimal.ZERO : availableToWithdraw;
+            }
+        }
+        if (availableBalance == null) {
+            availableBalance = BigDecimal.ZERO;
+        }
+        return new AccountMarginSnapshot(totalMarginBalance, availableBalance, totalInitialMargin);
+    }
+
+    private static JsonNode findUsdtCoin(JsonNode wallet) {
         JsonNode coins = wallet.path(COIN_KEY);
         if (!coins.isArray()) {
             return null;
         }
         for (JsonNode coin : coins) {
             if (USDT.equals(coin.path(COIN_KEY).asString())) {
-                JsonNode available = coin.path(AVAILABLE_TO_WITHDRAW_KEY);
-                if (!hasValue(available)) {
-                    available = coin.path(WALLET_BALANCE_KEY);
-                }
-                return payloadMapper.decimal(available);
+                return coin;
             }
         }
         return null;
     }
 
-    private static boolean hasValue(JsonNode value) {
-        return !value.isMissingNode() && !value.isNull();
+    private BigDecimal nonBlankDecimal(JsonNode node) {
+        if (!hasNonBlankValue(node)) {
+            return null;
+        }
+        return payloadMapper.decimal(node);
+    }
+
+    private static boolean hasNonBlankValue(JsonNode value) {
+        return value != null && !value.isMissingNode() && !value.isNull() && !value.asString().isBlank();
     }
 
     private String resolveSymbol(long instrumentPairId) {

@@ -95,6 +95,7 @@ class BrokerClientMapperTest {
         assertThat(entity.getEncryptedApiKey()).isEqualTo(encryptedApiKey);
         assertThat(entity.getEncryptedApiSecret()).isEqualTo(encryptedApiSecret);
         assertThat(entity.isPaper()).isEqualTo(request.paper());
+        assertThat(entity.getMaxMarginUtilizationPct()).isEqualByComparingTo(request.maxMarginUtilizationPct());
         assertThat(entity.getStatus()).isEqualTo(BrokerClientStatus.ACTIVE);
         assertThat(entity.getCreatedAt()).isEqualTo(now);
         assertThat(entity.getUpdatedAt()).isEqualTo(now);

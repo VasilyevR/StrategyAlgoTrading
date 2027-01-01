@@ -12,6 +12,12 @@ public interface BrokerExecutionPort {
 
     BigDecimal getAvailableBalance(long brokerClientId, long instrumentPairId);
 
+    default AccountMarginSnapshot getAccountMarginSnapshot(long brokerClientId, long instrumentPairId) {
+        BigDecimal available = getAvailableBalance(brokerClientId, instrumentPairId);
+        BigDecimal normalized = available == null ? BigDecimal.ZERO : available;
+        return new AccountMarginSnapshot(normalized, normalized, BigDecimal.ZERO);
+    }
+
     OrderExecutionReceipt placeOrder(PlaceOrderCommand command);
 
     void amendStopLoss(AmendStopLossCommand command);

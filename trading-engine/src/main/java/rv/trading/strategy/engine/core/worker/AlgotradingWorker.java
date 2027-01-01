@@ -29,6 +29,7 @@ import rv.trading.strategy.engine.core.signal.SignalBitMaskEvaluator;
 import rv.trading.strategy.engine.core.signal.SignalEvaluationContext;
 import rv.trading.strategy.engine.core.signal.SignalEvaluationResult;
 import rv.trading.strategy.engine.core.signal.StrategyConfigValidator;
+import rv.trading.strategy.engine.core.sizing.AccountMarginGuard;
 import rv.trading.strategy.engine.core.sizing.OrderSizingException;
 import rv.trading.strategy.engine.core.sizing.PositionSizer;
 import rv.trading.strategy.engine.core.validation.TradingEngineBusinessError;
@@ -118,6 +119,24 @@ public class AlgotradingWorker {
                            SignalBitMaskEvaluator signalEvaluator,
                            IndicatorRegistry indicatorRegistry,
                            OrchestratorConditionEvaluator orchestratorConditionEvaluator) {
+        initialize(config, barSeriesBuffer, configValidator, marketHistoryPort,
+                brokerExecutionPort, runtimeConfigPort, persistenceService,
+                positionSizer, signalEvaluator, indicatorRegistry,
+                orchestratorConditionEvaluator, new AccountMarginGuard());
+    }
+
+    public void initialize(AlgotradingRuntimeConfig config,
+                           BarSeriesBuffer barSeriesBuffer,
+                           StrategyConfigValidator configValidator,
+                           MarketHistoryPort marketHistoryPort,
+                           BrokerExecutionPort brokerExecutionPort,
+                           RuntimeConfigPort runtimeConfigPort,
+                           WorkerPersistenceService persistenceService,
+                           PositionSizer positionSizer,
+                           SignalBitMaskEvaluator signalEvaluator,
+                           IndicatorRegistry indicatorRegistry,
+                           OrchestratorConditionEvaluator orchestratorConditionEvaluator,
+                           AccountMarginGuard accountMarginGuard) {
         this.config = config;
         this.activeTimeframe = config.timeframeCode();
         this.orchestration = new WorkerOrchestrationPolicy(
@@ -139,7 +158,8 @@ public class AlgotradingWorker {
         this.stopLossManager = new WorkerStopLossManager(
                 config, this::activeBuffer, brokerExecutionPort, persistenceService, indicatorRegistry);
         this.orderExecutor = new WorkerOrderExecutor(
-                config, this::activeBuffer, brokerExecutionPort, persistenceService, positionSizer, stopLossManager);
+                config, this::activeBuffer, brokerExecutionPort, persistenceService,
+                positionSizer, stopLossManager, accountMarginGuard);
         this.stopped = false;
         this.leveragePending = false;
         this.lastHistoryCatchUpAttemptAt = null;

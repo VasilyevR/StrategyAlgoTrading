@@ -20,6 +20,7 @@ import rv.trading.strategy.contracts.enums.OrderType;
 import rv.trading.strategy.contracts.enums.TimeInForce;
 import rv.trading.strategy.engine.broker.DecryptedBrokerCredentials;
 import rv.trading.strategy.engine.config.TradingEngineProperties;
+import rv.trading.strategy.engine.core.port.execution.AccountMarginSnapshot;
 import rv.trading.strategy.engine.core.port.execution.AmendStopLossCommand;
 import rv.trading.strategy.engine.core.port.execution.BrokerErrorReason;
 import rv.trading.strategy.engine.core.port.execution.BrokerExecutionException;
@@ -144,6 +145,72 @@ class BybitBrokerExecutionAdapterTest {
         BigDecimal balance = adapter.getAvailableBalance(credentials(true), INSTRUMENT_PAIR_ID);
 
         assertThat(balance).isEqualByComparingTo(COIN_BALANCE_RESPONSE_VALUE);
+    }
+
+    @Test
+    void getsAccountMarginSnapshotForCrossUnifiedResponse() {
+        String response = """
+                {
+                  "retCode": 0,
+                  "retMsg": "OK",
+                  "result": {
+                    "list": [
+                      {
+                        "totalMarginBalance": "1200.50",
+                        "totalAvailableBalance": "850.25",
+                        "totalInitialMargin": "350.25"
+                      }
+                    ]
+                  }
+                }
+                """;
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.GET_WALLET.path()))
+                .willReturn(jsonResponse(JSON_MAPPER.readTree(response))));
+
+        AccountMarginSnapshot snapshot = adapter.getAccountMarginSnapshot(credentials(true), INSTRUMENT_PAIR_ID);
+
+        assertThat(snapshot.totalMarginBalance()).isEqualByComparingTo("1200.50");
+        assertThat(snapshot.availableBalance()).isEqualByComparingTo("850.25");
+        assertThat(snapshot.totalInitialMargin()).isEqualByComparingTo("350.25");
+    }
+
+    @Test
+    void getsAccountMarginSnapshotForIsolatedUtaWithBlankAccountLevelStrings() {
+        String response = """
+                {
+                  "retCode": 0,
+                  "retMsg": "OK",
+                  "result": {
+                    "list": [
+                      {
+                        "totalMarginBalance": "",
+                        "totalEquity": "",
+                        "totalAvailableBalance": "",
+                        "totalInitialMargin": "",
+                        "coin": [
+                          {
+                            "coin": "USDT",
+                            "walletBalance": "1000.00",
+                            "equity": "980.00",
+                            "totalPositionIM": "200.00",
+                            "totalOrderIM": "50.00",
+                            "locked": "30.00",
+                            "bonus": "20.00"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """;
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.GET_WALLET.path()))
+                .willReturn(jsonResponse(JSON_MAPPER.readTree(response))));
+
+        AccountMarginSnapshot snapshot = adapter.getAccountMarginSnapshot(credentials(true), INSTRUMENT_PAIR_ID);
+
+        assertThat(snapshot.totalMarginBalance()).isEqualByComparingTo("1000.00");
+        assertThat(snapshot.totalInitialMargin()).isEqualByComparingTo("250.00");
+        assertThat(snapshot.availableBalance()).isEqualByComparingTo("700.00");
     }
 
     @Test

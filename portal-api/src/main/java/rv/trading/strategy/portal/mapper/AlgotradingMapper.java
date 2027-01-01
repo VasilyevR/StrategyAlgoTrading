@@ -11,11 +11,13 @@ import rv.trading.strategy.portal.dto.request.AlgotradingParametersRequest;
 import rv.trading.strategy.portal.dto.request.AlgotradingRequest;
 import rv.trading.strategy.portal.dto.view.AlgotradingView;
 import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
+import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
 import rv.trading.strategy.portal.persistence.entity.InstrumentPairEntity;
 import rv.trading.strategy.portal.persistence.entity.StrategyEntity;
 import rv.trading.strategy.portal.persistence.entity.TimeframeEntity;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.ERROR)
@@ -31,6 +33,7 @@ public interface AlgotradingMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "archivedAt", ignore = true)
     @Mapping(target = "leverage", source = "leverage", defaultValue = "1")
+    @Mapping(target = "maxMarginSharePct", source = "maxMarginSharePct", qualifiedByName = "toMaxMarginSharePct")
     AlgotradingEntity toEntity(AlgotradingRequest request);
 
     @Mapping(target = "id", ignore = true)
@@ -41,6 +44,7 @@ public interface AlgotradingMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "archivedAt", ignore = true)
     @Mapping(target = "leverage", source = "leverage", defaultValue = "1")
+    @Mapping(target = "maxMarginSharePct", source = "maxMarginSharePct", qualifiedByName = "toMaxMarginSharePct")
     void updateEntity(AlgotradingRequest request, @MappingTarget AlgotradingEntity entity);
 
     @Mapping(target = "id", ignore = true)
@@ -59,6 +63,8 @@ public interface AlgotradingMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "archivedAt", ignore = true)
     @Mapping(target = "leverage", source = "leverage", defaultValue = "1")
+    @Mapping(target = "maxMarginSharePct",
+            nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
     void updateParameters(AlgotradingParametersRequest request, @MappingTarget AlgotradingEntity entity);
 
     @Mapping(target = "algotradingId", source = "entity.id")
@@ -71,10 +77,18 @@ public interface AlgotradingMapper {
     @Mapping(target = "maxOrderQty", source = "pair.maxOrderQty")
     @Mapping(target = "minNotionalValue", source = "pair.minNotionalValue")
     @Mapping(target = "orchestrator", source = "orchestrator")
+    @Mapping(target = "maxMarginUtilizationPct", source = "brokerClient.maxMarginUtilizationPct")
+    @Mapping(target = "maxMarginSharePct", source = "entity.maxMarginSharePct")
     AlgotradingRuntimeConfig toRuntimeConfig(AlgotradingEntity entity, InstrumentPairEntity pair,
                                              TimeframeEntity timeframe, StrategyEntity strategy,
                                              List<StrategyIndicatorConfig> indicators,
-                                             OrchestratorRuntimeConfig orchestrator);
+                                             OrchestratorRuntimeConfig orchestrator,
+                                             BrokerClientEntity brokerClient);
+
+    @Named("toMaxMarginSharePct")
+    default BigDecimal toMaxMarginSharePct(BigDecimal maxMarginSharePct) {
+        return maxMarginSharePct == null ? new BigDecimal("100.00") : maxMarginSharePct;
+    }
 
     @Mapping(target = "instrumentPairId", source = "pair.id")
     @Mapping(target = "brokerCode", source = "broker.code")

@@ -37,6 +37,11 @@
                     <input id="accountApiSecret" class="form-control" name="apiSecret" type="password"
                            autocomplete="new-password" required>
                 </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label small fw-semibold" for="accountMaxMarginUtil">Max margin utilization %</label>
+                    <input id="accountMaxMarginUtil" class="form-control num-col" name="maxMarginUtilizationPct"
+                           type="number" min="0.01" max="100" step="0.01" placeholder="No limit">
+                </div>
                 <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
                     <div class="form-check">
                         <input type="hidden" name="paper" value="false" />
@@ -65,6 +70,7 @@
                         <th>Account</th>
                         <th>API key</th>
                         <th>API secret</th>
+                        <th>Max margin %</th>
                         <th>Mode</th>
                         <th>Actions</th>
                     </tr>
@@ -76,6 +82,7 @@
                         <td class="num-col" th:text="${account.externalAccountId}"></td>
                         <td class="num-col text-body-secondary" th:text="${account.apiKeySuffix}"></td>
                         <td class="num-col text-body-secondary" th:text="${account.apiSecretSuffix}"></td>
+                        <td class="num-col" th:text="${account.maxMarginUtilizationPct != null ? account.maxMarginUtilizationPct + '%' : '—'}"></td>
                         <td>
                             <span class="badge rounded-pill border fw-semibold"
                                   th:classappend="${account.paper} ? 'bg-warning-subtle text-warning-emphasis border-warning-subtle' : 'bg-success-subtle text-success-emphasis border-success-subtle'"
@@ -119,6 +126,13 @@
                                         <input class="form-control form-control-sm" name="apiSecret" type="password"
                                                required>
                                     </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold">Max margin utilization %</label>
+                                        <input class="form-control form-control-sm num-col"
+                                               name="maxMarginUtilizationPct" type="number"
+                                               min="0.01" max="100" step="0.01" placeholder="No limit"
+                                               th:value="${account.maxMarginUtilizationPct}">
+                                    </div>
                                     <div class="col-12 d-flex align-items-center justify-content-between gap-2">
                                         <div class="form-check mb-0">
                                             <input type="hidden" name="paper" value="false" />
@@ -135,7 +149,7 @@
                         </td>
                     </tr>
                     <th:block th:if="${#lists.isEmpty(accounts)}">
-                        <tr th:replace="~{fragments/ui :: emptyRow(7, 'No broker accounts connected.')}"></tr>
+                        <tr th:replace="~{fragments/ui :: emptyRow(8, 'No broker accounts connected.')}"></tr>
                     </th:block>
                     </tbody>
                 </table>

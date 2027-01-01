@@ -398,6 +398,7 @@ public class AlgotradingService {
     }
 
     private AlgotradingRuntimeConfig runtimeConfig(AlgotradingEntity entity) {
+        BrokerClientEntity brokerClient = brokerClientRepository.getRequiredById(entity.getBrokerClientId());
         InstrumentPairEntity pair = instrumentPairRepository.getRequiredById(entity.getInstrumentPairId());
         TimeframeEntity timeframe = timeframeRepository.getRequiredById(entity.getTimeframeId());
         StrategyEntity strategy = strategyService.findVisibleByIdForRuntime(entity.getStrategyId());
@@ -406,7 +407,8 @@ public class AlgotradingService {
         OrchestratorRuntimeConfig orchestrator = botOrchestratorService
                 .findEnabledRuntimeConfig(entity.getId())
                 .orElse(null);
-        return algotradingMapper.toRuntimeConfig(entity, pair, timeframe, strategy, configs, orchestrator);
+        return algotradingMapper.toRuntimeConfig(
+                entity, pair, timeframe, strategy, configs, orchestrator, brokerClient);
     }
 
     private StrategyIndicatorConfig indicatorConfig(StrategyIndicatorEntity entity) {
