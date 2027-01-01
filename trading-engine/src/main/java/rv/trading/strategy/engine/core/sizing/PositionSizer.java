@@ -70,6 +70,9 @@ public class PositionSizer {
             }
             snapshot = brokerExecutionPort.getAccountMarginSnapshot(
                     config.brokerClientId(), config.instrumentPairId());
+            if (snapshot == null) {
+                throw new OrderSizingException(ZERO_QUANTITY_MESSAGE, true);
+            }
             BigDecimal riskBaseBalance = snapshot.totalMarginBalance() != null
                     ? snapshot.totalMarginBalance()
                     : snapshot.availableBalance();
@@ -95,6 +98,9 @@ public class PositionSizer {
         } else if (accountMarginGuard.hasConfiguredLimits(config)) {
             AccountMarginSnapshot fixedSnapshot = brokerExecutionPort.getAccountMarginSnapshot(
                     config.brokerClientId(), config.instrumentPairId());
+            if (fixedSnapshot == null) {
+                throw new OrderSizingException(ZERO_QUANTITY_MESSAGE, true);
+            }
             accountMarginGuard.validateMargin(config, fixedSnapshot, quantity, entryPrice);
         }
         return quantity;

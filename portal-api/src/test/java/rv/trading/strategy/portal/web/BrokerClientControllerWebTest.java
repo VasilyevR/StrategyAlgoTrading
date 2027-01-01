@@ -15,6 +15,7 @@ import rv.trading.strategy.contracts.enums.PortalRole;
 import rv.trading.strategy.portal.mapper.BrokerClientMapperImpl;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
@@ -57,6 +58,9 @@ class BrokerClientControllerWebTest {
 
     @MockitoBean
     private BrokerRepository brokerRepository;
+
+    @MockitoBean
+    private AlgotradingRepository algotradingRepository;
 
     @Test
     void createDefaultsPaperToFalseWhenOmitted() throws Exception {

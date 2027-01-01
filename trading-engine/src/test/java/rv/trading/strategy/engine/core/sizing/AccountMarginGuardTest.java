@@ -72,6 +72,21 @@ class AccountMarginGuardTest {
     }
 
     @Test
+    void formatsMarginAmountsToTwoDecimalsInErrorMessages() {
+        AlgotradingRuntimeConfig config = runtimeConfig(3, null, null);
+        AccountMarginSnapshot snapshot = new AccountMarginSnapshot(
+                new BigDecimal("1000"),
+                new BigDecimal("100"),
+                BigDecimal.ZERO
+        );
+
+        assertThatThrownBy(() -> guard.validateMargin(
+                config, snapshot, new BigDecimal("10"), new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage("Margin guard blocked entry: requiredIM=333.33 exceeds usableAvailable=95.00");
+    }
+
+    @Test
     void allowsEntryWhenAllChecksPassAndTreatsDefaultShareAsUnlimited() {
         AlgotradingRuntimeConfig config = runtimeConfig(3, new BigDecimal("80.00"), null);
         AccountMarginSnapshot snapshot = new AccountMarginSnapshot(

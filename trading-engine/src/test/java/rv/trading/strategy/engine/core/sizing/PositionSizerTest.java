@@ -169,6 +169,20 @@ class PositionSizerTest {
     }
 
     @Test
+    void rejectsGracefullyWhenMarginSnapshotIsNull() {
+        when(broker.getAccountMarginSnapshot(12L, 24L)).thenReturn(null);
+        when(trailingStop.calculateStopLoss(series, PositionSide.LONG, Map.of()))
+                .thenReturn(Optional.of(new BigDecimal("95")));
+
+        assertThatThrownBy(() -> sizer.calculateQuantity(
+                config(SizingMode.RISK_PERCENT, BigDecimal.ONE, BigDecimal.ONE, List.of(stopIndicator())),
+                series, PositionSide.LONG, new BigDecimal("100")))
+                .isExactlyInstanceOf(OrderSizingException.class)
+                .hasMessage(PositionSizer.ZERO_QUANTITY_MESSAGE)
+                .matches(ex -> ((OrderSizingException) ex).isInsufficientFunds());
+    }
+
+    @Test
     void riskPercentRejectsMissingTrailingStop() {
         assertThatThrownBy(() -> sizer.calculateQuantity(
                 config(SizingMode.RISK_PERCENT, BigDecimal.ONE, BigDecimal.ONE, List.of()),

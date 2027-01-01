@@ -21,6 +21,8 @@ public interface AlgotradingRepository extends PortalRepository<AlgotradingEntit
 
     List<AlgotradingEntity> findByBrokerClientIdInAndStatusNot(List<Long> brokerClientIds, AlgotradingStatus status);
 
+    List<AlgotradingEntity> findByBrokerClientIdAndStatus(Long brokerClientId, AlgotradingStatus status);
+
     boolean existsByStrategyIdAndStatusNotAndLeverageGreaterThan(Long strategyId, AlgotradingStatus status, int leverage);
 
     boolean existsByStrategyIdAndStatusNotAndSizingMode(Long strategyId, AlgotradingStatus status, SizingMode sizingMode);

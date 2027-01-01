@@ -214,6 +214,45 @@ class BybitBrokerExecutionAdapterTest {
     }
 
     @Test
+    void getsAccountMarginSnapshotForIsolatedUtaWithBlankCoinLevelStrings() {
+        String response = """
+                {
+                  "retCode": 0,
+                  "retMsg": "OK",
+                  "result": {
+                    "list": [
+                      {
+                        "totalMarginBalance": "",
+                        "totalEquity": "",
+                        "totalAvailableBalance": "",
+                        "totalInitialMargin": "",
+                        "coin": [
+                          {
+                            "coin": "USDT",
+                            "walletBalance": "1000.00",
+                            "equity": "980.00",
+                            "totalPositionIM": "200.00",
+                            "totalOrderIM": "",
+                            "locked": "",
+                            "bonus": ""
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """;
+        demoServer.stubFor(get(urlPathEqualTo(BybitV5Endpoint.GET_WALLET.path()))
+                .willReturn(jsonResponse(JSON_MAPPER.readTree(response))));
+
+        AccountMarginSnapshot snapshot = adapter.getAccountMarginSnapshot(credentials(true), INSTRUMENT_PAIR_ID);
+
+        assertThat(snapshot.totalMarginBalance()).isEqualByComparingTo("1000.00");
+        assertThat(snapshot.totalInitialMargin()).isEqualByComparingTo("200.00");
+        assertThat(snapshot.availableBalance()).isEqualByComparingTo("800.00");
+    }
+
+    @Test
     void placesMarketOrderAndReturnsExchangeFillDetails() {
         demoServer.stubFor(post(urlPathEqualTo(BybitV5Endpoint.CREATE_ORDER.path()))
                 .willReturn(jsonResponse(orderCreatedResponse())));

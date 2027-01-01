@@ -9,18 +9,25 @@ import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
+import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.mapper.BrokerClientMapper;
+import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
@@ -51,11 +58,18 @@ class BrokerClientServiceTest {
     @Mock
     private BrokerRepository brokerRepository;
 
+    @Mock
+    private AlgotradingRepository algotradingRepository;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private BrokerClientService service;
 
     @BeforeEach
     void setUp() {
-        service = new BrokerClientService(brokerClientRepository, brokerRepository, Mappers.getMapper(BrokerClientMapper.class),
+        service = new BrokerClientService(brokerClientRepository, brokerRepository,
+                algotradingRepository, eventPublisher, Mappers.getMapper(BrokerClientMapper.class),
                 Base64.getEncoder().encodeToString(MASTER_KEY));
         BrokerEntity broker = new BrokerEntity();
         broker.setId(BROKER_ID);
@@ -137,6 +151,58 @@ class BrokerClientServiceTest {
 
         assertThat(AesGcmCipher.decrypt(entity.getEncryptedApiKey(), MASTER_KEY)).isEqualTo(request.apiKey());
         assertThat(AesGcmCipher.decrypt(entity.getEncryptedApiSecret(), MASTER_KEY)).isEqualTo(request.apiSecret());
+    }
+
+    @Test
+    void updatePublishesReloadParamsForActiveBotsWhenMarginUtilizationChanges() {
+        BrokerClientEntity entity = new BrokerClientEntity();
+        entity.setId(CLIENT_ID);
+        entity.setBrokerId(BROKER_ID);
+        entity.setUserId(USER_ID);
+        entity.setEncryptedApiKey(AesGcmCipher.encrypt("old-key-1111", MASTER_KEY));
+        entity.setEncryptedApiSecret(AesGcmCipher.encrypt("old-secret-2222", MASTER_KEY));
+        entity.setStatus(rv.trading.strategy.contracts.enums.BrokerClientStatus.ACTIVE);
+        entity.setMaxMarginUtilizationPct(new BigDecimal("60.00"));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(entity));
+        AlgotradingEntity activeBot = new AlgotradingEntity();
+        activeBot.setId(99L);
+        when(algotradingRepository.findByBrokerClientIdAndStatus(CLIENT_ID, AlgotradingStatus.ACTIVE))
+                .thenReturn(List.of(activeBot));
+        BrokerClientRequest request = Instancio.of(BrokerClientRequest.class)
+                .set(Select.field(BrokerClientRequest.class, "brokerCode"), BrokerCode.BYBIT)
+                .set(Select.field(BrokerClientRequest.class, "apiKey"), "exchange-key-1234")
+                .set(Select.field(BrokerClientRequest.class, "apiSecret"), "exchange-secret-5678")
+                .set(Select.field(BrokerClientRequest.class, "maxMarginUtilizationPct"), new BigDecimal("80.00"))
+                .create();
+
+        service.update(USER_ID, CLIENT_ID, request);
+
+        verify(eventPublisher).publishEvent(
+                new AlgotradingControlRequestedEvent(99L, BotControlCommand.RELOAD_PARAMS));
+    }
+
+    @Test
+    void updateSkipsReloadParamsWhenMarginUtilizationIsUnchanged() {
+        BrokerClientEntity entity = new BrokerClientEntity();
+        entity.setId(CLIENT_ID);
+        entity.setBrokerId(BROKER_ID);
+        entity.setUserId(USER_ID);
+        entity.setEncryptedApiKey(AesGcmCipher.encrypt("old-key-1111", MASTER_KEY));
+        entity.setEncryptedApiSecret(AesGcmCipher.encrypt("old-secret-2222", MASTER_KEY));
+        entity.setStatus(rv.trading.strategy.contracts.enums.BrokerClientStatus.ACTIVE);
+        entity.setMaxMarginUtilizationPct(new BigDecimal("60.00"));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(entity));
+        BrokerClientRequest request = Instancio.of(BrokerClientRequest.class)
+                .set(Select.field(BrokerClientRequest.class, "brokerCode"), BrokerCode.BYBIT)
+                .set(Select.field(BrokerClientRequest.class, "apiKey"), "exchange-key-1234")
+                .set(Select.field(BrokerClientRequest.class, "apiSecret"), "exchange-secret-5678")
+                .set(Select.field(BrokerClientRequest.class, "maxMarginUtilizationPct"), new BigDecimal("60.0"))
+                .create();
+
+        service.update(USER_ID, CLIENT_ID, request);
+
+        verifyNoInteractions(algotradingRepository);
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test

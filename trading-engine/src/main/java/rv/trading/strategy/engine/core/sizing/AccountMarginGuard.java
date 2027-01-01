@@ -53,8 +53,8 @@ public class AccountMarginGuard {
         BigDecimal usableAvailable = availableBalance.multiply(AVAILABLE_BALANCE_BUFFER);
         if (requiredIm.compareTo(usableAvailable) > 0) {
             throw new OrderSizingException(
-                    "Margin guard blocked entry: requiredIM=" + requiredIm.toPlainString()
-                            + " exceeds usableAvailable=" + usableAvailable.toPlainString(),
+                    "Margin guard blocked entry: requiredIM=" + formatAmount(requiredIm)
+                            + " exceeds usableAvailable=" + formatAmount(usableAvailable),
                     true
             );
         }
@@ -66,7 +66,7 @@ public class AccountMarginGuard {
         if (maxUtilizationPct != null) {
             if (totalMarginBalance.signum() <= 0) {
                 throw new OrderSizingException(
-                        "Margin guard blocked entry: totalMarginBalance=" + totalMarginBalance.toPlainString()
+                        "Margin guard blocked entry: totalMarginBalance=" + formatAmount(totalMarginBalance)
                                 + " is non-positive",
                         true
                 );
@@ -76,8 +76,8 @@ public class AccountMarginGuard {
             BigDecimal projectedIm = totalInitialMargin.add(requiredIm);
             if (projectedIm.compareTo(maxAccountIm) > 0) {
                 throw new OrderSizingException(
-                        "Margin guard blocked entry: projectedIM=" + projectedIm.toPlainString()
-                                + " exceeds account cap=" + maxAccountIm.toPlainString(),
+                        "Margin guard blocked entry: projectedIM=" + formatAmount(projectedIm)
+                                + " exceeds account cap=" + formatAmount(maxAccountIm),
                         true
                 );
             }
@@ -87,7 +87,7 @@ public class AccountMarginGuard {
         if (botSharePct.compareTo(HUNDRED) < 0) {
             if (totalMarginBalance.signum() <= 0) {
                 throw new OrderSizingException(
-                        "Margin guard blocked entry: totalMarginBalance=" + totalMarginBalance.toPlainString()
+                        "Margin guard blocked entry: totalMarginBalance=" + formatAmount(totalMarginBalance)
                                 + " is non-positive",
                         true
                 );
@@ -96,12 +96,16 @@ public class AccountMarginGuard {
                     .divide(HUNDRED, 12, RoundingMode.HALF_UP);
             if (requiredIm.compareTo(maxBotIm) > 0) {
                 throw new OrderSizingException(
-                        "Margin guard blocked entry: requiredIM=" + requiredIm.toPlainString()
-                                + " exceeds bot share cap=" + maxBotIm.toPlainString(),
+                        "Margin guard blocked entry: requiredIM=" + formatAmount(requiredIm)
+                                + " exceeds bot share cap=" + formatAmount(maxBotIm),
                         true
                 );
             }
         }
+    }
+
+    private static String formatAmount(BigDecimal value) {
+        return value.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private static BigDecimal nonNullOrZero(BigDecimal value) {

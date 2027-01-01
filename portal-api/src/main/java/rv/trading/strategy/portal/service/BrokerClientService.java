@@ -1,20 +1,27 @@
 package rv.trading.strategy.portal.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
+import rv.trading.strategy.contracts.enums.AlgotradingStatus;
+import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
+import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.exception.ResourceNotFoundException;
 import rv.trading.strategy.portal.mapper.BrokerClientMapper;
+import rv.trading.strategy.portal.persistence.entity.AlgotradingEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
+import rv.trading.strategy.portal.persistence.repository.AlgotradingRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerClientRepository;
 import rv.trading.strategy.portal.persistence.repository.BrokerRepository;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -30,16 +37,24 @@ public class BrokerClientService {
 
     private final BrokerRepository brokerRepository;
 
+    private final AlgotradingRepository algotradingRepository;
+
+    private final ApplicationEventPublisher eventPublisher;
+
     private final BrokerClientMapper mapper;
 
     private final byte[] masterEncryptionKey;
 
     public BrokerClientService(BrokerClientRepository brokerClientRepository,
                                BrokerRepository brokerRepository,
+                               AlgotradingRepository algotradingRepository,
+                               ApplicationEventPublisher eventPublisher,
                                BrokerClientMapper mapper,
                                @Value("${security.crypto.master-key:}") String masterEncryptionKey) {
         this.brokerClientRepository = brokerClientRepository;
         this.brokerRepository = brokerRepository;
+        this.algotradingRepository = algotradingRepository;
+        this.eventPublisher = eventPublisher;
         this.mapper = mapper;
         this.masterEncryptionKey = AesGcmCipher.decodeBase64Key(masterEncryptionKey);
     }
@@ -78,10 +93,19 @@ public class BrokerClientService {
 
     public BrokerClientView update(long userId, long id, BrokerClientRequest request) {
         BrokerClientEntity entity = findOwned(userId, id);
+        BigDecimal previousMaxMarginUtilizationPct = entity.getMaxMarginUtilizationPct();
         mapper.updateEntity(request, entity);
         applyResolvedAndEncryptedFields(entity, request);
         entity.setUpdatedAt(Instant.now());
-        return toView(brokerClientRepository.save(entity));
+        BrokerClientEntity saved = brokerClientRepository.save(entity);
+        if (hasMarginUtilizationChanged(previousMaxMarginUtilizationPct, saved.getMaxMarginUtilizationPct())) {
+            for (AlgotradingEntity bot : algotradingRepository.findByBrokerClientIdAndStatus(
+                    saved.getId(), AlgotradingStatus.ACTIVE)) {
+                eventPublisher.publishEvent(
+                        new AlgotradingControlRequestedEvent(bot.getId(), BotControlCommand.RELOAD_PARAMS));
+            }
+        }
+        return toView(saved);
     }
 
     public void delete(long userId, long id) {
@@ -126,5 +150,15 @@ public class BrokerClientService {
 
     private static String suffix(String value) {
         return value.length() <= 4 ? "****" : "****" + value.substring(value.length() - 4);
+    }
+
+    private static boolean hasMarginUtilizationChanged(BigDecimal previous, BigDecimal current) {
+        if (previous == null && current == null) {
+            return false;
+        }
+        if (previous == null || current == null) {
+            return true;
+        }
+        return previous.compareTo(current) != 0;
     }
 }

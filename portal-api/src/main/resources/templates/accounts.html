@@ -82,7 +82,7 @@
                         <td class="num-col" th:text="${account.externalAccountId}"></td>
                         <td class="num-col text-body-secondary" th:text="${account.apiKeySuffix}"></td>
                         <td class="num-col text-body-secondary" th:text="${account.apiSecretSuffix}"></td>
-                        <td class="num-col" th:text="${account.maxMarginUtilizationPct != null ? account.maxMarginUtilizationPct + '%' : '—'}"></td>
+                        <td class="num-col" th:text="${account.maxMarginUtilizationPct != null ? @fmt.qty(account.maxMarginUtilizationPct) + '%' : '—'}"></td>
                         <td>
                             <span class="badge rounded-pill border fw-semibold"
                                   th:classappend="${account.paper} ? 'bg-warning-subtle text-warning-emphasis border-warning-subtle' : 'bg-success-subtle text-success-emphasis border-success-subtle'"
