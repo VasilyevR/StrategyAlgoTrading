@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
+import rv.trading.strategy.portal.dto.request.BrokerClientUpdateRequest;
 import rv.trading.strategy.portal.security.PortalUserPrincipal;
 import rv.trading.strategy.portal.service.BrokerClientService;
 
@@ -38,7 +39,7 @@ public class BrokerClientController {
     @PostMapping("/accounts/{id}")
     public String update(@AuthenticationPrincipal PortalUserPrincipal principal,
                          @PathVariable long id,
-                         @Valid @ModelAttribute BrokerClientRequest request,
+                         @Valid @ModelAttribute BrokerClientUpdateRequest request,
                          Model model) {
         brokerClientService.update(principal.id(), id, request);
         return refreshRows(principal.id(), model);

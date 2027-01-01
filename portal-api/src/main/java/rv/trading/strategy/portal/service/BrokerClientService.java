@@ -10,6 +10,7 @@ import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
+import rv.trading.strategy.portal.dto.request.BrokerClientUpdateRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.exception.ResourceNotFoundException;
@@ -95,16 +96,21 @@ public class BrokerClientService {
         BrokerClientEntity entity = findOwned(userId, id);
         BigDecimal previousMaxMarginUtilizationPct = entity.getMaxMarginUtilizationPct();
         mapper.updateEntity(request, entity);
-        applyResolvedAndEncryptedFields(entity, request);
+        applyResolvedAndEncryptedFields(entity, request.brokerCode(), request.apiKey(), request.apiSecret());
         entity.setUpdatedAt(Instant.now());
         BrokerClientEntity saved = brokerClientRepository.save(entity);
-        if (hasMarginUtilizationChanged(previousMaxMarginUtilizationPct, saved.getMaxMarginUtilizationPct())) {
-            for (AlgotradingEntity bot : algotradingRepository.findByBrokerClientIdAndStatus(
-                    saved.getId(), AlgotradingStatus.ACTIVE)) {
-                eventPublisher.publishEvent(
-                        new AlgotradingControlRequestedEvent(bot.getId(), BotControlCommand.RELOAD_PARAMS));
-            }
-        }
+        reloadActiveBotsIfMarginChanged(previousMaxMarginUtilizationPct, saved);
+        return toView(saved);
+    }
+
+    public BrokerClientView update(long userId, long id, BrokerClientUpdateRequest request) {
+        BrokerClientEntity entity = findOwned(userId, id);
+        BigDecimal previousMaxMarginUtilizationPct = entity.getMaxMarginUtilizationPct();
+        mapper.updateEntity(request, entity);
+        applyResolvedAndEncryptedFields(entity, request.brokerCode(), request.apiKey(), request.apiSecret());
+        entity.setUpdatedAt(Instant.now());
+        BrokerClientEntity saved = brokerClientRepository.save(entity);
+        reloadActiveBotsIfMarginChanged(previousMaxMarginUtilizationPct, saved);
         return toView(saved);
     }
 
@@ -125,10 +131,28 @@ public class BrokerClientService {
                 .orElseThrow(() -> new ResourceNotFoundException("Broker client not found"));
     }
 
-    private void applyResolvedAndEncryptedFields(BrokerClientEntity entity, BrokerClientRequest request) {
-        entity.setBrokerId(resolveBrokerId(request.brokerCode()));
-        entity.setEncryptedApiKey(AesGcmCipher.encrypt(request.apiKey(), masterEncryptionKey));
-        entity.setEncryptedApiSecret(AesGcmCipher.encrypt(request.apiSecret(), masterEncryptionKey));
+    private void applyResolvedAndEncryptedFields(BrokerClientEntity entity,
+                                                 BrokerCode brokerCode,
+                                                 String apiKey,
+                                                 String apiSecret) {
+        entity.setBrokerId(resolveBrokerId(brokerCode));
+        if (apiKey != null && !apiKey.isBlank()) {
+            entity.setEncryptedApiKey(AesGcmCipher.encrypt(apiKey, masterEncryptionKey));
+        }
+        if (apiSecret != null && !apiSecret.isBlank()) {
+            entity.setEncryptedApiSecret(AesGcmCipher.encrypt(apiSecret, masterEncryptionKey));
+        }
+    }
+
+    private void reloadActiveBotsIfMarginChanged(BigDecimal previous, BrokerClientEntity saved) {
+        if (!hasMarginUtilizationChanged(previous, saved.getMaxMarginUtilizationPct())) {
+            return;
+        }
+        for (AlgotradingEntity bot : algotradingRepository.findByBrokerClientIdAndStatus(
+                saved.getId(), AlgotradingStatus.ACTIVE)) {
+            eventPublisher.publishEvent(
+                    new AlgotradingControlRequestedEvent(bot.getId(), BotControlCommand.RELOAD_PARAMS));
+        }
     }
 
     private long resolveBrokerId(BrokerCode brokerCode) {

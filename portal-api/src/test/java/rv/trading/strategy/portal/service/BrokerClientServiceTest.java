@@ -16,6 +16,7 @@ import rv.trading.strategy.contracts.enums.AlgotradingStatus;
 import rv.trading.strategy.contracts.enums.BotControlCommand;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
+import rv.trading.strategy.portal.dto.request.BrokerClientUpdateRequest;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
 import rv.trading.strategy.portal.event.AlgotradingControlRequestedEvent;
 import rv.trading.strategy.portal.exception.ResourceNotFoundException;
@@ -203,6 +204,29 @@ class BrokerClientServiceTest {
 
         verifyNoInteractions(algotradingRepository);
         verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void updatePreservesExistingCredentialsWhenApiKeyAndSecretAreBlank() {
+        BrokerClientEntity entity = new BrokerClientEntity();
+        entity.setId(CLIENT_ID);
+        entity.setBrokerId(BROKER_ID);
+        entity.setUserId(USER_ID);
+        String originalEncryptedKey = AesGcmCipher.encrypt("old-key-1111", MASTER_KEY);
+        String originalEncryptedSecret = AesGcmCipher.encrypt("old-secret-2222", MASTER_KEY);
+        entity.setEncryptedApiKey(originalEncryptedKey);
+        entity.setEncryptedApiSecret(originalEncryptedSecret);
+        entity.setStatus(rv.trading.strategy.contracts.enums.BrokerClientStatus.ACTIVE);
+        entity.setMaxMarginUtilizationPct(new BigDecimal("60.00"));
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(entity));
+        BrokerClientUpdateRequest request = new BrokerClientUpdateRequest(
+                BrokerCode.BYBIT, "Main", "ext-1", "", "   ", false, new BigDecimal("75.00"));
+
+        service.update(USER_ID, CLIENT_ID, request);
+
+        assertThat(entity.getEncryptedApiKey()).isEqualTo(originalEncryptedKey);
+        assertThat(entity.getEncryptedApiSecret()).isEqualTo(originalEncryptedSecret);
+        assertThat(entity.getMaxMarginUtilizationPct()).isEqualByComparingTo("75.00");
     }
 
     @Test

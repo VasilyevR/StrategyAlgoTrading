@@ -4,6 +4,7 @@ import org.mapstruct.*;
 import rv.trading.strategy.contracts.dto.internal.EncryptedBrokerCredentialsView;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.portal.dto.request.BrokerClientRequest;
+import rv.trading.strategy.portal.dto.request.BrokerClientUpdateRequest;
 import rv.trading.strategy.portal.dto.dashboard.ClientDisplay;
 import rv.trading.strategy.portal.dto.view.BrokerClientView;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
@@ -98,6 +99,17 @@ public interface BrokerClientMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "paper", source = "request.paper", qualifiedByName = "toBrokerClientPaper")
     void updateEntity(BrokerClientRequest request, @MappingTarget BrokerClientEntity entity);
+
+    @Mapping(target = "id", ignore = true)
+    @Mapping(target = "userId", ignore = true)
+    @Mapping(target = "brokerId", ignore = true)
+    @Mapping(target = "encryptedApiKey", ignore = true)
+    @Mapping(target = "encryptedApiSecret", ignore = true)
+    @Mapping(target = "status", ignore = true)
+    @Mapping(target = "createdAt", ignore = true)
+    @Mapping(target = "updatedAt", ignore = true)
+    @Mapping(target = "paper", source = "request.paper", qualifiedByName = "toBrokerClientPaper")
+    void updateEntity(BrokerClientUpdateRequest request, @MappingTarget BrokerClientEntity entity);
 
     @Named("toBrokerClientPaper")
     default boolean toBrokerClientPaper(Boolean paper) {
