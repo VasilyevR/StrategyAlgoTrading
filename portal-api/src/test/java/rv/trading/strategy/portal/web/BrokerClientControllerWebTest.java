@@ -12,6 +12,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import rv.trading.strategy.contracts.enums.BrokerCode;
 import rv.trading.strategy.contracts.enums.PortalRole;
+import rv.trading.strategy.contracts.crypto.AesGcmCipher;
 import rv.trading.strategy.portal.mapper.BrokerClientMapperImpl;
 import rv.trading.strategy.portal.persistence.entity.BrokerClientEntity;
 import rv.trading.strategy.portal.persistence.entity.BrokerEntity;
@@ -104,6 +105,45 @@ class BrokerClientControllerWebTest {
         assertThat(saved.getLabel()).isEqualTo(label);
         assertThat(saved.getExternalAccountId()).isEqualTo(externalAccountId);
         assertThat(saved.isPaper()).isFalse();
+    }
+
+    @Test
+    void updateBindsPaperTrueAndFalseWithSpringCheckboxMarker() throws Exception {
+        BrokerEntity broker = new BrokerEntity();
+        broker.setId(BROKER_ID);
+        broker.setCode(BrokerCode.BYBIT);
+        BrokerClientEntity entity = new BrokerClientEntity();
+        entity.setId(CLIENT_ID);
+        entity.setUserId(USER_ID);
+        entity.setBrokerId(BROKER_ID);
+        byte[] masterKey = AesGcmCipher.decodeBase64Key("MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=");
+        entity.setEncryptedApiKey(AesGcmCipher.encrypt("key-1234", masterKey));
+        entity.setEncryptedApiSecret(AesGcmCipher.encrypt("secret-5678", masterKey));
+        entity.setPaper(false);
+        when(brokerClientRepository.findByIdAndUserId(CLIENT_ID, USER_ID)).thenReturn(Optional.of(entity));
+        when(brokerRepository.findByCode(BrokerCode.BYBIT)).thenReturn(Optional.of(broker));
+        when(brokerRepository.getRequiredById(BROKER_ID)).thenReturn(broker);
+        when(brokerClientRepository.save(any(BrokerClientEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(brokerClientRepository.findByUserId(USER_ID)).thenReturn(List.of());
+
+        mockMvc.perform(post("/accounts/{id}", CLIENT_ID)
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("brokerCode", BrokerCode.BYBIT.name())
+                        .param("label", "Demo")
+                        .param("paper", "true")
+                        .param("_paper", "on"))
+                .andExpect(status().isOk());
+        assertThat(entity.isPaper()).isTrue();
+
+        mockMvc.perform(post("/accounts/{id}", CLIENT_ID)
+                        .with(user(principal()))
+                        .with(csrf())
+                        .param("brokerCode", BrokerCode.BYBIT.name())
+                        .param("label", "Live")
+                        .param("_paper", "on"))
+                .andExpect(status().isOk());
+        assertThat(entity.isPaper()).isFalse();
     }
 
     private static PortalUserPrincipal principal() {
