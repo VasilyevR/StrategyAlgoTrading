@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BacktestTickModeTest {
 
     @Test
-    void m1StreamSupports365DayRanges() {
-        assertThat(BacktestTickMode.M1_STREAM.maxRangeDays()).isEqualTo(365);
+    void m1StreamSupports366DayRanges() {
+        assertThat(BacktestTickMode.M1_STREAM.maxRangeDays()).isEqualTo(366);
     }
 }

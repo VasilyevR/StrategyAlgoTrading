@@ -2,9 +2,9 @@ package rv.trading.strategy.contracts.enums;
 
 public enum BacktestTickMode {
 
-    M1_STREAM(365, true),
+    M1_STREAM(366, true),
 
-    OHLC_4_TICKS(365, false);
+    OHLC_4_TICKS(366, false);
 
     private final int maxRangeDays;
 

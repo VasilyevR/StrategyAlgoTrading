@@ -312,14 +312,14 @@ class BotBacktestServiceTest {
     }
 
     @Test
-    void runBacktestAccepts365DaysAndRejects366Days() {
+    void runBacktestAccepts366DaysAndRejects367Days() {
         long userId = 11L;
         long botId = 99L;
         AlgotradingEntity bot = Instancio.create(AlgotradingEntity.class);
         BrokerClientEntity client = Instancio.create(BrokerClientEntity.class);
         BotBacktestForm form = new BotBacktestForm(
                 LocalDate.of(2025, 1, 1),
-                LocalDate.of(2025, 12, 31),
+                LocalDate.of(2026, 1, 1),
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -329,7 +329,7 @@ class BotBacktestServiceTest {
                 .thenReturn(Optional.of(client));
 
         when(tradingEngineClient.submitBacktest(org.mockito.ArgumentMatchers.any(BacktestRequest.class)))
-                .thenReturn(new BacktestJobView("job-365-days", botId, BacktestJobStatus.RUNNING,
+                .thenReturn(new BacktestJobView("job-366-days", botId, BacktestJobStatus.RUNNING,
                         null, null, FIXED_NOW, null, 0, "Starting"));
 
         BotBacktestResult result = service.runBacktest(userId, botId, form);
@@ -338,7 +338,7 @@ class BotBacktestServiceTest {
 
         BotBacktestForm tooLongForm = new BotBacktestForm(
                 LocalDate.of(2025, 1, 1),
-                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2026, 1, 2),
                 new BigDecimal("1000"),
                 new BigDecimal("0.055"),
                 new BigDecimal("0.02")
@@ -346,7 +346,7 @@ class BotBacktestServiceTest {
         BotBacktestResult tooLongResult = service.runBacktest(userId, botId, tooLongForm);
 
         assertThat(tooLongResult.hasError()).isTrue();
-        assertThat(tooLongResult.errorMessage()).contains("365");
+        assertThat(tooLongResult.errorMessage()).contains("366");
         verify(tradingEngineClient).submitBacktest(org.mockito.ArgumentMatchers.any(BacktestRequest.class));
     }
 

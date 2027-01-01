@@ -162,7 +162,7 @@ class BacktestServiceTest {
                 ALGOTRADING_ID, from, to, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.OHLC_4_TICKS)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> backtestService.runBacktest(new BacktestRequest(
-                ALGOTRADING_ID, to, to.plusSeconds(86400L * 366), BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.OHLC_4_TICKS)))
+                ALGOTRADING_ID, to, to.plusSeconds(86400L * 367), BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.OHLC_4_TICKS)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> backtestService.runBacktest(new BacktestRequest(
                 ALGOTRADING_ID, to, from, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.OHLC_4_TICKS)))
@@ -182,15 +182,15 @@ class BacktestServiceTest {
     void enforcesPerTickModeMaxRangeDays() {
         Instant from = Instant.parse("2026-01-01T00:00:00Z");
         BacktestRequest minuteStreamTooLong = new BacktestRequest(
-                ALGOTRADING_ID, from, from.plusSeconds(86400L * 366), BigDecimal.TEN,
+                ALGOTRADING_ID, from, from.plusSeconds(86400L * 367), BigDecimal.TEN,
                 BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.M1_STREAM
         );
         BacktestRequest minuteStreamAtLimit = new BacktestRequest(
-                ALGOTRADING_ID, from, from.plusSeconds(86400L * 365), BigDecimal.TEN,
+                ALGOTRADING_ID, from, from.plusSeconds(86400L * 366), BigDecimal.TEN,
                 BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.M1_STREAM
         );
         BacktestRequest ohlcAtLimit = new BacktestRequest(
-                ALGOTRADING_ID, from, from.plusSeconds(86400L * 365), BigDecimal.TEN,
+                ALGOTRADING_ID, from, from.plusSeconds(86400L * 366), BigDecimal.TEN,
                 BigDecimal.ZERO, BigDecimal.ZERO, BacktestTickMode.OHLC_4_TICKS
         );
         AlgotradingRuntimeConfig config = runtimeConfig();
@@ -199,7 +199,7 @@ class BacktestServiceTest {
 
         assertThatThrownBy(() -> backtestService.runBacktest(minuteStreamTooLong))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("365");
+                .hasMessageContaining("366");
 
         given(runtimeConfigPort.loadConfig(ALGOTRADING_ID)).willReturn(Optional.of(config));
         given(brokerCredentialsPort.loadCredentials(BROKER_CLIENT_ID)).willReturn(Optional.of(credentials));
